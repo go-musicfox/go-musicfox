@@ -34,6 +34,7 @@ type State struct {
 	YRCEnabled      bool // Whether YRC mode is active
 	ShowTranslation bool // Whether translation display is enabled
 	OffsetMs        int64
+	CurrentSongID   int64
 }
 
 // FormatAsLRC serializes the State into a string that conforms to the LRC file format standard.
@@ -65,6 +66,8 @@ type Service struct {
 	// Raw data cache
 	lastLRCData   structs.LRCData
 	currentSongID int64
+	pendingSongID int64
+	loadID        uint64
 
 	// Parsed data
 	fragments      []LRCFragment
@@ -98,51 +101,91 @@ func NewService(fetcher Fetcher, showTranslation bool, initialOffset time.Durati
 	}
 }
 
+// BeginSong clears the previous lyrics and returns an ID for the new load.
+// The ID is registered before any fetch starts, so a newer song change wins
+// even when the older request is already scheduled.
+func (s *Service) BeginSong(songID int64) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.loadCancel != nil {
+		s.loadCancel()
+		s.loadCancel = nil
+	}
+	s.loadID++
+	s.resetState(true)
+	s.pendingSongID = songID
+	return s.loadID
+}
+
 // LoadSong starts an asynchronous load. Register the request before starting the
 // goroutine so rapid track changes cannot reorder requests through scheduling.
+// An already-canceled ctx does not clear the current lyrics.
 func (s *Service) LoadSong(ctx context.Context, song structs.Song) {
 	if ctx.Err() != nil {
 		return
 	}
-	ctx, cancel := s.beginLoad(ctx)
+	loadID := s.BeginSong(song.Id)
 	errorx.Go(func() {
-		defer cancel()
-		if err := s.loadSong(ctx, song); err != nil && !errors.Is(err, context.Canceled) {
+		if _, err := s.SetSong(ctx, song, loadID); err != nil {
 			slog.Debug("Failed to load lyrics", "songId", song.Id, "error", err)
 		}
 	}, true)
 }
 
-// SetSong loads lyrics synchronously, without holding the state lock during I/O.
-func (s *Service) SetSong(ctx context.Context, song structs.Song) error {
+// SetSong loads and commits lyrics when loadID still identifies the latest request.
+// It does not hold the state lock during I/O. A superseded load returns loaded=false
+// and a nil error. The caller context is honored: cancellation skips publishing.
+func (s *Service) SetSong(ctx context.Context, song structs.Song, loadID uint64) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		if s.staleLoad(loadID, song.Id) {
+			return false, nil
+		}
+		return false, err
 	}
-	ctx, cancel := s.beginLoad(ctx)
+	ctx, cancel := s.bindLoad(ctx, loadID)
+	if cancel == nil {
+		return false, nil
+	}
 	defer cancel()
-	return s.loadSong(ctx, song)
+
+	if err := s.loadSong(ctx, song, loadID); err != nil {
+		if errors.Is(err, context.Canceled) || s.staleLoad(loadID, song.Id) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
-func (s *Service) beginLoad(ctx context.Context) (context.Context, context.CancelFunc) {
+func (s *Service) staleLoad(loadID uint64, songID int64) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return loadID != s.loadID || songID != s.pendingSongID
+}
+
+func (s *Service) bindLoad(ctx context.Context, loadID uint64) (context.Context, context.CancelFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.loadCancel != nil {
-		s.loadCancel()
+	if loadID != s.loadID || ctx.Err() != nil {
+		return ctx, nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s.loadCancel = cancel
-	s.resetState(true)
 	return ctx, cancel
 }
 
-func (s *Service) loadSong(ctx context.Context, song structs.Song) error {
+func (s *Service) loadSong(ctx context.Context, song structs.Song, loadID uint64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	lrcData, err := s.fetcher.GetLyric(ctx, song)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A canceled request must never publish, even if the fetcher ignored cancellation.
+	// A canceled or superseded request must never publish, even if the fetcher ignored cancellation.
+	if loadID != s.loadID || song.Id != s.pendingSongID {
+		return context.Canceled
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -386,6 +429,7 @@ func (s *Service) State() State {
 		YRCEnabled:          s.showYRC && len(s.yrcLines) > 0,
 		ShowTranslation:     s.showTranslation,
 		OffsetMs:            s.offset.Milliseconds(),
+		CurrentSongID:       s.currentSongID,
 	}
 }
 
@@ -397,6 +441,8 @@ func (s *Service) Stop() {
 		s.loadCancel()
 		s.loadCancel = nil
 	}
+	s.loadID++
+	s.pendingSongID = 0
 	s.resetState(false) // Full reset
 }
 

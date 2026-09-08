@@ -178,9 +178,9 @@ type Player interface {
 
 ### 功能模块
 
-- **歌词**：LRC/YRC 格式，支持 smooth/wave/glow 渲染模式。`lyric.Service` 异步加载歌词并支持取消（新请求作废旧请求，`Stop` 清理状态）；`track.Manager.GetLyric` 用 `singleflight` 合并并发请求。未匹配的云盘歌曲优先获取云盘内嵌歌词，失败回退普通歌词接口。
+- **歌词**：LRC/YRC 格式，支持 smooth/wave/glow 渲染模式。`lyric.Service` 异步加载歌词并支持取消（`BeginSong` 递增 load ID，新请求作废旧请求，`Stop` 清理状态）；`track.Manager.GetLyric` 用 `singleflight` 合并并发请求。未匹配的云盘歌曲优先获取云盘内嵌歌词，失败回退普通歌词接口。
 - **播放列表**：列表循环/顺序/单曲循环/随机/无限随机/智能心动模式。随机序由 `internal/playlist` 维护，队列不变时前后切歌在随机序内移动。
-- **远程控制**：MPRIS(Linux)、Now Playing(macOS)、System Media(Windows)。macOS 侧 `internal/macdriver` 在框架不可用时静默降级，禁用对应功能而不影响启动。
+- **远程控制**：MPRIS(Linux)、Now Playing(macOS)、System Media(Windows)。切歌时先同步清空歌词归属并立即发送基础元数据，音频起播不等待歌词网络请求；歌词后台加载按递增 load ID 执行 last-request-wins 提交，只有歌词 `CurrentSongID` 与当前歌曲一致时才发送 MPRIS `xesam:asText`，加载完成后立即补发元数据。macOS 侧 `internal/macdriver` 在框架不可用时静默降级，禁用对应功能而不影响启动。
 - **状态栏组件**：`model.DefaultStatusBar.Components` 可注入 `StatusBarComponent`；需要交互的组件额外实现 `InteractiveStatusBarComponent`，以局部坐标处理命中。状态栏只负责布局与指针，不持有业务回调。
 - **存储**：BoltDB，保存用户信息、播放状态、播放列表快照、桌面歌词窗口位置/显示器。
 - **扫码登录**：`internal/ui/login_qr_page.go` 经 `internal/ui/qr_login_client.go` 直接请求网易云接口（非 `service.LoginQRService`），以 `req/v3` 的 `SetTLSFingerprintChrome()` 与完整浏览器 Headers 规避反爬检测；轮询每次绑定最新全局 CookieJar（`neteaseutil.GetGlobalCookieJar()`）。
