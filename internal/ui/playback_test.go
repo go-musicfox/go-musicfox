@@ -114,8 +114,11 @@ func newPlaybackPageTest(t *testing.T) (*model.App, *playbackHostFixture, *playb
 func loadPlaybackLyrics(t *testing.T, f *playbackHostFixture, data structs.LRCData) {
 	t.Helper()
 	f.fetcher.data = data
-	if err := f.lyrics.SetSong(context.Background(), f.state.CurSong()); err != nil {
-		t.Fatal(err)
+	song := f.state.CurSong()
+	loadID := f.lyrics.BeginSong(song.Id)
+	loaded, err := f.lyrics.SetSong(context.Background(), song, loadID)
+	if err != nil || !loaded {
+		t.Fatalf("SetSong() = loaded %v, error %v", loaded, err)
 	}
 	f.lyrics.UpdatePosition(f.state.PassedTime())
 }

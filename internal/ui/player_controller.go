@@ -143,7 +143,7 @@ func (p *Player) setNowPlayingLiked(isLike bool) {
 
 	// Refresh like list and update NowPlaying
 	likelist.RefreshLikeList(user.UserId)
-	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	p.updatePlayingInfo()
 	p.recordPlaybackControl(keybindings.OpLikePlayingSong)
 
 	// Send notification
