@@ -462,3 +462,50 @@ func TestPlaylistManager_ListRandomSingleSongDoesNotRestart(t *testing.T) {
 		t.Fatalf("current song after failed previous = %v, %v", song, err)
 	}
 }
+
+func TestPeekNextSongDoesNotChangePlaylistState(t *testing.T) {
+	songs := []structs.Song{{Id: 1}, {Id: 2}, {Id: 3}}
+
+	manager := NewPlaylistManager()
+	if err := manager.Initialize(0, songs); err != nil {
+		t.Fatal(err)
+	}
+	if song, err := manager.PeekNextSong(); err != nil || song.Id != 2 {
+		t.Fatalf("PeekNextSong ordered = %v, %v", song, err)
+	}
+	if manager.GetCurrentIndex() != 0 {
+		t.Fatalf("PeekNextSong advanced index to %d", manager.GetCurrentIndex())
+	}
+
+	if err := manager.SetPlayMode(types.PmListLoop); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Initialize(2, songs); err != nil {
+		t.Fatal(err)
+	}
+	if song, err := manager.PeekNextSong(); err != nil || song.Id != 1 {
+		t.Fatalf("PeekNextSong list loop = %v, %v", song, err)
+	}
+	if manager.GetCurrentIndex() != 2 {
+		t.Fatalf("PeekNextSong advanced index to %d", manager.GetCurrentIndex())
+	}
+
+	if err := manager.SetPlayMode(types.PmSingleLoop); err != nil {
+		t.Fatal(err)
+	}
+	if song, err := manager.PeekNextSong(); err != nil || song.Id != 3 {
+		t.Fatalf("PeekNextSong single loop = %v, %v", song, err)
+	}
+
+	for _, mode := range []types.Mode{types.PmListRandom, types.PmInfRandom, types.PmIntelligent} {
+		if err := manager.SetPlayMode(mode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.PeekNextSong(); !errors.Is(err, ErrNoNextSong) {
+			t.Fatalf("mode %v: PeekNextSong error = %v, want ErrNoNextSong", mode, err)
+		}
+		if manager.GetCurrentIndex() != 2 {
+			t.Fatalf("mode %v: PeekNextSong changed index to %d", mode, manager.GetCurrentIndex())
+		}
+	}
+}

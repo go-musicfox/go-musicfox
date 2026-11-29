@@ -23,6 +23,11 @@ type PlaylistManager interface {
 	// GetCurrentSong 获取当前播放的歌曲
 	GetCurrentSong() (structs.Song, error)
 
+	// PeekNextSong 返回自动切歌的下一首歌曲，不改变播放列表状态。
+	// 仅顺序播放、列表循环、单曲循环支持；其余模式返回错误，避免
+	// 触发现有随机/智能模式中的状态变更。
+	PeekNextSong() (structs.Song, error)
+
 	// NextSong 切换到下一首歌曲
 	// manual 参数表示是否为手动切换
 	NextSong(manual bool) (structs.Song, error)

@@ -133,6 +133,38 @@ func (pm *playlistManager) GetCurrentSong() (structs.Song, error) {
 	return pm.playlist[pm.currentIndex], nil
 }
 
+// PeekNextSong 返回自动切歌的下一首歌曲，不改变当前索引和播放模式状态。
+// 只对无副作用的确定性模式生效；随机/智能模式的 NextSong 会推进内部序列，
+// 因此直接返回 ErrNoNextSong。
+func (pm *playlistManager) PeekNextSong() (structs.Song, error) {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	if len(pm.playlist) == 0 {
+		return structs.Song{}, newPlaylistError("peek next song", ErrEmptyPlaylist)
+	}
+	if pm.playMode == nil {
+		return structs.Song{}, newPlaylistError("peek next song", ErrInvalidPlayMode)
+	}
+	switch pm.playMode.GetMode() {
+	case types.PmOrdered, types.PmListLoop, types.PmSingleLoop:
+	default:
+		return structs.Song{}, newPlaylistError("peek next song", ErrNoNextSong)
+	}
+	if pm.currentIndex < 0 || pm.currentIndex >= len(pm.playlist) {
+		return structs.Song{}, newPlaylistError("peek next song", ErrNoCurrentSong)
+	}
+
+	nextIndex, err := pm.playMode.NextSong(pm.currentIndex, pm.playlist, false)
+	if err != nil {
+		return structs.Song{}, newPlaylistError("peek next song", err)
+	}
+	if nextIndex < 0 || nextIndex >= len(pm.playlist) {
+		return structs.Song{}, newPlaylistError("peek next song", ErrNoNextSong)
+	}
+	return pm.playlist[nextIndex], nil
+}
+
 // NextSong 切换到下一首歌曲
 func (pm *playlistManager) NextSong(manual bool) (structs.Song, error) {
 	pm.mu.Lock()
