@@ -1,3 +1,26 @@
+- semver: 5.2.1
+  date: 2026-11-29T15:09:04+08:00
+  packager: go-musicfox
+  changes:
+    - commit: 40f36ae3a7075cdda17dccb84480abf154d40404
+      note: |-
+        fix(player): clean up Windows mpv daemon on exit and stale IPC pipes (#715)
+
+        Co-authored-by: aloneangel45 <aloneangel45@users.noreply.github.com>
+      author:
+        name: Aloneangel20
+        email: 63845775+aloneangel45@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: a7b50dfad9076edcfb877ec5da3ca43ea5455bb4
+      note: 'chore: update scoop config & changelog [skip ci]'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
 - semver: 5.2.0
   date: 2026-11-29T10:14:40+08:00
   packager: go-musicfox

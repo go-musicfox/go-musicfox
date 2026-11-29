@@ -1,4 +1,11 @@
 
+5.2.1
+=============
+2026-11-29
+
+* fix(player): clean up Windows mpv daemon on exit and stale IPC pipes (#715) (40f36ae3)
+* chore: update scoop config & changelog [skip ci] (a7b50dfa)
+
 5.2.0
 =============
 2026-11-29
