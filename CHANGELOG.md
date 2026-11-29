@@ -1,3 +1,37 @@
+
+5.2.0
+=============
+2026-11-29
+
+* fix(release): restore brews formula publishing (90904ab4)
+* fix(release): drop deprecated brews formula publishing (10df8f1d)
+* fix(release): migrate Homebrew cask hooks off deprecated postflight (822f2a82)
+* perf(playlist): avoid copying playlist for gapless peek (5e739edf)
+* feat(ui): sync terminal title with current song (#712) (69f22b3d)
+* fix: stop desktop lyrics clipping CJK under Latin-only fonts (#706) (58db00bc)
+* feat: 启动时同步上次歌曲到远程控制，并修复首次播放无效 (#710) (4ab2fd1d)
+* chore(ci): tell triage agent english pr titles (b0beed6d)
+* fix(ci): grant missing workflow permissions (f29a8413)
+* docs(agents): require english pr titles (460ebe3d)
+* fix: MPD 本地文件路径处理与崩溃问题已修复 (#708) (e7c028d7)
+* fix: 首曲前 Resume 致 nil timer 解引用，已加 nil 保护 (#705) (c333cdef)
+* fix: 修复 Windows 主题加载路径 bug 并加测试 (#704) (f0d6f592)
+* docs(agents): keep architecture, add git rules (201d43ce)
+* fix(ui): bump foxful-cli to v1.1.8 for menu-row background gap (d94d748b)
+* fix(ui): bump foxful-cli to v1.1.7 for centered backgrounds (37238e1d)
+* fix: mpv 自然结束清空 timer 致上报时长为 0 被丢弃 (#702) (81dd04ed)
+* feat: 崩溃提示展示崩溃头及首个 goroutine 堆栈 (#701) (ec5c034a)
+* fix(playlist):修正了issue#669随机列表模式会导致崩溃的问题 (#678) (3ab28456)
+* fix(cover): limit images in herdr panes (#672) (2297f2f4)
+* fix(lyric): keep loading cancellable and responsive (#665) (5b3bc277)
+* chore(ci): bump opencode action pin to v1.19.6 (7e64a7c5)
+* ci: restrict opencode comment triggers and pin the action (#688) (9cc6ea22)
+* fix(ci): use valid deepseek model id for opencode action (614ea2d8)
+* chore(vendor): sync go vendor directory (#700) (a5ec085e)
+* chore(deps): bump github.com/klauspost/compress to v1.18.7 (cecadc08)
+* feat(theme): theme-aware playbar colors (4e76755d)
+* chore: update scoop config & changelog [skip ci] (2b8d16c5)
+
 5.1.1
 =============
 2026-11-27

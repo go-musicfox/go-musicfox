@@ -1,3 +1,385 @@
+- semver: 5.2.0
+  date: 2026-11-29T10:14:40+08:00
+  packager: go-musicfox
+  changes:
+    - commit: 90904ab42734f12ecb6124c0162ef5c96d6d93ef
+      note: |-
+        fix(release): restore brews formula publishing
+
+        - Reinstate the brews section removed in 10df8f1d so the Homebrew formula keeps updating.
+        - goreleaser v2 still generates the formula; brews is a deprecation notice only.
+
+        Refs #691
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 10df8f1d794b8b0c70dd3903c3076bae4bce818f
+      note: |-
+        fix(release): drop deprecated brews formula publishing
+
+        - Remove the brews section; the Homebrew cask already publishes the same binaries.
+        - goreleaser check now passes without deprecation notices.
+
+        Refs #691
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 822f2a8230392dd491bd1b80b9afdc0cb1706f0d
+      note: |-
+        fix(release): migrate Homebrew cask hooks off deprecated postflight
+
+        - Bump goreleaser-cross image to v1.27.3-4-v2.20.3 (goreleaser v2.20.3).
+        - Replace deprecated homebrew_casks.binary with binaries.
+        - Replace postflight hooks with install_steps and caveats.
+
+        Refs #691
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 5e739edffb4a7209e4d949b57bb74707f920f75f
+      note: |-
+        perf(playlist): avoid copying playlist for gapless peek
+
+        Add PeekNextSong, which reads the next deterministic track under the
+        playlist read lock without cloning the queue or advancing random
+        mode state. Gapless preload uses it and now checks the in-flight
+        flags before peeking, so the per-frame path allocates nothing.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 69f22b3deb86d97c8f1566bef05c3fe073d7577b
+      note: |-
+        feat(ui): sync terminal title with current song (#712)
+
+        Add [main.windowTitle] with enable/idle settings. The startup page
+        scrolls the idle title, playback shows "song - artist", and the
+        title is cleared on exit. OSC 2 updates are queued as tea.RawMsg
+        through the renderer; control characters are stripped before use.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 58db00bc6ff95f8fac04ab626b247d7657990f1b
+      note: |-
+        fix: stop desktop lyrics clipping CJK under Latin-only fonts (#706)
+
+        * fix(desktop_lyrics_darwin): stop desktop lyrics clipping CJK under Latin-only fonts
+
+        Window creation now measures the selected font and PingFang SC at the
+        same point size. Initial sizing and later layout both use the larger
+        ascent including leading and the larger descent, chosen independently.
+        The previous height remains the minimum, and the large layout doubles
+        the resulting height.
+
+        Fixes #664
+
+        * Address review feedback
+
+        ---------
+
+        Co-authored-by: Matt Van Horn <455140+mvanhorn@users.noreply.github.com>
+      author:
+        name: Matt Van Horn
+        email: mvanhorn@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 4ab2fd1d3d7f46152a87dd4f3416387946546e54
+      note: |-
+        feat: 启动时同步上次歌曲到远程控制，并修复首次播放无效 (#710)
+
+        Co-authored-by: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+        Co-authored-by: anhoder <anhoder@users.noreply.github.com>
+      author:
+        name: opencode-agent[bot]
+        email: 219766164+opencode-agent[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: b0beed6d3a12cbecc277d445afe6e3812c8bf48a
+      note: |-
+        chore(ci): tell triage agent english pr titles
+
+        - AGENTS.md requires English Conventional Commits PR titles, but the
+          triage prompt is Chinese and passes the Chinese issue title, so
+          agent PRs copy that register (#710 shipped a Chinese title).
+        - State the title rule in the prompt only; no title lint is added.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: f29a8413daf93b6d855e42637c2f68b6484f65fe
+      note: |-
+        fix(ci): grant missing workflow permissions
+
+        - triage and duplicate-issues callers granted fewer scopes than
+          opencode.yml requests, so every issue run failed at startup and
+          no issue was ever triaged or duplicate-checked
+        - stale could not delete its _state cache (403), freezing the
+          processed issue ids and skipping them forever
+        - grant issues/pull-requests write to the callers and actions
+          write to stale
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 460ebe3db883b15beedbbf7c94327d8fb51101c0
+      note: |-
+        docs(agents): require english pr titles
+
+        - Keep conversation Chinese while commit and PR artifacts stay English.
+        - Require English Conventional Commits titles for pull requests.
+        - Replace opencode /commit prefix list with the AGENTS.md rules.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: e7c028d7e9c47d3446cd3365d976720e012228a4
+      note: |-
+        fix: MPD 本地文件路径处理与崩溃问题已修复 (#708)
+
+        Co-authored-by: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+        Co-authored-by: anhoder <anhoder@users.noreply.github.com>
+      author:
+        name: opencode-agent[bot]
+        email: 219766164+opencode-agent[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: c333cdef496ad781cb62c055b1a7da181ca7ef46
+      note: |-
+        fix: 首曲前 Resume 致 nil timer 解引用，已加 nil 保护 (#705)
+
+        Co-authored-by: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+        Co-authored-by: anhoder <anhoder@users.noreply.github.com>
+      author:
+        name: opencode-agent[bot]
+        email: 219766164+opencode-agent[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: f0d6f5924b6ee126ead7d6983b8d96f1e8677adf
+      note: |-
+        fix: 修复 Windows 主题加载路径 bug 并加测试 (#704)
+
+        Co-authored-by: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+        Co-authored-by: anhoder <anhoder@users.noreply.github.com>
+      author:
+        name: opencode-agent[bot]
+        email: 219766164+opencode-agent[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 201d43ce4b975864ac88c2710a358e3190d2349f
+      note: |-
+        docs(agents): keep architecture, add git rules
+
+        - Strip bug-fix narratives, issue references, and implementation internals.
+        - Document what AGENTS.md may record and what belongs in CHANGELOG or docs/.
+        - Specify Conventional Commits format, scopes, title rules, and footers.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: d94d748b38182d87ac057b97f52f17b6d6cdafa0
+      note: |-
+        fix(ui): bump foxful-cli to v1.1.8 for menu-row background gap
+
+        - Pad centered rows earlier; this bump also pads regular menu rows to
+          the window width, fixing the 4-column transparent block on the right
+          of single-column and narrow (<=88 cols) dual-column menus.
+        - Sync vendor and go.sum for github.com/anhoder/foxful-cli v1.1.8.
+
+        Fixes #676
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 37238e1d6fc927039656a7e0a4d051bf47a99b25
+      note: |-
+        fix(ui): bump foxful-cli to v1.1.7 for centered backgrounds
+
+        - Paint the centered menu title, back button and menu rows with the app
+          background instead of unstyled padding, fixing terminal/cover
+          bleed-through holes when centerEverything is enabled.
+        - Sync vendor and go.sum for github.com/anhoder/foxful-cli v1.1.7.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 81dd04ed8986071c9cc947e3d57dbe337073e389
+      note: |-
+        fix: mpv 自然结束清空 timer 致上报时长为 0 被丢弃 (#702)
+
+        Co-authored-by: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+        Co-authored-by: anhoder <anhoder@users.noreply.github.com>
+      author:
+        name: opencode-agent[bot]
+        email: 219766164+opencode-agent[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: ec5c034a64a10bf7613ba8811d10b16afad92e9d
+      note: |-
+        feat: 崩溃提示展示崩溃头及首个 goroutine 堆栈 (#701)
+
+        Co-authored-by: opencode-agent[bot] <opencode-agent[bot]@users.noreply.github.com>
+        Co-authored-by: anhoder <anhoder@users.noreply.github.com>
+      author:
+        name: opencode-agent[bot]
+        email: 219766164+opencode-agent[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 3ab284569d444eec56836d72a8531b9e8b275b14
+      note: |-
+        fix(playlist):修正了issue#669随机列表模式会导致崩溃的问题 (#678)
+
+        * fix(playlist): prevent random mode boundary panics
+
+        Validate candidate positions before advancing the random cursor.
+        Keep boundary failures from changing the current playback position.
+
+        Add mode and manager regressions for repeated boundary requests
+        and reverse navigation, and document the boundary behavior.
+
+        * docs(playlist): explain random mode boundaries
+
+        Document boundary navigation and the change from accidental replay
+        to stable positions after failed requests.
+      author:
+        name: MemoryController
+        email: 62999514+MemoryController@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 2297f2f46684c810146b4928d6e39f6972bc677c
+      note: |-
+        fix(cover): limit images in herdr panes (#672)
+
+        Fall back to static covers in herdr and share the tmux image budget.
+        Commit placement state only after successful output and keep limiter
+        initialization independent of the renderer state lock.
+
+        Add offline regression tests and document the compatibility policy.
+
+        Refs #671
+      author:
+        name: Ziyue Ink Zhang
+        email: finkzhang@tencent.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 5b3bc27764b288134885c244fd1897821ff207c1
+      note: 'fix(lyric): keep loading cancellable and responsive (#665)'
+      author:
+        name: Yangzhi
+        email: 64243438+siddhartha-yz@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 7e64a7c541a3770499140a00dbaa984353289089
+      note: 'chore(ci): bump opencode action pin to v1.19.6'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 9cc6ea22816b65ff7669e8e3891627b3e41b2467
+      note: |-
+        ci: restrict opencode comment triggers and pin the action (#688)
+
+        Co-authored-by: sudodrift <noreply@sudodrift.invalid>
+      author:
+        name: sudodrift-bot
+        email: ideejoshi+sudodrift@gmail.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 614ea2d87bdc54ae036eaf4b46e22640114eafde
+      note: |-
+        fix(ci): use valid deepseek model id for opencode action
+
+        - deepseek/deepseek-v4-flash was removed from the model registry
+        - fall back to deepseek/deepseek-flash (V4.1 Flash)
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: a5ec085e9684205ad1bbb446ae0db9b98ae76a44
+      note: |-
+        chore(vendor): sync go vendor directory (#700)
+
+        Co-authored-by: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
+      author:
+        name: github-actions[bot]
+        email: 41898282+github-actions[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: cecadc08822de29552225d56a52d772c9f57bb4e
+      note: |-
+        chore(deps): bump github.com/klauspost/compress to v1.18.7
+
+        - Reapply dependabot PR #683 without vendored files
+        - Includes fix for s2.NewDict out-of-bounds read
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 4e76755dc8373095755b69d3787484f61b054ace
+      note: |-
+        feat(theme): theme-aware playbar colors
+
+        - Add playbarSong/Time/Hover, statusBarLogo and progress ramp theme keys
+        - Fall back to the active theme palette instead of fixed ANSI colors
+        - Configure every built-in theme with explicit values
+        - Invalidate the progress ramp cache when the theme changes
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 2b8d16c509a33baae8dfe54a4f0d7b27f5525ca7
+      note: 'chore: update scoop config & changelog [skip ci]'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
 - semver: 5.1.1
   date: 2026-11-28T00:12:43+08:00
   packager: go-musicfox
