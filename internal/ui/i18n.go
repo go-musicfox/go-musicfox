@@ -84,6 +84,54 @@ const (
 	MsgErrorNoArtist    model.MessageID = "error.no_artist"
 	MsgPromptConfirm    model.MessageID = "prompt.confirm"
 	MsgPromptClearCache model.MessageID = "prompt.clear_cache"
+
+	MsgCommentOpenSong         model.MessageID = "comment.open.song"
+	MsgCommentOpenAlbum        model.MessageID = "comment.open.album"
+	MsgCommentOpenPlaylist     model.MessageID = "comment.open.playlist"
+	MsgCommentPostNew          model.MessageID = "comment.post_new"
+	MsgCommentViewReplies      model.MessageID = "comment.view_replies"
+	MsgCommentViewMoreReplies  model.MessageID = "comment.view_more_replies"
+	MsgCommentCollapseReplies  model.MessageID = "comment.collapse_replies"
+	MsgCommentEmpty            model.MessageID = "comment.empty"
+	MsgCommentLoadFailed       model.MessageID = "comment.load_failed"
+	MsgCommentPageTitle        model.MessageID = "comment.page.title"
+	MsgCommentReplyPageTitle   model.MessageID = "comment.page.reply_title"
+	MsgCommentInputPlaceholder model.MessageID = "comment.input.placeholder"
+	MsgCommentContentRequired  model.MessageID = "comment.error.required"
+	MsgCommentContentTooLong   model.MessageID = "comment.error.too_long"
+	MsgCommentPostSuccess      model.MessageID = "comment.post.success"
+	MsgCommentReplySuccess     model.MessageID = "comment.reply.success"
+	MsgCommentLikeFailed       model.MessageID = "comment.like.failed"
+	MsgCommentDeleteSuccess    model.MessageID = "comment.delete.success"
+	MsgCommentDeleteFailed     model.MessageID = "comment.delete.failed"
+	MsgCommentDeleteTitle      model.MessageID = "comment.delete.title"
+	MsgCommentDeleteConfirm    model.MessageID = "comment.delete.confirm"
+	MsgCommentCopySuccess      model.MessageID = "comment.copy.success"
+	MsgCommentCopyFailed       model.MessageID = "comment.copy.failed"
+	MsgCommentNeedLogin        model.MessageID = "comment.error.need_login"
+	MsgCommentTooManyRequests  model.MessageID = "comment.error.too_many_requests"
+	MsgCommentNetworkError     model.MessageID = "comment.error.network"
+	MsgCommentOperationFailed  model.MessageID = "comment.error.operation_failed"
+	MsgCommentLike             model.MessageID = "comment.action.like"
+	MsgCommentUnlike           model.MessageID = "comment.action.unlike"
+	MsgCommentReply            model.MessageID = "comment.action.reply"
+	MsgCommentCopy             model.MessageID = "comment.action.copy"
+	MsgCommentDelete           model.MessageID = "comment.action.delete"
+	MsgCommentSortRecommend    model.MessageID = "comment.sort.recommend"
+	MsgCommentSortHot          model.MessageID = "comment.sort.hot"
+	MsgCommentSortNewest       model.MessageID = "comment.sort.newest"
+	MsgCommentRefresh          model.MessageID = "comment.action.refresh"
+	MsgCommentUnknownUser      model.MessageID = "comment.unknown_user"
+
+	MsgCommentDetailTitle  model.MessageID = "comment.detail.title"
+	MsgCommentDetailEmpty  model.MessageID = "comment.detail.empty"
+	MsgCommentActionDetail model.MessageID = "comment.detail.action"
+	MsgCommentListTitle    model.MessageID = "comment.list.title"
+	MsgCommentSortSummary  model.MessageID = "comment.sort.summary"
+	MsgCommentTotal        model.MessageID = "comment.total"
+	MsgCommentListHint     model.MessageID = "comment.list.hint"
+	MsgCommentActionsTitle model.MessageID = "comment.actions.title"
+	MsgCommentPreviewMore  model.MessageID = "comment.preview.more"
 )
 
 // zhMessages 覆盖 foxful-cli 内置组件（帮助提示、表格、文件选择器、表单、弹窗等）
@@ -183,6 +231,54 @@ var zhMessages = map[model.MessageID]string{
 	MsgErrorNoArtist:    "歌曲没有歌手信息",
 	MsgPromptConfirm:    "确定",
 	MsgPromptClearCache: "清除缓存",
+
+	MsgCommentOpenSong:         "查看评论",
+	MsgCommentOpenAlbum:        "查看专辑评论",
+	MsgCommentOpenPlaylist:     "查看歌单评论",
+	MsgCommentPostNew:          "发表评论",
+	MsgCommentViewReplies:      "查看 %d 条回复",
+	MsgCommentViewMoreReplies:  "查看更多回复",
+	MsgCommentCollapseReplies:  "收起回复",
+	MsgCommentEmpty:            "暂无评论",
+	MsgCommentLoadFailed:       "评论加载失败",
+	MsgCommentPageTitle:        "评论：%s",
+	MsgCommentReplyPageTitle:   "回复 @%s",
+	MsgCommentInputPlaceholder: " 说点什么…",
+	MsgCommentContentRequired:  "评论内容不能为空",
+	MsgCommentContentTooLong:   "评论不能超过 140 字",
+	MsgCommentPostSuccess:      "评论已发表",
+	MsgCommentReplySuccess:     "回复已发送",
+	MsgCommentLikeFailed:       "点赞失败",
+	MsgCommentDeleteSuccess:    "评论已删除",
+	MsgCommentDeleteFailed:     "删除评论失败",
+	MsgCommentDeleteTitle:      "删除评论",
+	MsgCommentDeleteConfirm:    "确定删除这条评论吗？",
+	MsgCommentCopySuccess:      "评论已复制",
+	MsgCommentCopyFailed:       "复制评论失败",
+	MsgCommentNeedLogin:        "请先登录后再操作",
+	MsgCommentTooManyRequests:  "操作过于频繁，请稍后再试",
+	MsgCommentNetworkError:     "网络异常，请稍后再试",
+	MsgCommentOperationFailed:  "操作失败",
+	MsgCommentLike:             "点赞",
+	MsgCommentUnlike:           "取消点赞",
+	MsgCommentReply:            "回复",
+	MsgCommentCopy:             "复制内容",
+	MsgCommentDelete:           "删除",
+	MsgCommentSortRecommend:    "推荐",
+	MsgCommentSortHot:          "最热",
+	MsgCommentSortNewest:       "最新",
+	MsgCommentRefresh:          "刷新评论",
+	MsgCommentUnknownUser:      "未知用户",
+
+	MsgCommentDetailTitle:  "评论详情",
+	MsgCommentDetailEmpty:  "（无内容）",
+	MsgCommentActionDetail: "查看详情",
+	MsgCommentListTitle:    "评论",
+	MsgCommentSortSummary:  "排序：%s",
+	MsgCommentTotal:        "共 %d 条",
+	MsgCommentListHint:     "Enter 回复/展开 · v 详情 · l 点赞 · c 复制 · x 删除 · s 排序 · R 刷新 · b 返回",
+	MsgCommentActionsTitle: "评论操作",
+	MsgCommentPreviewMore:  "… 按 v 查看全文",
 }
 
 // SetupI18n 将中文文案注册到 foxful-cli 的默认 Catalog，并按 locale 选择界面语言。

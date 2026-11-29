@@ -180,6 +180,7 @@ type Player interface {
 
 - **歌词**：LRC/YRC 格式，支持 smooth/wave/glow 渲染模式。`lyric.Service` 异步加载歌词并支持取消（新请求作废旧请求，`Stop` 清理状态）；`track.Manager.GetLyric` 用 `singleflight` 合并并发请求。未匹配的云盘歌曲优先获取云盘内嵌歌词，失败回退普通歌词接口。
 - **播放列表**：列表循环/顺序/单曲循环/随机/无限随机/智能心动模式。随机序由 `internal/playlist` 维护，队列不变时前后切歌在随机序内移动。
+- **评论**：歌曲/专辑/歌单右键「查看评论」进入自定义页面 `CommentListPage`，支持顶层分页（推荐/最热/最新）、楼中楼展开与逐页加载、点赞、回复、发表、删除（仅自己）、复制与键盘/鼠标操作（hover/单击/双击/右键/滚轮）。根评论经上游 `MarkdownComponent`（Glamour）渲染为块级阅读流：作者用主色、元信息弱化，点赞右对齐，已点赞的心形用主题红色并支持鼠标点击点赞/取消点赞；头部整行带统一弱色下划线，正文去除 Glamour 固定边距与行尾填充；楼中楼回复压成单行「作者 回复 @xxx: 内容」，超长时只截断正文并保留作者/回复对象样式，右侧显示点赞数与时间。根评论之间留空行，评论页固定 100 列并居中；选中组用左侧选中色条，hover 用弱色条，色条不延伸至组尾空行；展开楼层后聚焦第一条回复。`v` 或操作弹窗进入 `CommentDetailPage` 查看全文 Markdown，作者/时间/点赞在同一行。输入页为 `CommentInputPage`，未登录时先跳转登录。三张评论页标题紧贴顶部状态栏（留 3 行空白），并响应 `WindowSizeMsg`：按新窗口重算居中列、标题行与可视区，清理宽度相关的 Markdown 缓存。展示前统一清洗评论正文、昵称与 IP 中的 ANSI 转义和控制字符，避免用户内容影响终端样式。接口封装在 `internal/netease/comment.go`（新 xeapi 写接口失败时回退旧 weapi），数据模型与解析在 `internal/structs/comment.go`。
 - **远程控制**：MPRIS(Linux)、Now Playing(macOS)、System Media(Windows)。macOS 侧 `internal/macdriver` 在框架不可用时静默降级，禁用对应功能而不影响启动。
 - **状态栏组件**：`model.DefaultStatusBar.Components` 可注入 `StatusBarComponent`；需要交互的组件额外实现 `InteractiveStatusBarComponent`，以局部坐标处理命中。状态栏只负责布局与指针，不持有业务回调。
 - **存储**：BoltDB，保存用户信息、播放状态、播放列表快照、桌面歌词窗口位置/显示器。

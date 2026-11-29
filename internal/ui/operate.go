@@ -15,6 +15,7 @@ import (
 	"github.com/buger/jsonparser"
 	"github.com/go-musicfox/go-musicfox/internal/composer"
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -971,7 +972,7 @@ func shareItem(n *Netease, isSelected bool, selectedIndex int) {
 		})
 		return
 	}
-	
+
 	// 分享成功通知
 	notify.Notify(notify.NotifyContent{
 		Title:   model.T(MsgOperationShareSuccess),
@@ -1010,4 +1011,41 @@ func searchSong(n *Netease, isSelected bool) {
 		return main.EnterMenu(NewSearchResultMenu(newBaseMenu(n), StSingleSong), &model.MenuItem{Title: model.T(MsgMenuSearchResult)})
 	})
 	op.ShowLoading().Execute()
+}
+
+// getSelectedAlbum 获取选中的专辑。
+func getSelectedAlbum(n *Netease) (structs.Album, bool) {
+	main := n.MustMain()
+	menu := main.CurMenu()
+	albumMenu, ok := menu.(AlbumsMenu)
+	if !ok {
+		return structs.Album{}, false
+	}
+	selectedIndex := menu.RealDataIndex(main.SelectedIndex())
+	albums := albumMenu.Albums()
+	if selectedIndex < 0 || selectedIndex >= len(albums) {
+		return structs.Album{}, false
+	}
+	return albums[selectedIndex], true
+}
+
+// openCommentListPage 打开指定资源的评论页面。浏览评论不要求登录。
+func openCommentListPage(n *Netease, t ne.CommentResourceType, id int64, name string) model.Page {
+	coreLogic := func(n *Netease) model.Page {
+		page := NewCommentListPage(n, t, id, name)
+		page.load()
+		return page
+	}
+	return NewOperation(n, coreLogic).ShowLoading().Execute()
+}
+
+// openCommentInputPage 打开评论输入页。未登录时先跳转登录，登录后回到输入页。
+func openCommentInputPage(n *Netease, target CommentTarget, origin *CommentListPage) model.Page {
+	if _struct.CheckUserInfo(n.user) == _struct.NeedLogin {
+		page, _ := n.ToLoginPage(func() model.Page {
+			return NewCommentInputPage(n, target, origin)
+		})
+		return page
+	}
+	return NewCommentInputPage(n, target, origin)
 }

@@ -183,25 +183,36 @@ func pageMenuTitleView(a *model.App, main *model.Main, top *int, title *model.Me
 
 // pageMenuTitleViewWithBack 渲染带返回按钮的标题（Search/Login 专用）。
 func pageMenuTitleViewWithBack(a *model.App, main *model.Main, top *int, title *model.MenuItem, hovered bool) string {
+	return pageMenuTitleViewWithBackAt(a, main, top, title, hovered, main.MenuStartColumn())
+}
+
+// pageMenuTitleViewWithBackAt 与 pageMenuTitleViewWithBack 相同，但允许自定义起始列，
+// 供固定宽度居中的页面（如评论页）使用。
+func pageMenuTitleViewWithBackAt(a *model.App, main *model.Main, top *int, title *model.MenuItem, hovered bool, startColumn int) string {
+	return pageMenuTitleViewWithBackAtRow(a, main, top, title, hovered, startColumn, pageMenuTitleRow(a, main, *top))
+}
+
+// pageMenuTitleViewWithBackAtRow 允许同时指定起始列与目标行，供需要自行计算
+// 垂直布局（如窗口 resize 后的评论页）使用。
+func pageMenuTitleViewWithBackAtRow(a *model.App, main *model.Main, top *int, title *model.MenuItem, hovered bool, startColumn, targetRow int) string {
 	if title == nil {
 		title = main.MenuTitle()
 	}
 
-	targetRow := pageMenuTitleRow(a, main, *top)
 	var builder strings.Builder
-	if targetRow > *top {
+	if targetRow = max(*top, targetRow); targetRow > *top {
 		builder.WriteString(strings.Repeat("\n", targetRow-*top))
 		*top = targetRow
 	}
 
-	startColumn := max(0, main.MenuStartColumn())
+	startColumn = max(0, startColumn)
 	maxWidth := max(0, a.WindowWidth()-startColumn)
 	content := title.String()
 	if lipgloss.Width(title.OriginString()) > maxWidth {
 		content = lipgloss.NewStyle().MaxWidth(maxWidth).Render(content)
 	}
 
-	padding := max(0, main.MenuStartColumn()-pageBackButtonWidth)
+	padding := max(0, startColumn-pageBackButtonWidth)
 	builder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", padding)))
 	builder.WriteString(pageBackButtonIcon(hovered))
 	builder.WriteString(" ")

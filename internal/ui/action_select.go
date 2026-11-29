@@ -6,6 +6,7 @@ import (
 
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/go-musicfox/go-musicfox/internal/composer"
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 )
 
@@ -38,6 +39,10 @@ const (
 	iconTune           = "󰘳 " // 播放控制（调节）
 	iconSong           = "󰎈 " // 歌曲（音符）
 	iconPlaylist       = "󰲹 " // 歌单（播放列表）
+	iconComment        = "󰅺 " // 评论
+	iconReply          = "󰒊 " // 回复
+	iconCopy           = "󰆏 " // 复制
+	iconDetail         = "󰈈 " // 详情
 )
 
 // itemIndent 为分组标题（Header）下的操作项前导缩进，
@@ -143,6 +148,31 @@ func actionItemsForMenu(n *Netease, from string, playing bool, selectedIndex int
 
 	if canCollectPlaylist(menu) {
 		actions = append(actions, buildPlaylistActions(n)...)
+	}
+
+	if isSelected && isAlbumsProvider(menu) {
+		actions = append(actions, buildAlbumActions(n)...)
+	}
+
+	if isSelected {
+		switch m := menu.(type) {
+		case *AlbumDetailMenu:
+			actions = append(actions, ActionItem{
+				title: model.MenuItem{Title: iconComment + model.T(MsgCommentOpenAlbum)},
+				page: func() model.Page {
+					return openCommentListPage(n, ne.CommentResourceAlbum, m.albumId, currentResourceName(n))
+				},
+				group: "nav",
+			})
+		case *PlaylistDetailMenu:
+			actions = append(actions, ActionItem{
+				title: model.MenuItem{Title: iconComment + model.T(MsgCommentOpenPlaylist)},
+				page: func() model.Page {
+					return openCommentListPage(n, ne.CommentResourcePlaylist, m.playlistId, currentResourceName(n))
+				},
+				group: "nav",
+			})
+		}
 	}
 
 	if isSelected && from == CurPlaylistKey {
@@ -271,9 +301,35 @@ func buildPlaylistActions(n *Netease) []ActionItem {
 			title: model.MenuItem{Title: iconHeartOutline + "取消收藏"},
 			page:  func() model.Page { return collectSelectedPlaylist(n, false) },
 			group: "subscribe",
+		}, {
+			title: model.MenuItem{Title: iconComment + model.T(MsgCommentOpenPlaylist)},
+			page: func() model.Page {
+				playlist, ok := getSelectedPlaylist(n)
+				if !ok {
+					return nil
+				}
+				return openCommentListPage(n, ne.CommentResourcePlaylist, playlist.Id, playlist.Name)
+			},
+			group: "nav",
 		},
 	}
 	return items
+}
+
+func buildAlbumActions(n *Netease) []ActionItem {
+	return []ActionItem{
+		{
+			title: model.MenuItem{Title: iconComment + model.T(MsgCommentOpenAlbum)},
+			page: func() model.Page {
+				album, ok := getSelectedAlbum(n)
+				if !ok {
+					return nil
+				}
+				return openCommentListPage(n, ne.CommentResourceAlbum, album.Id, album.Name)
+			},
+			group: "nav",
+		},
+	}
 }
 
 func buildSongActions(n *Netease, isSelected bool) []ActionItem {
@@ -287,6 +343,17 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 			title:  model.MenuItem{Title: iconArtist + "所属歌手"},
 			action: func() { goToArtistOfSong(n, isSelected) },
 			group:  "nav",
+		},
+		{
+			title: model.MenuItem{Title: iconComment + model.T(MsgCommentOpenSong)},
+			page: func() model.Page {
+				song, ok := getTargetSong(n, isSelected)
+				if !ok {
+					return nil
+				}
+				return openCommentListPage(n, ne.CommentResourceSong, song.Id, song.Name)
+			},
+			group: "nav",
 		},
 		{
 			title: model.MenuItem{Title: iconHeartFilled + "收藏专辑"},
@@ -382,4 +449,17 @@ func canCollectPlaylist(menu model.Menu) bool {
 func isSongsProvider(menu model.Menu) bool {
 	_, ok := menu.(SongsMenu)
 	return ok
+}
+
+func isAlbumsProvider(menu model.Menu) bool {
+	_, ok := menu.(AlbumsMenu)
+	return ok
+}
+
+// currentResourceName 返回当前菜单标题，用作资源评论页的副标题。
+func currentResourceName(n *Netease) string {
+	if title := n.MustMain().MenuTitle(); title != nil {
+		return title.Title
+	}
+	return ""
 }

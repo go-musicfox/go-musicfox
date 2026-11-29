@@ -1,0 +1,1379 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/anhoder/foxful-cli/model"
+	"github.com/anhoder/foxful-cli/style"
+	"github.com/anhoder/foxful-cli/util"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
+
+	"github.com/go-musicfox/go-musicfox/internal/configs"
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
+	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/utils/clipboard"
+	"github.com/go-musicfox/go-musicfox/utils/notify"
+	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
+)
+
+const (
+	PageTypeCommentList model.PageType = "comment_list"
+
+	commentFloorPageSize = 20
+	commentOneLineLimit  = 60
+	commentPreviewLines  = 6
+
+	commentContentMaxWidth = 100
+)
+
+// commentContentLayout 返回评论页固定阅读列的起始列与宽度（超宽终端居中）。
+func commentContentLayout(a *model.App) (startX, width int) {
+	windowWidth := max(1, a.WindowWidth())
+	width = min(windowWidth, commentContentMaxWidth)
+	startX = max(0, (windowWidth-width)/2)
+	return
+}
+
+// commentTitleTargetRow 让评论页标题贴近顶部状态栏并保留 3 行空白，
+// 不沿用 Main 菜单的 1/3 高度偏移，避免顶部大块留白。
+func commentTitleTargetRow(current int) int {
+	return max(current+3, 1)
+}
+
+type tickCommentListMsg struct{}
+
+type commentRowKind int
+
+const (
+	rowPost commentRowKind = iota
+	rowComment
+	rowReply
+	rowMoreReplies
+	rowCollapse
+)
+
+type commentRow struct {
+	kind    commentRowKind
+	comment structs.Comment
+	rootID  int64 // 回复行 / 更多行 / 收起行所属的顶层评论
+}
+
+type commentBodyKey struct {
+	id    int64
+	width int
+}
+
+type commentBodyEntry struct {
+	lines     []string
+	truncated bool
+}
+
+// CommentListPage 以自定义页面而非菜单展示评论列表。
+// 页面自行维护选择、滚动、鼠标命中与操作弹窗，不受菜单栈限制。
+type CommentListPage struct {
+	netease   *Netease
+	menuTitle *model.MenuItem
+
+	resourceType  ne.CommentResourceType
+	resourceID    int64
+	resourceTitle string
+
+	comments []structs.Comment
+	rows     []commentRow
+	sort     ne.CommentSort
+	pageNo   int
+	cursor   string
+	hasMore  bool
+	total    int64
+	loadErr  string
+
+	expanded    map[int64]bool
+	replies     map[int64][]structs.Comment
+	floorMore   map[int64]bool
+	floorCursor map[int64]string
+
+	selected       int
+	scrollOffset   int
+	viewportHeight int
+
+	rowY      []int // 每个行在屏幕上的起始行（0-based），由 View 填充
+	rowH      []int // 每个行实际渲染的高度
+	rowLines  [][]string
+	likeX0    []int
+	likeX1    []int
+	listWidth int
+
+	bodyCache map[commentBodyKey]commentBodyEntry
+	bodyDark  bool
+
+	backBtnRowY   int
+	backBtnStartX int
+	backHovered   bool
+	hovered       int
+	mousePointer  string
+
+	pendingPage  model.Page
+	lastClickRow int
+	lastClickAt  time.Time
+}
+
+func NewCommentListPage(n *Netease, t ne.CommentResourceType, id int64, title string) *CommentListPage {
+	page := &CommentListPage{
+		netease:       n,
+		menuTitle:     &model.MenuItem{Title: model.T(MsgCommentListTitle), Subtitle: title},
+		resourceType:  t,
+		resourceID:    id,
+		resourceTitle: title,
+		sort:          ne.CommentSortRecommend,
+		pageNo:        1,
+		expanded:      make(map[int64]bool),
+		replies:       make(map[int64][]structs.Comment),
+		floorMore:     make(map[int64]bool),
+		floorCursor:   make(map[int64]string),
+		lastClickRow:  -1,
+		hovered:       -1,
+		bodyCache:     make(map[commentBodyKey]commentBodyEntry),
+	}
+	page.rebuildRows()
+	return page
+}
+
+func (p *CommentListPage) IgnoreQuitKeyMsg(_ tea.KeyMsg) bool {
+	return false
+}
+
+func (p *CommentListPage) Type() model.PageType {
+	return PageTypeCommentList
+}
+
+func (p *CommentListPage) Msg() tea.Msg {
+	return tickCommentListMsg{}
+}
+
+// load 在页面显示前同步拉取第一页（由 openCommentListPage 的 loading 包裹）。
+func (p *CommentListPage) load() {
+	p.reload()
+}
+
+func (p *CommentListPage) reload() {
+	p.pageNo = 1
+	p.cursor = ""
+	p.comments = nil
+	p.loadErr = ""
+	p.hasMore = false
+	p.total = 0
+
+	page, code := ne.FetchComments(p.resourceType, p.resourceID, p.sort, 1, "")
+	if code != _struct.Success {
+		p.loadErr = commentLoadErrorText(code)
+		p.rebuildRows()
+		p.selected = 0
+		p.scrollOffset = 0
+		return
+	}
+	p.comments = page.Comments
+	p.total = page.Total
+	p.hasMore = page.HasMore
+	p.cursor = page.Cursor
+	p.rebuildRows()
+	p.selected = 0
+	p.scrollOffset = 0
+}
+
+func (p *CommentListPage) reloadWithLoading() {
+	loading := model.NewLoading(p.netease.MustMain(), p.menuTitle)
+	loading.DisplayNotOnlyOnMain()
+	loading.Start()
+	defer loading.Complete()
+	p.reload()
+}
+
+func (p *CommentListPage) loadMore() {
+	if !p.hasMore {
+		return
+	}
+	nextPage := p.pageNo + 1
+	page, code := ne.FetchComments(p.resourceType, p.resourceID, p.sort, nextPage, p.cursor)
+	if code != _struct.Success {
+		p.hasMore = false
+		return
+	}
+	p.pageNo = nextPage
+	p.comments = mergeComments(p.comments, page.Comments)
+	p.cursor = page.Cursor
+	p.hasMore = page.HasMore
+	p.rebuildRows()
+	p.clampSelection()
+}
+
+func (p *CommentListPage) rebuildRows() {
+	rows := make([]commentRow, 0, len(p.comments)+1)
+	rows = append(rows, commentRow{kind: rowPost})
+	for _, comment := range p.comments {
+		rows = append(rows, commentRow{kind: rowComment, comment: comment})
+		if comment.ReplyCount <= 0 {
+			continue
+		}
+		if !p.expanded[comment.Id] {
+			rows = append(rows, commentRow{kind: rowMoreReplies, rootID: comment.Id})
+			continue
+		}
+		for _, reply := range p.replies[comment.Id] {
+			rows = append(rows, commentRow{kind: rowReply, comment: reply, rootID: comment.Id})
+		}
+		if p.floorMore[comment.Id] {
+			rows = append(rows, commentRow{kind: rowMoreReplies, rootID: comment.Id})
+		} else {
+			rows = append(rows, commentRow{kind: rowCollapse, rootID: comment.Id})
+		}
+	}
+	p.rows = rows
+}
+
+func (p *CommentListPage) clampSelection() {
+	if len(p.rows) == 0 {
+		p.selected, p.scrollOffset = 0, 0
+		return
+	}
+	p.selected = min(max(p.selected, 0), len(p.rows)-1)
+	p.scrollOffset = min(max(p.scrollOffset, 0), p.selected)
+}
+
+func (p *CommentListPage) rowHeight(i int) int {
+	if i >= 0 && i < len(p.rowLines) && len(p.rowLines[i]) > 0 {
+		return len(p.rowLines[i])
+	}
+	return 1
+}
+
+func (p *CommentListPage) pageStep() int {
+	step := p.viewportHeight / 2
+	if step < 1 {
+		step = 5
+	}
+	return step
+}
+
+func (p *CommentListPage) moveSelection(delta int) {
+	if delta > 0 && p.selected == len(p.rows)-1 && p.hasMore {
+		p.loadMore()
+	}
+	p.selected = min(max(p.selected+delta, 0), max(0, len(p.rows)-1))
+}
+
+func (p *CommentListPage) ensureVisible(viewportHeight int) {
+	if viewportHeight <= 0 {
+		return
+	}
+	if p.selected < p.scrollOffset {
+		p.scrollOffset = p.selected
+	}
+	for p.scrollOffset < p.selected {
+		used := 0
+		for i := p.scrollOffset; i <= p.selected && i < len(p.rows); i++ {
+			used += p.rowHeight(i)
+		}
+		if used <= viewportHeight {
+			break
+		}
+		p.scrollOffset++
+	}
+	p.scrollOffset = min(max(p.scrollOffset, 0), max(0, len(p.rows)-1))
+}
+
+func (p *CommentListPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
+	if p.pendingPage != nil {
+		page := p.pendingPage
+		p.pendingPage = nil
+		return page, nil
+	}
+
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		// 宽度变化后 Markdown 行宽缓存失效，行高/标题行需在下一帧重算。
+		p.bodyCache = make(map[commentBodyKey]commentBodyEntry)
+		p.rowLines = nil
+		p.rowY = nil
+		p.rowH = nil
+		p.hovered = -1
+		return p, nil
+
+	case tickCommentListMsg:
+		return p, nil
+
+	case tea.MouseMotionMsg:
+		mouse := msg.Mouse()
+		oldBackHovered, oldPointer, oldHoveredRow := p.backHovered, p.mousePointer, p.hovered
+		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
+		p.backHovered = mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth
+		p.hovered = p.rowAt(mouse.Y)
+		p.mousePointer = "default"
+		if p.backHovered || bcOver || p.hovered >= 0 {
+			p.mousePointer = "pointer"
+		}
+		if p.backHovered != oldBackHovered || p.mousePointer != oldPointer || p.hovered != oldHoveredRow || bcChanged {
+			return p, a.SetMousePointer(p.mousePointer)
+		}
+
+	case tea.MouseClickMsg:
+		mouse := msg.Mouse()
+		if mouse.Button == tea.MouseLeft {
+			if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
+				return newPage, p.netease.RerenderCmd(true)
+			}
+			if mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth {
+				return p.netease.MustMain(), p.netease.RerenderCmd(true)
+			}
+			if row, ok := p.likeRowAt(mouse.X, mouse.Y); ok {
+				if comment, ok := p.commentAt(row); ok {
+					p.selected = row
+					if page := p.likeComment(comment, !comment.Liked); page != nil {
+						return page, nil
+					}
+					return p, nil
+				}
+			}
+			if row := p.rowAt(mouse.Y); row >= 0 {
+				now := time.Now()
+				again := row == p.lastClickRow && now.Sub(p.lastClickAt) < 500*time.Millisecond
+				p.selected = row
+				p.lastClickRow, p.lastClickAt = row, now
+				if again {
+					return p.activateSelected(), nil
+				}
+			}
+		} else if mouse.Button == tea.MouseRight {
+			if row := p.rowAt(mouse.Y); row >= 0 {
+				p.selected = row
+				p.showActions(a, row)
+			} else {
+				p.showActions(a, -1)
+			}
+		}
+
+	case tea.MouseWheelMsg:
+		switch msg.Mouse().Button {
+		case tea.MouseWheelDown:
+			p.moveSelection(3)
+		case tea.MouseWheelUp:
+			p.moveSelection(-3)
+		}
+
+	case tea.KeyPressMsg:
+		return p.handleKey(a, msg.String())
+	}
+
+	return p, nil
+}
+
+func (p *CommentListPage) handleKey(a *model.App, key string) (model.Page, tea.Cmd) {
+	switch key {
+	case "esc", "b":
+		return p.netease.MustMain(), p.netease.RerenderCmd(true)
+	case "j", "down":
+		p.moveSelection(1)
+	case "k", "up":
+		p.moveSelection(-1)
+	case "pgdown", "ctrl+f":
+		p.moveSelection(p.pageStep())
+	case "pgup", "ctrl+b":
+		p.moveSelection(-p.pageStep())
+	case "g", "home":
+		p.selected = 0
+	case "G", "end":
+		p.selected = max(0, len(p.rows)-1)
+	case "enter":
+		return p.activateSelected(), nil
+	case "v":
+		if c, ok := p.selectedComment(); ok {
+			return NewCommentDetailPage(p.netease, c, p.resourceType, p.resourceID, p.resourceTitle, p), nil
+		}
+	case "r":
+		if c, ok := p.selectedComment(); ok {
+			return openCommentInputPage(p.netease, p.replyTarget(c), p), nil
+		}
+	case "l":
+		if c, ok := p.selectedComment(); ok {
+			if page := p.likeComment(c, !c.Liked); page != nil {
+				return page, nil
+			}
+		}
+	case "c":
+		if c, ok := p.selectedComment(); ok {
+			p.copyComment(c)
+		}
+	case "x":
+		if c, ok := p.selectedComment(); ok && p.isOwnComment(c) {
+			p.confirmDelete(c)
+		}
+	case "s":
+		switch p.sort {
+		case ne.CommentSortRecommend:
+			p.sort = ne.CommentSortHot
+		case ne.CommentSortHot:
+			p.sort = ne.CommentSortNewest
+		default:
+			p.sort = ne.CommentSortRecommend
+		}
+		p.reloadWithLoading()
+	case "R":
+		p.reloadWithLoading()
+	case "m":
+		p.showActions(a, p.selected)
+	}
+	return p, nil
+}
+
+func (p *CommentListPage) activateSelected() model.Page {
+	if p.selected < 0 || p.selected >= len(p.rows) {
+		return nil
+	}
+	row := p.rows[p.selected]
+	switch row.kind {
+	case rowPost:
+		return openCommentInputPage(p.netease, CommentTarget{
+			ResourceType: p.resourceType,
+			ResourceID:   p.resourceID,
+			ResourceName: p.resourceTitle,
+		}, p)
+	case rowComment:
+		comment := row.comment
+		return openCommentInputPage(p.netease, CommentTarget{
+			ResourceType: p.resourceType,
+			ResourceID:   p.resourceID,
+			ResourceName: p.resourceTitle,
+			ReplyTo:      &comment,
+		}, p)
+	case rowReply:
+		comment := row.comment
+		return openCommentInputPage(p.netease, CommentTarget{
+			ResourceType: p.resourceType,
+			ResourceID:   p.resourceID,
+			ResourceName: p.resourceTitle,
+			ReplyTo:      &comment,
+			RootID:       row.rootID,
+		}, p)
+	case rowMoreReplies:
+		rootID := row.rootID
+		if !p.expanded[rootID] {
+			p.expandFloor(rootID)
+			p.rebuildRows()
+			if !p.selectFirstReply(rootID) {
+				p.selectControlRow(rootID)
+			}
+		} else {
+			before := len(p.replies[rootID])
+			p.moreFloor(rootID)
+			p.rebuildRows()
+			if !p.selectReplyAt(rootID, before) {
+				p.selectControlRow(rootID)
+			}
+		}
+	case rowCollapse:
+		rootID := row.rootID
+		p.expanded[rootID] = false
+		p.rebuildRows()
+		p.selectControlRow(rootID)
+	}
+	return nil
+}
+
+func (p *CommentListPage) selectedComment() (structs.Comment, bool) {
+	if p.selected < 0 || p.selected >= len(p.rows) {
+		return structs.Comment{}, false
+	}
+	row := p.rows[p.selected]
+	if row.kind != rowComment && row.kind != rowReply {
+		return structs.Comment{}, false
+	}
+	return row.comment, true
+}
+
+func (p *CommentListPage) commentAt(row int) (structs.Comment, bool) {
+	if row < 0 || row >= len(p.rows) {
+		return structs.Comment{}, false
+	}
+	r := p.rows[row]
+	if r.kind != rowComment && r.kind != rowReply {
+		return structs.Comment{}, false
+	}
+	return r.comment, true
+}
+
+func (p *CommentListPage) replyTarget(c structs.Comment) CommentTarget {
+	target := CommentTarget{
+		ResourceType: p.resourceType,
+		ResourceID:   p.resourceID,
+		ResourceName: p.resourceTitle,
+		ReplyTo:      &c,
+	}
+	for _, row := range p.rows {
+		if row.kind == rowReply && row.comment.Id == c.Id {
+			target.RootID = row.rootID
+			break
+		}
+	}
+	return target
+}
+
+func (p *CommentListPage) selectFirstReply(rootID int64) bool {
+	return p.selectReplyAt(rootID, 0)
+}
+
+func (p *CommentListPage) selectReplyAt(rootID int64, n int) bool {
+	seen := 0
+	for i, row := range p.rows {
+		if row.kind != rowReply || row.rootID != rootID {
+			continue
+		}
+		if seen == n {
+			p.selected = i
+			return true
+		}
+		seen++
+	}
+	return false
+}
+
+func (p *CommentListPage) selectComment(id int64) bool {
+	for i, row := range p.rows {
+		if (row.kind == rowComment || row.kind == rowReply) && row.comment.Id == id {
+			p.selected = i
+			return true
+		}
+	}
+	return false
+}
+
+func (p *CommentListPage) selectControlRow(rootID int64) {
+	for i, row := range p.rows {
+		if row.rootID == rootID && (row.kind == rowMoreReplies || row.kind == rowCollapse) {
+			p.selected = i
+			return
+		}
+	}
+}
+
+func (p *CommentListPage) expandFloor(rootID int64) {
+	if p.expanded[rootID] {
+		return
+	}
+	page, code := ne.FetchFloorComments(p.resourceType, p.resourceID, rootID, "", commentFloorPageSize)
+	if code != _struct.Success {
+		notifyCommentError(model.T(MsgCommentLoadFailed), code, "")
+		return
+	}
+	p.replies[rootID] = page.Comments
+	p.floorMore[rootID] = page.More
+	p.floorCursor[rootID] = page.Cursor
+	p.expanded[rootID] = true
+}
+
+func (p *CommentListPage) moreFloor(rootID int64) {
+	if !p.floorMore[rootID] {
+		return
+	}
+	page, code := ne.FetchFloorComments(p.resourceType, p.resourceID, rootID, p.floorCursor[rootID], commentFloorPageSize)
+	if code != _struct.Success {
+		notifyCommentError(model.T(MsgCommentLoadFailed), code, "")
+		return
+	}
+	p.replies[rootID] = mergeComments(p.replies[rootID], page.Comments)
+	p.floorMore[rootID] = page.More
+	p.floorCursor[rootID] = page.Cursor
+	if page.Cursor == "" {
+		p.floorMore[rootID] = false
+	}
+}
+
+// refreshAfterReply 在发表评论 / 回复成功后刷新列表；RootID 为 0 时重拉第一页。
+func (p *CommentListPage) refreshAfterReply(target CommentTarget) {
+	if target.RootID == 0 {
+		p.reload()
+		if target.ReplyTo != nil {
+			p.selectComment(target.ReplyTo.Id)
+		}
+		return
+	}
+
+	p.expanded[target.RootID] = true
+	for i := range p.comments {
+		if p.comments[i].Id == target.RootID {
+			p.comments[i].ReplyCount++
+			break
+		}
+	}
+	page, code := ne.FetchFloorComments(p.resourceType, p.resourceID, target.RootID, "", commentFloorPageSize)
+	if code == _struct.Success {
+		p.replies[target.RootID] = page.Comments
+		p.floorMore[target.RootID] = page.More
+		p.floorCursor[target.RootID] = page.Cursor
+	}
+	p.rebuildRows()
+	if target.ReplyTo == nil || !p.selectComment(target.ReplyTo.Id) {
+		p.selectControlRow(target.RootID)
+	}
+}
+
+func (p *CommentListPage) likeComment(c structs.Comment, like bool) model.Page {
+	if _struct.CheckUserInfo(p.netease.user) == _struct.NeedLogin {
+		page, _ := p.netease.ToLoginPage(func() model.Page {
+			p.likeComment(c, like)
+			return p
+		})
+		return page
+	}
+
+	loading := model.NewLoading(p.netease.MustMain(), p.menuTitle)
+	loading.DisplayNotOnlyOnMain()
+	loading.Start()
+	code, msg := ne.LikeComment(p.resourceType, p.resourceID, c.Id, like)
+	loading.Complete()
+	if code != _struct.Success {
+		notifyCommentError(model.T(MsgCommentLikeFailed), code, msg)
+		return nil
+	}
+	p.applyLike(c.Id, like)
+	return nil
+}
+
+func (p *CommentListPage) applyLike(id int64, like bool) {
+	update := func(c *structs.Comment) {
+		if c.Id != id || c.Liked == like {
+			return
+		}
+		c.Liked = like
+		if like {
+			c.LikedCount++
+		} else if c.LikedCount > 0 {
+			c.LikedCount--
+		}
+	}
+	for i := range p.comments {
+		update(&p.comments[i])
+	}
+	for rootID, replies := range p.replies {
+		for i := range replies {
+			update(&replies[i])
+		}
+		p.replies[rootID] = replies
+	}
+	p.rebuildRows()
+	p.clampSelection()
+}
+
+func (p *CommentListPage) copyComment(c structs.Comment) {
+	if err := clipboard.Write(c.Content); err != nil {
+		notifyCommentToast(model.T(MsgCommentCopyFailed), err.Error(), notify.ToastError)
+		return
+	}
+	notifyCommentToast(model.T(MsgCommentCopySuccess), "", notify.ToastSuccess)
+}
+
+func (p *CommentListPage) confirmDelete(c structs.Comment) {
+	showConfirmPopup(p.netease.App, model.T(MsgCommentDeleteTitle), model.T(MsgCommentDeleteConfirm), func() {
+		loading := model.NewLoading(p.netease.MustMain(), p.menuTitle)
+		loading.DisplayNotOnlyOnMain()
+		loading.Start()
+		code, msg := ne.DeleteComment(p.resourceType, p.resourceID, c.Id)
+		loading.Complete()
+		if code != _struct.Success {
+			notifyCommentError(model.T(MsgCommentDeleteFailed), code, msg)
+		} else {
+			p.removeComment(c.Id)
+			notifyCommentToast(model.T(MsgCommentDeleteSuccess), "", notify.ToastSuccess)
+		}
+		p.netease.App.Rerender(false)
+	})
+}
+
+func (p *CommentListPage) removeComment(id int64) {
+	for i := range p.comments {
+		if p.comments[i].Id == id {
+			p.comments = append(p.comments[:i], p.comments[i+1:]...)
+			p.rebuildRows()
+			p.clampSelection()
+			return
+		}
+	}
+	for rootID, replies := range p.replies {
+		for i := range replies {
+			if replies[i].Id != id {
+				continue
+			}
+			p.replies[rootID] = append(replies[:i], replies[i+1:]...)
+			for j := range p.comments {
+				if p.comments[j].Id == rootID && p.comments[j].ReplyCount > 0 {
+					p.comments[j].ReplyCount--
+					break
+				}
+			}
+			p.rebuildRows()
+			p.clampSelection()
+			return
+		}
+	}
+}
+
+func (p *CommentListPage) isOwnComment(c structs.Comment) bool {
+	return p.netease != nil && p.netease.user != nil && p.netease.user.UserId != 0 && c.User.UserId == p.netease.user.UserId
+}
+
+func (p *CommentListPage) rowAt(y int) int {
+	for i := p.scrollOffset; i < len(p.rowH); i++ {
+		if p.rowH[i] <= 0 {
+			continue
+		}
+		if y >= p.rowY[i] && y < p.rowY[i]+p.rowH[i] {
+			return i
+		}
+	}
+	return -1
+}
+
+func (p *CommentListPage) setLikeHit(i, startX int) {
+	row := p.rows[i]
+	if row.kind != rowComment && row.kind != rowReply {
+		return
+	}
+	likesWidth := runewidth.StringWidth(commentLikesPlain(row.comment))
+	rightWidth := likesWidth
+	if row.kind == rowReply {
+		if t := commentTimeText(row.comment.Time); t != "" {
+			rightWidth += runewidth.StringWidth("  ·  " + t)
+		}
+	}
+	x0 := startX + p.listWidth - rightWidth
+	p.likeX0[i] = x0
+	p.likeX1[i] = x0 + likesWidth
+}
+
+func (p *CommentListPage) likeRowAt(x, y int) (int, bool) {
+	row := p.rowAt(y)
+	if row < 0 || row >= len(p.likeX0) || y != p.rowY[row] {
+		return 0, false
+	}
+	if p.likeX1[row] <= p.likeX0[row] {
+		return 0, false
+	}
+	if x >= p.likeX0[row] && x < p.likeX1[row] {
+		return row, true
+	}
+	return 0, false
+}
+
+func (p *CommentListPage) View(a *model.App) string {
+	var (
+		builder   strings.Builder
+		top       int
+		lineCount int
+		main      = p.netease.MustMain()
+	)
+	write := func(text string) {
+		builder.WriteString(text)
+		lineCount += strings.Count(text, "\n")
+	}
+
+	if configs.AppConfig.Theme.ShowTitle {
+		write(pageTitleView(a, main, &top))
+	} else {
+		write("\n")
+		top++
+	}
+
+	startX, contentWidth := commentContentLayout(a)
+
+	// 以实际已写行数为基准定位标题，避免 top 状态栏多行时与 lineCount 不一致。
+	rowTop := lineCount
+	write(pageMenuTitleViewWithBackAtRow(a, main, &rowTop, p.menuTitle, p.backHovered, startX, commentTitleTargetRow(rowTop)))
+	lineCount = rowTop
+	p.backBtnRowY = rowTop
+	p.backBtnStartX = max(0, startX-pageBackButtonWidth)
+	write("\n\n")
+
+	pad := ""
+	if startX > 0 {
+		pad = style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", startX))
+	}
+	p.listWidth = contentWidth
+
+	write(pad)
+	write(style.CurrentStyleSet().Muted.Render(truncateDisplay(p.summaryText(), p.listWidth)))
+	write("\n\n")
+
+	p.viewportHeight = max(2, a.WindowHeight()-lineCount-1)
+	if dark := style.HasDarkBackground(); p.bodyDark != dark {
+		p.bodyDark = dark
+		p.bodyCache = make(map[commentBodyKey]commentBodyEntry)
+	}
+	p.rowLines = make([][]string, len(p.rows))
+	for i := range p.rows {
+		p.rowLines[i] = p.buildRowLines(i, p.listWidth)
+	}
+	p.ensureVisible(p.viewportHeight)
+	p.rowY = make([]int, len(p.rows))
+	p.rowH = make([]int, len(p.rows))
+	p.likeX0 = make([]int, len(p.rows))
+	p.likeX1 = make([]int, len(p.rows))
+
+	used := 0
+	for i := p.scrollOffset; i < len(p.rows); i++ {
+		if used >= p.viewportHeight {
+			break
+		}
+		lines := p.rowLines[i]
+		height := len(lines)
+		if height == 0 {
+			continue
+		}
+		if used > 0 && used+height > p.viewportHeight {
+			break
+		}
+		p.rowY[i] = lineCount
+		p.setLikeHit(i, startX)
+		for _, line := range lines {
+			if used >= p.viewportHeight {
+				break
+			}
+			write(pad)
+			write(line)
+			write("\n")
+			used++
+			p.rowH[i]++
+		}
+	}
+
+	if len(p.comments) == 0 && used < p.viewportHeight {
+		text := model.T(MsgCommentEmpty)
+		if p.loadErr != "" {
+			text = p.loadErr
+		}
+		write(pad)
+		write(style.CurrentStyleSet().Muted.Render("    " + truncateDisplay(text, max(1, p.listWidth-4))))
+		write("\n")
+		used++
+	}
+	for used < p.viewportHeight {
+		write(pad)
+		write("\n")
+		used++
+	}
+
+	write(pad)
+	write(style.CurrentStyleSet().Muted.Render(truncateDisplay(model.T(MsgCommentListHint), p.listWidth)))
+
+	// 输出行数必须严格等于终端高度：foxful renderer 在内容超出行数时会裁掉首行，
+	// 并与上一帧的行号缓存错位，导致切页后残留旧内容、鼠标命中偏移一行。
+	return finishCustomPageView(&builder, a)
+}
+
+func (p *CommentListPage) summaryText() string {
+	text := model.Tf(MsgCommentSortSummary, commentSortName(p.sort))
+	if p.total > 0 {
+		text += " · " + model.Tf(MsgCommentTotal, p.total)
+	}
+	return text
+}
+
+func (p *CommentListPage) buildRowLines(i, width int) []string {
+	ss := style.CurrentStyleSet()
+	row := p.rows[i]
+	selected := i == p.selected
+	if (row.kind == rowMoreReplies || row.kind == rowCollapse) && p.rootSelected(row.rootID) {
+		selected = true
+	}
+	hovered := i == p.hovered && !selected
+	bar := "  "
+	switch {
+	case selected:
+		bar = ss.SelectedItem.Render("▌ ")
+	case hovered:
+		bar = ss.Muted.Render("▌ ")
+	}
+	spacer := ""
+
+	switch row.kind {
+	case rowPost:
+		return []string{
+			bar + util.GetPrimaryFontStyle(false).Render(truncateDisplay(iconComment+model.T(MsgCommentPostNew), max(1, width-2))),
+			spacer,
+		}
+	case rowComment:
+		lines := p.commentBlock(row.comment, bar, width, ss)
+		if row.comment.ReplyCount <= 0 {
+			lines = append(lines, spacer)
+		}
+		return lines
+	case rowReply:
+		return []string{p.replyLine(row.comment, bar, width, ss)}
+	case rowMoreReplies, rowCollapse:
+		textStyle := ss.Subtitle
+		if selected {
+			textStyle = ss.SelectedItem
+		}
+		lines := []string{p.controlLine(row, bar, width, textStyle), spacer}
+		return lines
+	}
+	return nil
+}
+
+func (p *CommentListPage) rootSelected(rootID int64) bool {
+	if p.selected < 0 || p.selected >= len(p.rows) {
+		return false
+	}
+	row := p.rows[p.selected]
+	return row.kind == rowComment && row.comment.Id == rootID
+}
+
+func (p *CommentListPage) controlLine(row commentRow, bar string, width int, textStyle lipgloss.Style) string {
+	text := model.T(MsgCommentCollapseReplies)
+	switch row.kind {
+	case rowMoreReplies:
+		if !p.expanded[row.rootID] {
+			text = model.Tf(MsgCommentViewReplies, int(p.replyCount(row.rootID)))
+		} else {
+			text = model.T(MsgCommentViewMoreReplies)
+		}
+	}
+	return bar + textStyle.Render(truncateDisplay("  └ "+text, max(1, width-2)))
+}
+
+func (p *CommentListPage) commentBlock(c structs.Comment, bar string, width int, ss style.StyleSet) []string {
+	lines := []string{p.headerLine(c, bar, width, ss)}
+	bodyWidth := max(20, width-2-2)
+	body, truncated := p.commentBody(c, bodyWidth)
+	for _, line := range body {
+		lines = append(lines, bar+"  "+line)
+	}
+	if truncated {
+		lines = append(lines, bar+"  "+ss.Muted.Render(model.T(MsgCommentPreviewMore)))
+	}
+	return lines
+}
+
+func (p *CommentListPage) headerLine(c structs.Comment, bar string, width int, ss style.StyleSet) string {
+	return bar + commentHeaderText(c, max(1, width-2), ss)
+}
+
+func commentLikesPlain(c structs.Comment) string {
+	return fmt.Sprintf("%s%d", iconHeartFilled, c.LikedCount)
+}
+
+// commentLikesStyled 在已点赞时用 liked 样式渲染心形，计数仍使用 base。
+func commentLikesStyled(c structs.Comment, base, liked lipgloss.Style) string {
+	heartStyle := base
+	if c.Liked {
+		heartStyle = liked
+	}
+	return heartStyle.Render(iconHeartFilled) + base.Render(fmt.Sprintf("%d", c.LikedCount))
+}
+
+// commentHeaderText 渲染「作者 · 时间 · IP · 回复上下文」并按宽度把点赞数右对齐。
+func commentHeaderText(c structs.Comment, width int, ss style.StyleSet) string {
+	author := commentFlat(c.User.Nickname)
+	if author == "" {
+		author = model.T(MsgCommentUnknownUser)
+	}
+	metaParts := make([]string, 0, 3)
+	if t := commentTimeText(c.Time); t != "" {
+		metaParts = append(metaParts, t)
+	}
+	if c.IpLocation != "" {
+		metaParts = append(metaParts, commentFlat(c.IpLocation))
+	}
+	if name := commentFlat(c.ReplyToName()); name != "" {
+		metaParts = append(metaParts, "回复 @"+name)
+	}
+	metaText := ""
+	if len(metaParts) > 0 {
+		metaText = " · " + strings.Join(metaParts, " · ")
+	}
+	rightText := commentLikesPlain(c)
+
+	avail := max(1, width)
+	rightWidth := runewidth.StringWidth(rightText)
+	leftBudget := max(1, avail-rightWidth-1)
+	if runewidth.StringWidth(author) > leftBudget {
+		author = runewidth.Truncate(author, leftBudget, "…")
+		metaText = ""
+	} else if metaText != "" {
+		metaBudget := leftBudget - runewidth.StringWidth(author)
+		if metaBudget <= 0 {
+			metaText = ""
+		} else if runewidth.StringWidth(metaText) > metaBudget {
+			metaText = runewidth.Truncate(metaText, metaBudget, "…")
+		}
+	}
+	leftWidth := runewidth.StringWidth(author) + runewidth.StringWidth(metaText)
+	spaces := max(1, avail-leftWidth-rightWidth)
+
+	underlineColor := ss.Muted.GetForeground()
+	if _, noColor := underlineColor.(lipgloss.NoColor); noColor {
+		underlineColor = nil
+	}
+	authorStyle := util.GetPrimaryFontStyle(false).Underline(true)
+	metaStyle := ss.Subtitle.Underline(true)
+	gapStyle := lipgloss.NewStyle().Underline(true)
+	rightStyle := ss.Muted.Underline(true)
+	heartStyle := ss.Error.Underline(true)
+	if underlineColor != nil {
+		authorStyle = authorStyle.UnderlineColor(underlineColor)
+		metaStyle = metaStyle.UnderlineColor(underlineColor)
+		gapStyle = gapStyle.UnderlineColor(underlineColor)
+		rightStyle = rightStyle.UnderlineColor(underlineColor)
+		heartStyle = heartStyle.UnderlineColor(underlineColor)
+	}
+
+	return authorStyle.Render(author) +
+		metaStyle.Render(metaText) +
+		gapStyle.Render(strings.Repeat(" ", spaces)) +
+		commentLikesStyled(c, rightStyle, heartStyle)
+}
+
+// replyLine 将楼中楼回复压成单行：作者 回复 @xxx: 内容 … 点赞/时间。
+func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss style.StyleSet) string {
+	author := commentFlat(c.User.Nickname)
+	if author == "" {
+		author = model.T(MsgCommentUnknownUser)
+	}
+	content := commentFlat(c.Content)
+	ctx := ":"
+	if name := commentFlat(c.ReplyToName()); name != "" {
+		ctx = " 回复 @" + name + ":"
+	}
+
+	rightPlain := commentLikesPlain(c)
+	if t := commentTimeText(c.Time); t != "" {
+		rightPlain += "  ·  " + t
+	}
+	rightStyled := commentLikesStyled(c, ss.Muted, ss.Error)
+	if t := commentTimeText(c.Time); t != "" {
+		rightStyled += ss.Muted.Render("  ·  " + t)
+	}
+
+	avail := max(1, width-4) // 左侧 "└ " 占两格
+	rightWidth := runewidth.StringWidth(rightPlain)
+	leftBudget := max(1, avail-rightWidth-2)
+
+	fixedPlain := author + ctx + " "
+	fixedWidth := runewidth.StringWidth(fixedPlain)
+	var (
+		left      string
+		leftWidth int
+	)
+	if fixedWidth <= leftBudget {
+		// 只截断正文，保留作者与“回复 @xxx”的样式。
+		if contentBudget := leftBudget - fixedWidth; contentBudget > 0 {
+			content = runewidth.Truncate(content, contentBudget, "…")
+		} else {
+			content = ""
+		}
+		leftWidth = fixedWidth + runewidth.StringWidth(content)
+		left = util.GetPrimaryFontStyle(false).Render(author) +
+			ss.Subtitle.Render(ctx) +
+			ss.MenuItem.Render(" "+content)
+	} else {
+		// 极端情况下作者/回复对象本身就超长：优先保留作者样式。
+		ctxWidth := runewidth.StringWidth(ctx)
+		if ctxWidth+1 < leftBudget {
+			author = runewidth.Truncate(author, leftBudget-ctxWidth-1, "…")
+			leftWidth = runewidth.StringWidth(author) + ctxWidth
+			left = util.GetPrimaryFontStyle(false).Render(author) + ss.Subtitle.Render(ctx)
+		} else {
+			fixed := runewidth.Truncate(fixedPlain, leftBudget, "…")
+			leftWidth = runewidth.StringWidth(fixed)
+			left = ss.MenuItem.Render(fixed)
+		}
+	}
+
+	spaces := max(1, avail-leftWidth-rightWidth)
+	return bar + ss.Subtitle.Render("└ ") + left + strings.Repeat(" ", spaces) + rightStyled
+}
+
+func (p *CommentListPage) commentBody(c structs.Comment, width int) ([]string, bool) {
+	key := commentBodyKey{id: c.Id, width: width}
+	if entry, ok := p.bodyCache[key]; ok {
+		return entry.lines, entry.truncated
+	}
+	lines, truncated := renderMarkdownLines(c.Content, width, commentPreviewLines)
+	if p.bodyCache == nil {
+		p.bodyCache = make(map[commentBodyKey]commentBodyEntry)
+	}
+	p.bodyCache[key] = commentBodyEntry{lines: lines, truncated: truncated}
+	return lines, truncated
+}
+
+func (p *CommentListPage) replyCount(rootID int64) int64 {
+	count := int64(len(p.replies[rootID]))
+	for i := range p.comments {
+		if p.comments[i].Id == rootID && p.comments[i].ReplyCount > count {
+			count = p.comments[i].ReplyCount
+		}
+	}
+	return count
+}
+
+func (p *CommentListPage) showActions(a *model.App, row int) {
+	var (
+		actions    []model.PopupAction
+		content    string
+		comment    structs.Comment
+		hasComment bool
+	)
+	if row >= 0 {
+		comment, hasComment = p.commentAt(row)
+	}
+	if hasComment {
+		content = commentOneLine(comment.Content)
+		actions = append(actions,
+			model.PopupAction{ID: "detail", Label: model.T(MsgCommentActionDetail)},
+			model.PopupAction{ID: "reply", Label: model.T(MsgCommentReply)},
+		)
+		if comment.Liked {
+			actions = append(actions, model.PopupAction{ID: "unlike", Label: model.T(MsgCommentUnlike)})
+		} else {
+			actions = append(actions, model.PopupAction{ID: "like", Label: model.T(MsgCommentLike)})
+		}
+		actions = append(actions, model.PopupAction{ID: "copy", Label: model.T(MsgCommentCopy)})
+		if p.isOwnComment(comment) {
+			actions = append(actions, model.PopupAction{ID: "delete", Label: model.T(MsgCommentDelete)})
+		}
+	} else {
+		content = p.summaryText()
+		actions = append(actions,
+			model.PopupAction{ID: "sort:99", Label: model.T(MsgCommentSortRecommend)},
+			model.PopupAction{ID: "sort:2", Label: model.T(MsgCommentSortHot)},
+			model.PopupAction{ID: "sort:3", Label: model.T(MsgCommentSortNewest)},
+			model.PopupAction{ID: "refresh", Label: model.T(MsgCommentRefresh)},
+		)
+	}
+	actions = append(actions, model.PopupAction{ID: "cancel", Label: model.T(model.MsgCancel), IsCancel: true})
+
+	popup, err := model.NewPopup(model.PopupSpec{
+		Title:   model.T(MsgCommentActionsTitle),
+		Content: content,
+		Actions: actions,
+		OnResult: func(result model.PopupResult) {
+			if result.Cause != model.PopupDismissAction {
+				return
+			}
+			switch result.ActionID {
+			case "detail":
+				p.pendingPage = NewCommentDetailPage(p.netease, comment, p.resourceType, p.resourceID, p.resourceTitle, p)
+			case "reply":
+				p.pendingPage = openCommentInputPage(p.netease, p.replyTarget(comment), p)
+			case "like":
+				p.pendingPage = p.likeComment(comment, true)
+			case "unlike":
+				p.pendingPage = p.likeComment(comment, false)
+			case "copy":
+				p.copyComment(comment)
+			case "delete":
+				p.confirmDelete(comment)
+			case "sort:99":
+				p.changeSort(ne.CommentSortRecommend)
+			case "sort:2":
+				p.changeSort(ne.CommentSortHot)
+			case "sort:3":
+				p.changeSort(ne.CommentSortNewest)
+			case "refresh":
+				p.reloadWithLoading()
+			}
+			a.Rerender(false)
+		},
+	})
+	if err == nil {
+		a.ShowPopup(popup)
+	}
+}
+
+func (p *CommentListPage) changeSort(sort ne.CommentSort) {
+	p.sort = sort
+	p.reloadWithLoading()
+}
+
+func commentSortName(sort ne.CommentSort) string {
+	switch sort {
+	case ne.CommentSortHot:
+		return model.T(MsgCommentSortHot)
+	case ne.CommentSortNewest:
+		return model.T(MsgCommentSortNewest)
+	default:
+		return model.T(MsgCommentSortRecommend)
+	}
+}
+
+// renderMarkdownLines 使用上游 MarkdownComponent（Glamour）渲染评论正文。
+// maxLines > 0 时截断并返回 truncated=true；渲染失败时回退到纯文本折行。
+func renderMarkdownLines(content string, width, maxLines int) ([]string, bool) {
+	content = strings.TrimSpace(sanitizeCommentText(content))
+	if content == "" {
+		return nil, false
+	}
+	if width < 20 {
+		width = 20
+	}
+	md := model.NewMarkdown(content, model.WithMarkdownWordWrap(width))
+	out, err := md.RenderToString(width)
+	if err != nil {
+		lines := wrapCommentText(content, width)
+		if maxLines > 0 && len(lines) > maxLines {
+			return lines[:maxLines], true
+		}
+		return lines, false
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	lines = normalizeMarkdownLines(lines, width)
+	if maxLines > 0 && len(lines) > maxLines {
+		return lines[:maxLines], true
+	}
+	return lines, false
+}
+
+func normalizeMarkdownLines(lines []string, width int) []string {
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		// Glamour 在正文外加两格固定左边距，去掉以便与元信息对齐。
+		line = strings.TrimPrefix(line, "  ")
+		visible := strings.TrimRight(ansi.Strip(line), " ")
+		if visible == "" {
+			out = append(out, "")
+			continue
+		}
+		// Glamour 会把行尾补成带样式的空格，按可见宽度裁掉，避免整块背景铺满。
+		line = ansi.Truncate(line, runewidth.StringWidth(visible), "")
+		// 兜底：超长不可折行 token 不能撑破固定阅读列。
+		if runewidth.StringWidth(visible) > width {
+			line = ansi.Truncate(line, width, "…")
+		}
+		out = append(out, line)
+	}
+	return trimStyledBlankLines(out)
+}
+
+func trimStyledBlankLines(lines []string) []string {
+	start, end := 0, len(lines)
+	for start < end && strings.TrimSpace(ansi.Strip(lines[start])) == "" {
+		start++
+	}
+	for end > start && strings.TrimSpace(ansi.Strip(lines[end-1])) == "" {
+		end--
+	}
+	return lines[start:end]
+}
+
+func mergeComments(dst, incoming []structs.Comment) []structs.Comment {
+	seen := make(map[int64]struct{}, len(dst))
+	for _, c := range dst {
+		seen[c.Id] = struct{}{}
+	}
+	for _, c := range incoming {
+		if _, ok := seen[c.Id]; ok {
+			continue
+		}
+		seen[c.Id] = struct{}{}
+		dst = append(dst, c)
+	}
+	return dst
+}
+
+// sanitizeCommentText 移除评论/昵称中的 ANSI 转义与不可见控制字符，
+// 防止用户内容开启下划线、改色或破坏后续行渲染。
+func sanitizeCommentText(content string) string {
+	content = ansi.Strip(content)
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20 || r == 0x7f:
+			return -1
+		default:
+			return r
+		}
+	}, content)
+}
+
+func commentFlat(content string) string {
+	content = strings.TrimSpace(sanitizeCommentText(content))
+	content = strings.ReplaceAll(content, "\r\n", " ")
+	content = strings.ReplaceAll(content, "\n", " ")
+	content = strings.ReplaceAll(content, "\r", " ")
+	return content
+}
+
+func commentOneLine(content string) string {
+	content = commentFlat(content)
+	runes := []rune(content)
+	if len(runes) > commentOneLineLimit {
+		return string(runes[:commentOneLineLimit]) + "…"
+	}
+	return content
+}
+
+func commentTimeText(ms int64) string {
+	if ms <= 0 {
+		return ""
+	}
+	t := time.UnixMilli(ms)
+	if t.Year() == time.Now().Year() {
+		return t.Format("01-02 15:04")
+	}
+	return t.Format("2006-01-02")
+}
+
+func commentLoadErrorText(code _struct.ResCode) string {
+	switch code {
+	case _struct.NeedLogin:
+		return model.T(MsgCommentNeedLogin)
+	case _struct.TooManyRequests:
+		return model.T(MsgCommentTooManyRequests)
+	case _struct.NetworkError:
+		return model.T(MsgCommentNetworkError)
+	default:
+		return model.T(MsgCommentLoadFailed)
+	}
+}
+
+func commentActionErrorText(code _struct.ResCode, msg string) string {
+	switch code {
+	case _struct.Success:
+		return ""
+	case _struct.NeedLogin:
+		return model.T(MsgCommentNeedLogin)
+	case _struct.TooManyRequests:
+		return model.T(MsgCommentTooManyRequests)
+	case _struct.NetworkError:
+		return model.T(MsgCommentNetworkError)
+	}
+	if msg != "" {
+		return msg
+	}
+	return model.T(MsgCommentOperationFailed)
+}
+
+func notifyCommentError(title string, code _struct.ResCode, msg string) {
+	notifyCommentToast(title, commentActionErrorText(code, msg), notify.ToastError)
+}
+
+func notifyCommentToast(title, text string, level notify.ToastLevel) {
+	notify.Notify(notify.NotifyContent{
+		Title:   title,
+		Text:    text,
+		Url:     types.AppGithubUrl,
+		GroupId: types.GroupID,
+		Level:   level,
+	})
+}
+
+func truncateDisplay(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	return runewidth.Truncate(text, width, "…")
+}
