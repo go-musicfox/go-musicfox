@@ -24,6 +24,15 @@ func toastLevelToModel(l notify.ToastLevel) model.NotificationLevel {
 
 const toastOpenURLActionID = "open-url"
 
+// smallScreenToastRows is the terminal height below which the now-playing
+// in-app toast is suppressed: the playbar already shows the same information,
+// and the toast would crowd the status bar and menu on short terminals.
+const smallScreenToastRows = 24
+
+func suppressNowPlayingToast(windowHeight int) bool {
+	return windowHeight > 0 && windowHeight < smallScreenToastRows
+}
+
 func buildToastNotificationSpec(content notify.NotifyContent, level notify.ToastLevel, openURL func(string) error) model.NotificationSpec {
 	spec := model.NotificationSpec{
 		Level:   toastLevelToModel(level),

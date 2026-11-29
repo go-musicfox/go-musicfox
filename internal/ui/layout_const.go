@@ -235,6 +235,16 @@ const (
 	// 根据可用空间自适应决定。
 	DynamicMenuSpectrumLines = 8 + 2*SpectrumVerticalPadding
 
+	// DynamicMenuCompactLyricMaxRows is the terminal height below which dynamic
+	// menu mode reserves the compact lyric block instead of the full one.
+	// 动态菜单模式在终端高度低于该值时按紧凑歌词预留行数。
+	DynamicMenuCompactLyricMaxRows = 24
+
+	// DynamicMenuMinMenuRows is the minimum number of menu rows dynamic menu
+	// mode keeps when narrowing the bottom reserve on short terminals.
+	// 动态菜单模式下收窄底部预留时至少保留的菜单行数。
+	DynamicMenuMinMenuRows = 3
+
 	// DynamicMenuBottomLines is the number of rows at the bottom after the
 	// spectrum in dynamic menu mode: song info + progress + extra spacing.
 	// 动态菜单模式下频谱下方的底部行数：歌曲信息 + 进度条 + 额外间距。

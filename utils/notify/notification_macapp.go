@@ -27,6 +27,9 @@ type NotifyContent struct {
 	Level ToastLevel
 	// ActionLabel 非空且 Url 非空时，TUI toast 显示打开链接按钮。
 	ActionLabel string
+	// SkipInApp 为 true 时只发桌面通知，不弹 TUI 内 toast。
+	// 用于与播放栏信息重复、且在窄屏上会遮挡内容的通知（如切歌）。
+	SkipInApp bool
 }
 
 var notificationDelegate = cocoa.NewUserNotificationDelegate()

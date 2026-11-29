@@ -224,8 +224,15 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 			if main.StatusBar() != nil && main.StatusBarPosition() == model.StatusBarBottom {
 				return "", 1
 			}
-			// Main skips empty component views. Without a bottom status bar, retain
-			// this row so its padding does not move below the progress component.
+			// A one-row gap still needs fillingLines+1 visual rows (the blank
+			// section and JoinVertical's separator), otherwise the progress bar
+			// stops one row above the terminal bottom.
+			return "\n", 2
+		} else if fillingLines == 0 && specLines == 0 {
+			if main.StatusBar() != nil && main.StatusBarPosition() == model.StatusBarBottom {
+				return "", 0
+			}
+			// No lyric gap left, but the progress bar still needs the last row.
 			return " ", 1
 		}
 		return "", 0

@@ -165,6 +165,65 @@ func (n *Netease) SpectrumLines(main *model.Main) int {
 	return 0
 }
 
+// DynamicMenuBottomHeight returns the rows reserved below the menu in dynamic
+// menu mode. Only components that actually render are counted (the visualizer
+// may be enabled in config but unsupported by the current player engine), and
+// short terminals use the compact lyric block and a capped reserve so the menu
+// keeps at least DynamicMenuMinMenuRows rows.
+// windowHeight <= 0 returns the uncapped estimate used before the first resize.
+func (n *Netease) DynamicMenuBottomHeight(windowHeight int) int {
+	compact := windowHeight > 0 && windowHeight < DynamicMenuCompactLyricMaxRows
+	base := DynamicMenuOverhead + DynamicMenuBottomLines
+	if compact {
+		// Short terminals keep the playbar plus one gutter row: drop the
+		// search/gap overhead and extra bottom spacing so the menu keeps
+		// usable rows.
+		base = SongInfoLines + ProgressBarLines + 1
+	}
+	bottom := base
+
+	if n.lyricRenderer != nil && n.lyricRenderer.isVisible {
+		lyricRows := DynamicMenuLyricLines
+		if compact {
+			lyricRows = CompactLyricLines + 1
+		}
+		// Only reserve lyric space when it fits after the playbar and the
+		// minimum menu rows; otherwise the lyrics would be hidden anyway.
+		fits := windowHeight <= 0 ||
+			windowHeight-windowHeight/3-base-DynamicMenuMinMenuRows >= lyricRows
+		if fits {
+			bottom += lyricRows
+		}
+	}
+	if n.spectrumOrSpectrogramEnabled() {
+		bottom += DynamicMenuSpectrumLines
+	}
+
+	if windowHeight > 0 {
+		maxBottom := windowHeight - windowHeight/3 - DynamicMenuMinMenuRows
+		if maxBottom < base {
+			maxBottom = base
+		}
+		bottom = min(bottom, maxBottom)
+	}
+	return bottom
+}
+
+func (n *Netease) spectrumOrSpectrogramEnabled() bool {
+	return (n.spectrumRenderer != nil && n.spectrumRenderer.IsEnabled()) ||
+		(n.spectrogramRenderer != nil && n.spectrogramRenderer.IsEnabled())
+}
+
+// syncDynamicMenuBottomHeight recomputes the reserved bottom rows after a
+// terminal resize so short screens hand rows back to the menu.
+func (n *Netease) syncDynamicMenuBottomHeight(windowHeight int) {
+	opts := n.App.Options()
+	if opts == nil || !opts.DynamicRowCount {
+		return
+	}
+	opts.BottomHeight = n.DynamicMenuBottomHeight(windowHeight)
+}
+
 // EffectiveWindowHeight returns the available content height, excluding the
 // status bar if present. Components should use this instead of WindowHeight()
 // for bottom-anchored layout to avoid overlapping the status bar.
@@ -683,15 +742,14 @@ func showChangelogPopup(app *model.App) {
 		return
 	}
 
-	popupWidth := min(max(app.WindowWidth()*70/100, 40), 120)
-
-	maxHeight := max(app.WindowHeight()*80/100, 10)
+	popupWidth, maxHeight := responsivePopupSize(app.WindowWidth(), app.WindowHeight())
 
 	popup, err := model.NewMarkdownPopup(model.MarkdownPopupSpec{
 		Title:           types.AppVersion + " 更新日志",
 		MarkdownContent: string(data),
 		MaxWidth:        popupWidth,
 		MaxHeight:       maxHeight,
+		ResizeFunc:      responsivePopupSize,
 		Anchor:          model.AnchorCenter,
 		DisableResize:   false,
 		CloseKeys:       []string{"esc", "q"},
@@ -709,8 +767,25 @@ func showChangelogPopup(app *model.App) {
 // from go-musicfox's ThemeRegistry with the correct dark/light variant.
 // Foxful-cli's built-in onBackgroundChanged handles SetDarkBackground and popup
 // cache invalidation; we override the StyleSet afterwards to use our theme files.
+//
+// It also forwards WindowSizeMsg to Main when a custom page is active: App only
+// dispatches resize to the active page, so Main's cached layout and components
+// would otherwise stay at the previous terminal size.
 func (n *Netease) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg.(type) {
+	switch msgWithType := msg.(type) {
+	case tea.WindowSizeMsg:
+		n.syncDynamicMenuBottomHeight(msgWithType.Height)
+		page := n.App.CurPage()
+		_, cmd := n.App.Update(msg)
+		// Main is not on the page stack while a custom page is active. Update it
+		// after App so components see the new window dimensions.
+		if page != nil && page.Type() != model.PtMain {
+			if main := n.App.Main(); main != nil {
+				_, mainCmd := main.Update(msgWithType, n.App)
+				return n, tea.Batch(cmd, mainCmd)
+			}
+		}
+		return n, cmd
 	case tea.BackgroundColorMsg, uv.LightColorSchemeEvent, uv.DarkColorSchemeEvent:
 		registry := configs.CurrentThemeRegistry()
 		syncActiveThemePair(n.App, registry)

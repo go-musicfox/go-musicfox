@@ -109,11 +109,12 @@ func (p *Player) commitGaplessTransition(transition player.GaplessTransition) {
 	p.updateDesktopLyrics()
 	p.netease.Rerender(false)
 	go notify.Notify(notify.NotifyContent{
-		Title:   "正在播放: " + song.Name,
-		Text:    fmt.Sprintf("%s - %s", song.ArtistName(), song.Album.Name),
-		Icon:    app.AddResizeParamForPicUrl(song.PicUrl, 60),
-		Url:     netease.WebUrlOfSong(song.Id),
-		GroupId: types.GroupID,
+		Title:     "正在播放: " + song.Name,
+		Text:      fmt.Sprintf("%s - %s", song.ArtistName(), song.Album.Name),
+		Icon:      app.AddResizeParamForPicUrl(song.PicUrl, 60),
+		Url:       netease.WebUrlOfSong(song.Id),
+		GroupId:   types.GroupID,
+		SkipInApp: suppressNowPlayingToast(p.netease.WindowHeight()),
 	})
 }
 

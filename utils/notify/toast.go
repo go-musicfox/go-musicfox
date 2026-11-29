@@ -25,6 +25,9 @@ func SetToastHook(fn ToastFunc) {
 
 // emitToast 在已注册回调时触发 TUI 内 toast。level 默认为 ToastInfo。
 func emitToast(content NotifyContent, level ToastLevel) {
+	if content.SkipInApp {
+		return
+	}
 	if toastHook != nil {
 		toastHook(content, level)
 	}
