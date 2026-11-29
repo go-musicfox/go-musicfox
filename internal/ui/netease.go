@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -73,6 +74,7 @@ type Netease struct {
 	themeNotifTimer *time.Timer
 
 	desktopLyrics desktop_lyrics.Controller
+	closeOnce     sync.Once
 }
 
 func NewNetease(app *model.App) *Netease {
@@ -459,14 +461,14 @@ func (n *Netease) InitHook(_ *model.App) {
 				"debug", configs.AppConfig.Main.Debug,
 				"seenVersion", seen.Version,
 			)
-		if shouldShow {
-			if !configs.AppConfig.Main.Debug {
-				if err := table.SetByKVModel(storage.ChangelogSeen{}, storage.ChangelogSeen{Version: types.AppVersion}); err != nil {
-					slog.Error("changelog: failed to persist seen version", slogx.Error(err))
-				} else {
-					slog.Debug("changelog: persisted seen version", "version", types.AppVersion)
+			if shouldShow {
+				if !configs.AppConfig.Main.Debug {
+					if err := table.SetByKVModel(storage.ChangelogSeen{}, storage.ChangelogSeen{Version: types.AppVersion}); err != nil {
+						slog.Error("changelog: failed to persist seen version", slogx.Error(err))
+					} else {
+						slog.Debug("changelog: persisted seen version", "version", types.AppVersion)
+					}
 				}
-			}
 				app := n.App
 				slog.Debug("changelog: scheduling AfterFunc", "hasApp", app != nil)
 				time.AfterFunc(max(configs.AppConfig.Startup.ToModel().LoadingDuration, time.Second)-750*time.Millisecond, func() {
@@ -479,20 +481,22 @@ func (n *Netease) InitHook(_ *model.App) {
 }
 
 func (n *Netease) CloseHook(_ *model.App) {
-	n.windowTitle.cancelUpdates()
+	n.closeOnce.Do(func() {
+		n.windowTitle.cancelUpdates()
 
-	_ = n.player.Close()
-	n.lastfm.Close()
+		_ = n.player.Close()
+		n.lastfm.Close()
 
-	if n.desktopLyrics != nil {
-		n.desktopLyrics.Close()
-	}
+		if n.desktopLyrics != nil {
+			n.desktopLyrics.Close()
+		}
 
-	if n.coverRenderer != nil {
-		n.coverRenderer.Close()
-	}
+		if n.coverRenderer != nil {
+			n.coverRenderer.Close()
+		}
 
-	CloseGohookLogger()
+		CloseGohookLogger()
+	})
 }
 
 func (n *Netease) Player() *Player {

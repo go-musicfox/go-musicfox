@@ -1,6 +1,9 @@
 package player
 
 import (
+	"bufio"
+	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,5 +74,57 @@ func TestMpvEndFileIgnoresNonNatural(t *testing.T) {
 
 	if p.State() != types.Playing {
 		t.Fatalf("state = %v, want Playing for non-natural end", p.State())
+	}
+}
+
+func TestMpvCloseSendsQuitBeforeClosingIPCConn(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+
+	p := newTestMpvPlayer()
+	p.ipcConn = client
+
+	lineCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		_ = server.SetReadDeadline(time.Now().Add(2 * time.Second))
+		line, err := bufio.NewReader(server).ReadString('\n')
+		if err != nil {
+			errCh <- err
+			return
+		}
+		lineCh <- line
+	}()
+
+	p.Close()
+	// Calling Close twice must be idempotent.
+	p.Close()
+
+	select {
+	case err := <-errCh:
+		t.Fatalf("failed reading quit command from ipc pipe: %v", err)
+	case line := <-lineCh:
+		if !strings.Contains(line, `"quit"`) {
+			t.Fatalf("got command %q, want quit command", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for quit command on ipc pipe")
+	}
+
+	if p.hasIPCConn() {
+		t.Fatal("ipcConn should be nil after Close()")
+	}
+}
+
+func TestMpvCloseIdempotentWithoutDaemon(t *testing.T) {
+	p := newTestMpvPlayer()
+	p.Close()
+	p.Close()
+
+	if p.timer != nil {
+		t.Fatal("timer should be cleared after Close()")
+	}
+	if p.closeCh != nil {
+		t.Fatal("closeCh should be cleared after Close()")
 	}
 }
