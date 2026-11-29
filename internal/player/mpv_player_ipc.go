@@ -33,6 +33,16 @@ func (p *mpvPlayer) dialIPC() (net.Conn, error) {
 	})
 }
 
+type daemonProcessGuard struct{}
+
+func (g *daemonProcessGuard) assignProcess(int) error {
+	return nil
+}
+
+func (g *daemonProcessGuard) close() {}
+
+func (p *mpvPlayer) cleanupStaleDaemon() {}
+
 // IsTermux 检查当前是否在 Termux 环境中运行
 func IsTermux() bool {
 	// 方法1：检查特定环境变量

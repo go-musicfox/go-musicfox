@@ -5,10 +5,12 @@ package player
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -247,4 +249,96 @@ func (p *mpvPlayer) dialIPC() (net.Conn, error) {
 	}
 
 	return newPipeConn(handle)
+}
+
+type daemonProcessGuard struct {
+	mu  sync.Mutex
+	job windows.Handle
+}
+
+// assignProcess creates a Windows Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+// and assigns the child PID to it so Windows terminates mpv.exe if the parent exits
+// abnormally (e.g. terminal window closed without running Go exit hooks).
+func (g *daemonProcessGuard) assignProcess(pid int) error {
+	if pid <= 0 {
+		return fmt.Errorf("invalid pid: %d", pid)
+	}
+
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return fmt.Errorf("CreateJobObject: %w", err)
+	}
+
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(
+		job,
+		windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)),
+		uint32(unsafe.Sizeof(info)),
+	); err != nil {
+		_ = windows.CloseHandle(job)
+		return fmt.Errorf("SetInformationJobObject: %w", err)
+	}
+
+	proc, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		_ = windows.CloseHandle(job)
+		return fmt.Errorf("OpenProcess(%d): %w", pid, err)
+	}
+	defer windows.CloseHandle(proc)
+
+	if err := windows.AssignProcessToJobObject(job, proc); err != nil {
+		_ = windows.CloseHandle(job)
+		return fmt.Errorf("AssignProcessToJobObject(%d): %w", pid, err)
+	}
+
+	g.mu.Lock()
+	old := g.job
+	g.job = job
+	g.mu.Unlock()
+	if old != 0 {
+		_ = windows.CloseHandle(old)
+	}
+	return nil
+}
+
+// close releases the Job Object handle if open.
+func (g *daemonProcessGuard) close() {
+	g.mu.Lock()
+	job := g.job
+	g.job = 0
+	g.mu.Unlock()
+
+	if job != 0 {
+		_ = windows.CloseHandle(job)
+	}
+}
+
+// cleanupStaleDaemon closes any leftover mpv IPC pipe from an ungraceful previous exit
+// before starting a fresh mpv daemon.
+func (p *mpvPlayer) cleanupStaleDaemon() {
+	cleanupStalePipe(p.dialIPC, 1500*time.Millisecond)
+}
+
+func cleanupStalePipe(dial func() (net.Conn, error), waitTimeout time.Duration) {
+	conn, err := dial()
+	if err != nil {
+		return
+	}
+	slog.Warn("mpv daemon: 检测到残留 IPC 管道，尝试关闭旧守护进程", slog.String("ipc", ipcServerPath()))
+	_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_, _ = conn.Write([]byte("{ \"command\": [\"quit\"] }\n"))
+	_ = conn.Close()
+
+	deadline := time.Now().Add(waitTimeout)
+	for time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		probe, err := dial()
+		if err != nil {
+			return
+		}
+		_ = probe.Close()
+	}
+	slog.Warn("mpv daemon: 等待旧 IPC 管道释放超时", slog.String("ipc", ipcServerPath()))
 }
