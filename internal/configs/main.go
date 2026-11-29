@@ -48,6 +48,16 @@ type MainConfig struct {
 	Account      AccountConfig      `koanf:"account"`
 	// 界面语言（如 "zh"、"zh-CN"、"en"），影响 foxful-cli 内置文案。留空跟随默认（中文）
 	Locale string `koanf:"locale"`
+	// 终端窗口标题同步
+	WindowTitle WindowTitleConfig `koanf:"windowTitle"`
+}
+
+// WindowTitleConfig 终端窗口标题（OSC 2）相关设置
+type WindowTitleConfig struct {
+	// 是否将当前歌曲同步到终端窗口标题
+	Enable bool `koanf:"enable"`
+	// 启动页与未播放歌曲时显示的标题
+	Idle string `koanf:"idle"`
 }
 
 // NotificationConfig 桌面通知相关设置

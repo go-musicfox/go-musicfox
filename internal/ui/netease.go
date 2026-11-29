@@ -66,6 +66,8 @@ type Netease struct {
 
 	playbarHoveredElement PlaybarElement
 
+	windowTitle *windowTitleController
+
 	// Theme switch notification: update in-place when visible, recreate when expired.
 	themeNotifID    model.NotificationID
 	themeNotifTimer *time.Timer
@@ -113,8 +115,22 @@ func NewNetease(app *model.App) *Netease {
 
 	n.shareSvc = composer.NewShareService()
 	n.shareSvc.RegisterTemplates(configs.AppConfig.Share)
+	n.windowTitle = newWindowTitleController(n)
 
 	return n
+}
+
+// WindowTitleProgramOption lets the title controller queue OSC 2 updates
+// through the bubbletea program created by foxful-cli.
+func (n *Netease) WindowTitleProgramOption() tea.ProgramOption {
+	return n.windowTitle.programOption()
+}
+
+// Run starts the TUI and restores the terminal window title when it exits.
+func (n *Netease) Run() error {
+	err := n.App.Run()
+	n.windowTitle.close()
+	return err
 }
 
 func (n *Netease) Components() []model.Component {
@@ -174,6 +190,8 @@ func (n *Netease) InitHook(_ *model.App) {
 
 	// 注册 TUI 内 toast 回调（此时 App.Run 已启动，program 就绪）
 	n.registerToastHook()
+
+	n.windowTitle.start()
 
 	// 全局文件Jar
 	cookiePath := filepath.Join(dataDir, "cookie")
@@ -461,6 +479,8 @@ func (n *Netease) InitHook(_ *model.App) {
 }
 
 func (n *Netease) CloseHook(_ *model.App) {
+	n.windowTitle.cancelUpdates()
+
 	_ = n.player.Close()
 	n.lastfm.Close()
 

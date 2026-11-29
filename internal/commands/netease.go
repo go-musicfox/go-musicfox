@@ -73,6 +73,7 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 		func(options *model.Options) {
 			options.TeaOptions = []tea.ProgramOption{
 				tea.WithHardTabs(false),
+				netease.WindowTitleProgramOption(),
 			}
 			options.LocalSearchMenu = ui.NewLocalSearchMenu(netease)
 			options.Components = append(options.Components, netease.Components()...)

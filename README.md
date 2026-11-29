@@ -513,6 +513,23 @@ style = "matrix"  # 选择启动动画
 <details>
 <summary>
 
+### 终端窗口标题
+</summary>
+
+通过 OSC 2 将当前歌曲同步到终端窗口标题，格式为「歌名 - 歌手」。启动页以跑马灯滚动显示 `idle`，退出时清空标题。
+
+```toml
+[main.windowTitle]
+enable = true
+idle = "musicfox"
+```
+
+需终端支持窗口标题；tmux 下还需开启 `set-titles on` 才会传递到外层终端。
+
+</details>
+<details>
+<summary>
+
 ### 右键菜单
 </summary>
 

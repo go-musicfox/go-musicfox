@@ -38,6 +38,14 @@ frameRate = 5
 # 可选："zh"（中文，默认）、"en"（英文）等；留空跟随中文
 locale = "zh"
 
+# 终端窗口标题（OSC 2）
+# 需终端支持；tmux 下需开启 set-titles on 才会传递到外层终端
+[main.windowTitle]
+# 是否同步窗口标题：启动页显示 idle，播放时显示「歌名 - 歌手」
+enable = true
+# 启动页与未播放歌曲时显示的标题
+idle = "musicfox"
+
 # 实时频谱显示（目前仅支持 osx, beep 播放引擎）
 # 调高 main.frameRate 更丝滑
 [main.visualizer]
