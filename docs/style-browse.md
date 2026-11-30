@@ -12,14 +12,14 @@
 - 未登录可浏览曲风列表、详情、歌曲、歌单与歌手。
 - 增加「曲风推荐」入口：登录后读取账号的曲风日推歌曲。
 - 曲风偏好配置（`RecommendCategory*`）已接入，保存后刷新曲风推荐列表。
+- 曲风偏好设置使用自定义页，分类用 `model.Tabs`，标签多选使用 `charm.land/huh/v2` 的 `MultiSelect`。
 
 ### 不做（v1）
 
 - 不修改 `StylePreference` 账号级偏好；v1 只读或忽略。当前 SDK 没有提供偏好写接口，不能在未确认语义前提交写请求。
 - 不接入 `StyleAlbum`（SDK 已有服务，但不在本项验收范围）。
 - 不提供歌曲排序切换。`StyleSong.sort` 的取值语义未确认，v1 固定 `sort=0`。
-- 不为曲风单独做自定义页面；复用现有菜单、`PlaylistDetailMenu`、`ArtistDetailMenu` 与 `model.Menu` 的滚动/分页能力。
-- 不修改 `vendor/`，不新增第三方依赖。
+- 曲风浏览不单独做自定义页面；浏览页复用现有菜单、`PlaylistDetailMenu`、`ArtistDetailMenu` 与 `model.Menu` 的滚动/分页能力。
 
 ## 2. 现状与接口实测
 
@@ -169,25 +169,32 @@ KPop
 - 仅登录后可用；未登录或接口返回 `NeedLogin` 时进入登录页，登录成功后回调重新进入。
 - 数据来自 `RecommendCategorySongs`，不传额外参数。
 - 同日缓存，复用现有 `timex.IsSameDate` 模式。
-- 右键/操作弹窗增加「设置曲风偏好」。
-- 配置菜单：
+- 右键/操作弹窗增加「设置曲风偏好」，进入自定义页 `StylePreferencePage`。
+- 偏好页布局：
 
 ```text
-曲风偏好
-────────────────────────────
-保存并刷新
-[x] 华语流行              曲风
-[x] R&B                  曲风
-[ ] 嘻哈/说唱            曲风
-[ ] 电子                 曲风
-...
+← 设置曲风偏好
+
+ 󰎈 曲风 │ 󰱨 情绪 │ 󰿎 场景 │ 󰗊 语种 │ 󰏘 主题
+
+  > [x] 嘻哈/说唱
+    [ ] 电音
+    [ ] 民谣
+    [x] 华语流行
+
+ [ 使用当前分类 ]
+
+space 切换 · s 使用当前分类 · h/l 切换分类 · esc 返回
 ```
 
-- 首行为「保存并刷新」；其余行为 `RecommendCategoryConfigs` 返回的分类标签，副标题为分类名（曲风/情绪/场景/语种/主题）。
-- `Enter` 切换选中状态；一次只保留一个分类的标签，切换到其他分类时清空旧选择并更新 `categoryId`。
+- 分类用 `model.Tabs` 管理状态，页面自绘带 `│` 分隔符的 Tab 行；每个 Tab 前置 Nerd Font 语义图标（`󰎈` 曲风、`󰱨` 情绪、`󰿎` 场景、`󰗊` 语种、`󰏘` 主题），Tab 与标签列表之间保留一个空行。
+- 页面颜色全部取自 `style.CurrentStyleSet()`（选中项、按钮、Muted 等），不使用旧版 `util.PrimaryColor`，切换主题后标题、Tab、标签行、箭头、保存按钮和提示都会同步。
+- 标签列表用 `charm.land/huh/v2` 的 `MultiSelect`；`huh.MultiSelect` 负责上下移动、space 切换与 viewport。选项超出可视区时，列表上方/下方显示 `Muted` 的 `↑` / `↓` 提示，箭头与 `[ ]` 右侧的标签文本列对齐。
+- 鼠标支持：Tab 可 hover/点击切换分类，标签行可点击切换，保存/返回可点击，标签区域支持滚轮；鼠标移动会显示 pointer。标签行点击通过 `home + down + space` 驱动 Huh 的内部光标，兼容其无公开 cursor setter 的实现。
+- 颜色层级：选中标签使用主色加粗；当前光标行与鼠标 hover 行使用主色常规字重；hover 不覆盖选中状态，因此不会比选中项更显眼。
+- 切换 Tab 本身保留本地选择，切回未操作的分类会恢复；在某个分类勾选/取消标签后，其他分类的本地选择会被清除，因为保存只接受一个 `categoryId`；点击保存提交当前分类。
 - 保存调用 `RecommendCategorySet`，成功后返回「曲风推荐」并刷新；失败保留选择并提示。
-- 当前选中项从每日曲风歌曲响应的 `data.tags` 读取；配置读取失败时提示 `MsgStyleLoadFailed` 并拒绝进入配置页，避免向未知分类写入。
-- 接口实测应走 weapi；未登录不展示配置入口，也不在后台轮询。
+- 当前选中项从曲风推荐歌曲响应的 `data.tags` 读取；配置读取失败时提示 `MsgStyleLoadFailed` 并拒绝进入偏好页。
 
 ## 4. 数据流
 
@@ -210,8 +217,8 @@ KPop
 主菜单「曲风推荐」
   └─ DailyStyleRecommendMenu
        ├─ BeforeEnterMenuHook → FetchStyleRecommendSongs
-       └─ 设置曲风偏好 → StyleDailyConfigMenu
-            ├─ RecommendCategoryConfigs 分类标签
+       └─ 设置曲风偏好 → openStylePreferencePage → StylePreferencePage
+            ├─ RecommendCategoryConfigs 分类标签 + 已选标签
             └─ 保存 → SaveStyleRecommend
 ```
 
@@ -374,7 +381,8 @@ func SaveStyleRecommend(tagIDs []int64, categoryID int64) (_struct.ResCode, stri
 | `internal/ui/menu_style_detail.go` | `StyleDetailMenu`、`StyleSongMenu` |
 | `internal/ui/menu_style_playlist.go` | `StylePlaylistMenu` |
 | `internal/ui/menu_style_artist.go` | `StyleArtistMenu` |
-| `internal/ui/menu_style_daily.go` | `DailyStyleRecommendMenu`、`StyleDailyConfigMenu` |
+| `internal/ui/menu_style_daily.go` | `DailyStyleRecommendMenu` |
+| `internal/ui/style_preference_page.go` | `StylePreferencePage` |
 
 `StyleListMenu`：
 
@@ -473,10 +481,12 @@ type StyleSongMenu struct {
 | `MsgStyleLoadFailed` | 曲风加载失败 |
 | `MsgStyleDailyEmpty` | 暂无曲风推荐，请稍后再试 |
 | `MsgStylePreference` | 设置曲风偏好 |
-| `MsgStylePreferenceSave` | 保存并刷新 |
+| `MsgStylePreferenceSave` | 使用当前分类 |
 | `MsgStylePreferenceSaved` | 曲风偏好已保存 |
 | `MsgStylePreferenceFailed` | 曲风偏好保存失败 |
 | `MsgStylePreferenceNeedLogin` | 请先登录后再设置曲风偏好 |
+| `MsgStyleRecommendHint` | 右键设置曲风 |
+| `MsgStylePreferenceHint` | space 切换 · s 使用当前分类 · h/l 切换分类 · esc 返回 |
 
 主菜单标题现有实现直接写中文；新增菜单标题遵循同一风格，其余用户可见提示走 i18n。
 
@@ -520,15 +530,16 @@ type StyleRecommendConfig struct {
 
 ### 8.2 保存
 
-- `StyleDailyConfigMenu` 展示配置接口返回的分类标签，副标题标识分类；一次只保留一个分类的选择。
-- 「保存并刷新」将 `{tagIds:[...], categoryId:...}` 编码为 JSON 放入 `tags` 字段，走 weapi `tag/save`。
+- `StylePreferencePage` 用 `model.Tabs` 展示分类、`huh.MultiSelect` 展示标签；一次只保留一个分类的选择。
+- `huh.MultiSelect` 由 `openStylePreferencePage` 注入 `huh.NewDefaultKeyMap()` 与项目主题映射；页面拦截 `s` 保存、`esc` 返回、`h/l`/`tab` 切换分类。
+- 「保存」将 `{tagIds:[...], categoryId:...}` 编码为 JSON 放入 `tags` 字段，走 weapi `tag/save`。
 - 保存成功后清空「曲风推荐」菜单缓存并刷新列表。
 - 保存失败保留本地选择，提示服务端 message 或 `MsgStylePreferenceFailed`。
-- 未登录不展示「设置曲风偏好」入口；配置读取失败时不进入配置页。
+- 未登录不展示「设置曲风偏好」入口；配置读取失败时不进入偏好页。
 
 ### 8.3 回退
 
-- 登录态实测发现 `RecommendCategoryConfigs` 或 `RecommendCategorySet` 不可用时，只保留只读的「曲风推荐」入口，不展示配置菜单。
+- 登录态实测发现 `RecommendCategoryConfigs` 或 `RecommendCategorySet` 不可用时，只保留只读的「曲风推荐」入口，不展示偏好设置。
 - `RecommendCategorySongs` 为空时提示 `MsgStyleDailyEmpty`，不回退到普通每日推荐，避免用户误以为两套数据相同。
 
 ## 9. 改动清单
@@ -541,7 +552,8 @@ type StyleRecommendConfig struct {
 | `internal/ui/menu_style_detail.go` | 新增 | `StyleDetailMenu`、`StyleSongMenu` |
 | `internal/ui/menu_style_playlist.go` | 新增 | `StylePlaylistMenu` |
 | `internal/ui/menu_style_artist.go` | 新增 | `StyleArtistMenu` |
-| `internal/ui/menu_style_daily.go` | 新增 | `DailyStyleRecommendMenu`、`StyleDailyConfigMenu` |
+| `internal/ui/menu_style_daily.go` | 新增 | `DailyStyleRecommendMenu`、`openStylePreferencePage` |
+| `internal/ui/style_preference_page.go` | 新增 | `StylePreferencePage`（Tabs + huh.MultiSelect） |
 | `internal/ui/menu_main.go` | 修改 | 插入「曲风推荐」「曲风」；调整帮助/检查更新索引 |
 | `internal/ui/i18n.go` | 修改 | 曲风相关 MessageID 与中文文案 |
 | `internal/structs/style_test.go` | 新增 | 列表/详情解析、缺失字段、空 `data` |
@@ -549,7 +561,7 @@ type StyleRecommendConfig struct {
 | `internal/ui/menu_style_test.go` | 新增 | 子菜单映射、分页去重、触底保护、空态 |
 | `AGENTS.md` | 修改 | 实现完成后在「功能模块」补充曲风能力（只写现状） |
 
-不修改 `vendor/`，不新增第三方依赖。
+新增 `charm.land/huh/v2` 依赖并执行 `make vendor`；其余 vendor 变更仅来自该依赖。
 
 ## 10. 实施阶段
 
@@ -572,7 +584,7 @@ type StyleRecommendConfig struct {
 
 1. 登录态实测 `RecommendCategoryConfigs`、`RecommendCategorySet`、`RecommendCategorySongs` 的请求与响应。
 2. `DailyStyleRecommendMenu` 只读列表。
-3. `StyleDailyConfigMenu` 与保存流程。
+3. `StylePreferencePage` 与保存流程。
 4. 验收：登录后显示曲风推荐歌曲；保存偏好后列表刷新；下次启动仍生效；未登录不展示配置入口。
 
 ## 11. 测试计划
@@ -657,4 +669,5 @@ make lint
 | 每日曲风配置是否先做 | 已接入 weapi 读写 | SDK 默认 xeapi 不可用；weapi 读写与保存后选择状态均已实测 |
 | 每日曲风一次可选几个分类 | 一次只保留一个分类的标签 | `tag/save` 只接受单个 `categoryId` |
 | `StylePreference` 是否修改 | v1 不修改 | SDK 无写接口，语义与每日曲风配置不同 |
-| 是否新增自定义页面 | 否 | 菜单能力已覆盖浏览与分页，减少实现面 |
+| 是否新增自定义页面 | 是 | 偏好设置需要分类 Tabs、多选列表与固定保存按钮，菜单无法表达 |
+| 是否引入 huh | 是 | 上游 Bubbles 无多选组件，huh.MultiSelect 是 Charm 官方实现 |

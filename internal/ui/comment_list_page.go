@@ -9,7 +9,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/util"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
@@ -111,6 +110,7 @@ type CommentListPage struct {
 
 	bodyCache map[commentBodyKey]commentBodyEntry
 	bodyDark  bool
+	bodyTheme string
 
 	backBtnRowY   int
 	backBtnStartX int
@@ -808,8 +808,9 @@ func (p *CommentListPage) View(a *model.App) string {
 	write("\n\n")
 
 	p.viewportHeight = max(2, a.WindowHeight()-lineCount-1)
-	if dark := style.HasDarkBackground(); p.bodyDark != dark {
+	if dark := style.HasDarkBackground(); p.bodyDark != dark || p.bodyTheme != configs.GetCurrentMarkdownTheme(dark) {
 		p.bodyDark = dark
+		p.bodyTheme = configs.GetCurrentMarkdownTheme(dark)
 		p.bodyCache = make(map[commentBodyKey]commentBodyEntry)
 	}
 	p.rowLines = make([][]string, len(p.rows))
@@ -901,7 +902,7 @@ func (p *CommentListPage) buildRowLines(i, width int) []string {
 	switch row.kind {
 	case rowPost:
 		return []string{
-			bar + util.GetPrimaryFontStyle(false).Render(truncateDisplay(iconComment+model.T(MsgCommentPostNew), max(1, width-2))),
+			bar + themePrimaryStyle().Render(truncateDisplay(iconComment+model.T(MsgCommentPostNew), max(1, width-2))),
 			spacer,
 		}
 	case rowComment:
@@ -1018,7 +1019,7 @@ func commentHeaderText(c structs.Comment, width int, ss style.StyleSet) string {
 	if _, noColor := underlineColor.(lipgloss.NoColor); noColor {
 		underlineColor = nil
 	}
-	authorStyle := util.GetPrimaryFontStyle(false).Underline(true)
+	authorStyle := themePrimaryStyle().Underline(true)
 	metaStyle := ss.Subtitle.Underline(true)
 	gapStyle := lipgloss.NewStyle().Underline(true)
 	rightStyle := ss.Muted.Underline(true)
@@ -1076,7 +1077,7 @@ func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss
 			content = ""
 		}
 		leftWidth = fixedWidth + runewidth.StringWidth(content)
-		left = util.GetPrimaryFontStyle(false).Render(author) +
+		left = themePrimaryStyle().Render(author) +
 			ss.Subtitle.Render(ctx) +
 			ss.MenuItem.Render(" "+content)
 	} else {
@@ -1085,7 +1086,7 @@ func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss
 		if ctxWidth+1 < leftBudget {
 			author = runewidth.Truncate(author, leftBudget-ctxWidth-1, "…")
 			leftWidth = runewidth.StringWidth(author) + ctxWidth
-			left = util.GetPrimaryFontStyle(false).Render(author) + ss.Subtitle.Render(ctx)
+			left = themePrimaryStyle().Render(author) + ss.Subtitle.Render(ctx)
 		} else {
 			fixed := runewidth.Truncate(fixedPlain, leftBudget, "…")
 			leftWidth = runewidth.StringWidth(fixed)
@@ -1220,7 +1221,11 @@ func renderMarkdownLines(content string, width, maxLines int) ([]string, bool) {
 	if width < 20 {
 		width = 20
 	}
-	md := model.NewMarkdown(content, model.WithMarkdownWordWrap(width))
+	md := model.NewMarkdown(content,
+		model.WithMarkdownWordWrap(width),
+		model.WithMarkdownDarkStyle(configs.GetCurrentMarkdownTheme(true)),
+		model.WithMarkdownLightStyle(configs.GetCurrentMarkdownTheme(false)),
+	)
 	out, err := md.RenderToString(width)
 	if err != nil {
 		lines := wrapCommentText(content, width)

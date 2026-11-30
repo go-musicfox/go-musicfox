@@ -146,6 +146,7 @@ const (
 	MsgStylePreferenceFailed    model.MessageID = "style.preference.failed"
 	MsgStylePreferenceNeedLogin model.MessageID = "style.preference.need_login"
 	MsgStyleRecommendHint       model.MessageID = "style.recommend.hint"
+	MsgStylePreferenceHint      model.MessageID = "style.preference.hint"
 )
 
 // zhMessages 覆盖 foxful-cli 内置组件（帮助提示、表格、文件选择器、表单、弹窗等）
@@ -300,13 +301,14 @@ var zhMessages = map[model.MessageID]string{
 	MsgStyleArtists:             "歌手",
 	MsgStyleEmpty:               "该曲风暂无内容",
 	MsgStyleLoadFailed:          "曲风加载失败",
-	MsgStyleDailyEmpty:          "暂无曲风推荐，请稍后再试",
+	MsgStyleDailyEmpty:          "暂无风格推荐，请稍后再试",
 	MsgStylePreference:          "设置曲风偏好",
-	MsgStylePreferenceSave:      "保存并刷新",
+	MsgStylePreferenceSave:      "使用当前分类",
 	MsgStylePreferenceSaved:     "曲风偏好已保存",
 	MsgStylePreferenceFailed:    "曲风偏好保存失败",
 	MsgStylePreferenceNeedLogin: "请先登录后再设置曲风偏好",
 	MsgStyleRecommendHint:       "右键设置曲风",
+	MsgStylePreferenceHint:      "space 切换 · s 使用当前分类 · h/l 切换分类 · esc 返回",
 }
 
 // SetupI18n 将中文文案注册到 foxful-cli 的默认 Catalog，并按 locale 选择界面语言。

@@ -102,6 +102,66 @@ func pageButtonHoverView(text string) string {
 	return "[ " + util.GetPrimaryFontStyle(true).Underline(true).Render(text) + " ]"
 }
 
+// themePrimaryStyle follows the active StyleSet instead of the legacy
+// util.PrimaryColor. Custom pages that need to adapt to theme files should use
+// these helpers rather than pageButton/pageInputStyles.
+func themePrimaryStyle() lipgloss.Style {
+	ss := style.CurrentStyleSet()
+	if fg := ss.SelectedItem.GetForeground(); fg != nil {
+		return lipgloss.NewStyle().Foreground(fg)
+	}
+	return util.GetPrimaryFontStyle(false)
+}
+
+func themeButton(text string, focused bool) string {
+	ss := style.CurrentStyleSet()
+	buttonStyle := ss.ButtonBlurred
+	if focused {
+		buttonStyle = ss.Button
+	}
+	return "[ " + buttonStyle.Render(text) + " ]"
+}
+
+func themeButtonHoverView(text string) string {
+	return "[ " + style.CurrentStyleSet().Button.Underline(true).Render(text) + " ]"
+}
+
+func themeInputStyles() textinput.Styles {
+	styles := textinput.DefaultStyles(style.HasDarkBackground())
+	primary := themePrimaryStyle()
+	styles.Focused.Text = primary
+	styles.Focused.Prompt = primary
+	styles.Focused.Suggestion = primary
+	if fg := primary.GetForeground(); fg != nil {
+		styles.Cursor.Color = fg
+	}
+	return styles
+}
+
+func themeFocusInput(input *textinput.Model) {
+	input.Focus()
+	input.Prompt = pageInputPrompt
+	input.SetStyles(themeInputStyles())
+}
+
+func themeInputView(input textinput.Model, hovered bool) string {
+	if !hovered {
+		return input.View()
+	}
+	styles := input.Styles()
+	hoverStyle := themePrimaryStyle()
+	styles.Focused.Text = hoverStyle
+	styles.Focused.Prompt = hoverStyle
+	styles.Blurred.Text = hoverStyle
+	styles.Blurred.Prompt = hoverStyle
+	input.SetStyles(styles)
+	return input.View()
+}
+
+func themeErrorText(text string) string {
+	return style.CurrentStyleSet().Error.Render(text)
+}
+
 func setPageInputCursor(input *textinput.Model, mouseX, inputStartX int) {
 	column := max(0, mouseX-inputStartX-runewidth.StringWidth(input.Prompt))
 	width := 0

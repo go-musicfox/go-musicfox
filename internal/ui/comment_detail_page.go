@@ -32,6 +32,7 @@ type CommentDetailPage struct {
 	contentLines   []string
 	bodyWidth      int
 	bodyDark       bool
+	bodyTheme      string
 	offset         int
 	maxScroll      int
 	viewportHeight int
@@ -178,10 +179,12 @@ func (p *CommentDetailPage) View(a *model.App) string {
 	p.likeX1 = p.likeX0 + likesWidth
 
 	dark := style.HasDarkBackground()
-	if p.bodyWidth != width || p.bodyDark != dark {
+	themeName := configs.GetCurrentMarkdownTheme(dark)
+	if p.bodyWidth != width || p.bodyDark != dark || p.bodyTheme != themeName {
 		p.contentLines, _ = renderMarkdownLines(p.comment.Content, width, 0)
 		p.bodyWidth = width
 		p.bodyDark = dark
+		p.bodyTheme = themeName
 	}
 	if len(p.contentLines) == 0 {
 		p.contentLines = []string{model.T(MsgCommentDetailEmpty)}

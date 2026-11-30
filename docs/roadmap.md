@@ -7,7 +7,7 @@
 | # | 能力 | 状态 | 主要依赖 | 主要落点 |
 |---|---|---|---|---|
 | 1 | 评论体系 | 已实现 | 登录 Cookie | `internal/ui/menu_comment.go` |
-| 2 | [曲风浏览](style-browse.md) | 已实现 | 登录（曲风推荐） | `internal/ui/menu_style_*.go` |
+| 2 | [曲风浏览](style-browse.md) | 已实现 | 登录（曲风推荐） | `internal/ui/menu_style_*.go`、`style_preference_page.go` |
 | 3 | 播客/广播 | 待实现 | 接口可用性实测 | `internal/ui/menu_broadcast.go` |
 | 4 | 歌词增强 | 待实现 | 上游 SDK 参数 | `utils/netease/lyric.go` |
 | 5 | 听歌数据 | 待实现 | 活动接口开放时间 | `internal/ui/menu_listen_report.go` |
@@ -27,7 +27,8 @@
 
 - 目标：新增「曲风」一级菜单，形成「曲风列表 → 曲风详情（热门歌曲/歌单/歌手）」；新增「曲风推荐」入口。
 - 接口：`StyleList`、`StyleDetail`、`StyleSong`、`StylePlaylist`、`StyleArtist`、`StylePreference`；曲风推荐使用 `RecommendCategoryConfigs` / `RecommendCategorySet` / `RecommendCategorySongs`。
-- 落点：新增 `menu_style_list.go`、`menu_style_detail.go`、`menu_style_playlist.go`、`menu_style_artist.go`、`menu_style_daily.go`；在 `menu_main.go` 增加「曲风推荐」「曲风」；在 `internal/structs/style.go` 定义曲风模型，在 `internal/netease/style.go` 做接口封装与业务码校验。
+- 落点：新增 `menu_style_list.go`、`menu_style_detail.go`、`menu_style_playlist.go`、`menu_style_artist.go`、`menu_style_daily.go`、`style_preference_page.go`；在 `menu_main.go` 增加「曲风推荐」「曲风」；在 `internal/structs/style.go` 定义曲风模型，在 `internal/netease/style.go` 做接口封装与业务码校验。
+- 依赖：新增 `charm.land/huh/v2`，偏好多选使用其 `MultiSelect`。
 - 实测：曲风列表、详情、歌曲、歌单、歌手匿名可读；`StyleSong` 使用 `cursor` 偏移分页；`StyleDetail` 无效 id 返回 `data=null, code=200`；`RecommendCategory*` 登录态 weapi 可读，xeapi 返回 301「系统错误」。
 - 注意：`StylePreference` 是账号级偏好，v1 只读；`RecommendCategory*` 的 SDK 封装默认走 xeapi 会返回 301「系统错误」，实现改用 weapi；`tabs` 字段不应作为隐藏歌单/歌手入口的依据。
 - 验收：未登录可浏览曲风；切换曲风后歌曲/歌单/歌手列表正确；曲风推荐配置可保存并在下次启动生效。

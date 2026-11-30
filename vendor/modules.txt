@@ -1,10 +1,14 @@
 # charm.land/bubbles/v2 v2.1.0
 ## explicit; go 1.25.0
 charm.land/bubbles/v2/cursor
+charm.land/bubbles/v2/filepicker
 charm.land/bubbles/v2/help
+charm.land/bubbles/v2/internal/memoization
 charm.land/bubbles/v2/internal/runeutil
 charm.land/bubbles/v2/key
+charm.land/bubbles/v2/spinner
 charm.land/bubbles/v2/table
+charm.land/bubbles/v2/textarea
 charm.land/bubbles/v2/textinput
 charm.land/bubbles/v2/viewport
 # charm.land/bubbletea/v2 v2.0.8 => github.com/go-musicfox/bubbletea/v2 v2.0.8-foxful-1.2
@@ -16,6 +20,12 @@ charm.land/glamour/v2
 charm.land/glamour/v2/ansi
 charm.land/glamour/v2/internal/autolink
 charm.land/glamour/v2/styles
+# charm.land/huh/v2 v2.0.3
+## explicit; go 1.25.8
+charm.land/huh/v2
+charm.land/huh/v2/internal/accessibility
+charm.land/huh/v2/internal/compat
+charm.land/huh/v2/internal/selector
 # charm.land/lipgloss/v2 v2.0.4
 ## explicit; go 1.25.0
 charm.land/lipgloss/v2
@@ -66,6 +76,9 @@ github.com/bogem/id3v2/v2
 # github.com/buger/jsonparser v1.1.2
 ## explicit; go 1.13
 github.com/buger/jsonparser
+# github.com/catppuccin/go v0.2.0
+## explicit; go 1.19
+github.com/catppuccin/go
 # github.com/charmbracelet/colorprofile v0.4.3
 ## explicit; go 1.25.0
 github.com/charmbracelet/colorprofile
@@ -80,9 +93,15 @@ github.com/charmbracelet/ultraviolet
 github.com/charmbracelet/x/ansi
 github.com/charmbracelet/x/ansi/kitty
 github.com/charmbracelet/x/ansi/parser
+# github.com/charmbracelet/x/exp/ordered v0.1.0
+## explicit; go 1.21
+github.com/charmbracelet/x/exp/ordered
 # github.com/charmbracelet/x/exp/slice v0.0.0-20250327172914-2fdc97757edf
 ## explicit; go 1.19
 github.com/charmbracelet/x/exp/slice
+# github.com/charmbracelet/x/exp/strings v0.0.0-20240722160745-212f7b056ed0
+## explicit; go 1.19
+github.com/charmbracelet/x/exp/strings
 # github.com/charmbracelet/x/term v0.2.2
 ## explicit; go 1.24.0
 github.com/charmbracelet/x/term
@@ -123,6 +142,9 @@ github.com/cocoonlife/goflac
 ## explicit; go 1.13
 github.com/dlclark/regexp2
 github.com/dlclark/regexp2/syntax
+# github.com/dustin/go-humanize v1.0.1
+## explicit; go 1.16
+github.com/dustin/go-humanize
 # github.com/ebitengine/oto/v3 v3.1.0
 ## explicit; go 1.18
 github.com/ebitengine/oto/v3
@@ -356,6 +378,9 @@ github.com/microcosm-cc/bluemonday/css
 # github.com/mitchellh/copystructure v1.2.0
 ## explicit; go 1.15
 github.com/mitchellh/copystructure
+# github.com/mitchellh/hashstructure/v2 v2.0.2
+## explicit; go 1.14
+github.com/mitchellh/hashstructure/v2
 # github.com/mitchellh/mapstructure v1.5.0
 ## explicit; go 1.14
 github.com/mitchellh/mapstructure

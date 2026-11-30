@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/util"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
@@ -429,7 +428,7 @@ func TestReplyLineLongTextKeepsAuthorStyle(t *testing.T) {
 	page.rebuildRows()
 
 	raw := page.buildRowLines(2, 100)[0]
-	if !strings.Contains(raw, util.GetPrimaryFontStyle(false).Render("吴原尔")) {
+	if !strings.Contains(raw, themePrimaryStyle().Render("吴原尔")) {
 		t.Errorf("long reply lost author style: %q", raw)
 	}
 	plain := ansi.Strip(raw)

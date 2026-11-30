@@ -11,7 +11,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/util"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
@@ -64,8 +63,8 @@ func NewCommentInputPage(n *Netease, target CommentTarget, origin *CommentListPa
 	input := textinput.New()
 	input.Placeholder = model.T(MsgCommentInputPlaceholder)
 	input.CharLimit = commentContentLimit
-	input.SetStyles(pageInputStyles())
-	focusPageInput(&input)
+	input.SetStyles(themeInputStyles())
+	themeFocusInput(&input)
 
 	title := fmt.Sprintf(model.T(MsgCommentPageTitle), target.ResourceName)
 	if target.ReplyTo != nil {
@@ -80,7 +79,7 @@ func NewCommentInputPage(n *Netease, target CommentTarget, origin *CommentListPa
 		netease:   n,
 		menuTitle: &model.MenuItem{Title: title, Subtitle: target.ResourceName},
 		input:     input,
-		submit:    pageSubmitButton(false),
+		submit:    themeButton(pageSubmitText(), false),
 		target:    target,
 		origin:    origin,
 	}
@@ -144,7 +143,7 @@ func (p *CommentInputPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 			return p.backPage(), p.netease.RerenderCmd(true)
 		}
 		if mouse.Y == p.inputRowY && mouse.X >= p.inputStartX && mouse.X <= p.inputEndX {
-			focusPageInput(&p.input)
+			themeFocusInput(&p.input)
 			setPageInputCursor(&p.input, mouse.X, p.inputStartX)
 			return p, tickComment(time.Nanosecond)
 		}
@@ -205,7 +204,7 @@ func (p *CommentInputPage) View(a *model.App) string {
 	}
 	p.inputRowY = lineCount
 	p.input.SetWidth(max(1, contentWidth-runewidth.StringWidth(p.input.Prompt)))
-	write(pageInputView(p.input, p.hoveredInput))
+	write(themeInputView(p.input, p.hoveredInput))
 
 	write("\n\n")
 	if p.inputStartX > 0 {
@@ -221,7 +220,7 @@ func (p *CommentInputPage) View(a *model.App) string {
 	p.submitStartX = p.inputStartX
 	submitView := p.submit
 	if p.hoveredSubmit {
-		submitView = pageButtonHoverView(pageSubmitText())
+		submitView = themeButtonHoverView(pageSubmitText())
 	}
 	p.submitEndX = p.submitStartX + lipgloss.Width(submitView) - 1
 	write(submitView)
@@ -242,11 +241,11 @@ func (p *CommentInputPage) updateInput(msg tea.Msg) (model.Page, tea.Cmd) {
 func (p *CommentInputPage) enterHandler() (model.Page, tea.Cmd) {
 	content := strings.TrimSpace(p.input.Value())
 	if content == "" {
-		p.tips = util.SetFgStyle(model.T(MsgCommentContentRequired), lipgloss.BrightRed)
+		p.tips = themeErrorText(model.T(MsgCommentContentRequired))
 		return p, nil
 	}
 	if utf8.RuneCountInString(content) > commentContentLimit {
-		p.tips = util.SetFgStyle(model.T(MsgCommentContentTooLong), lipgloss.BrightRed)
+		p.tips = themeErrorText(model.T(MsgCommentContentTooLong))
 		return p, nil
 	}
 
@@ -265,7 +264,7 @@ func (p *CommentInputPage) enterHandler() (model.Page, tea.Cmd) {
 		code, msg = ne.ReplyComment(p.target.ResourceType, p.target.ResourceID, p.target.ReplyTo.Id, content)
 	}
 	if code != _struct.Success {
-		p.tips = util.SetFgStyle(commentActionErrorText(code, msg), lipgloss.BrightRed)
+		p.tips = themeErrorText(commentActionErrorText(code, msg))
 		return p, nil
 	}
 

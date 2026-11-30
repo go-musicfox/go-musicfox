@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
@@ -104,24 +107,199 @@ func TestStyleListMenusHaveStableKeys(t *testing.T) {
 	}
 }
 
-func TestStyleDailyConfigMenuMarksSelectedTags(t *testing.T) {
-	menu := NewStyleDailyConfigMenu(newBaseMenu(nil), nil)
-	menu.tags = []ne.StyleRecommendTag{
-		{CategoryID: 1000, CategoryName: "曲风", TagID: 10001, Name: "流行"},
-		{CategoryID: 1000, CategoryName: "曲风", TagID: 10008, Name: "摇滚"},
+func TestStylePreferencePageSelectsInitialCategory(t *testing.T) {
+	cfg := ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{
+			{ID: 1000, Name: "曲风", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 1000, TagID: 10001, Name: "流行"},
+				{CategoryID: 1000, TagID: 10008, Name: "摇滚"},
+			}},
+			{ID: 2000, Name: "语种", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 2000, TagID: 20001, Name: "华语"},
+			}},
+		},
+		CategoryID:     2000,
+		SelectedTagIDs: []int64{10001, 20001},
 	}
-	menu.selected[10008] = true
-	menu.buildMenus()
+	page := NewStylePreferencePage(nil, nil, cfg)
+	if page.active != 1 || page.categoryID != 2000 {
+		t.Fatalf("active=%d categoryID=%d, want 1/2000", page.active, page.categoryID)
+	}
+	if len(page.selected) != 1 || page.selected[0] != 20001 {
+		t.Errorf("selected = %v, want [20001]", page.selected)
+	}
+	if page.multi == nil {
+		t.Fatal("multi-select was not initialized")
+	}
+}
 
-	items := menu.MenuViews()
-	if len(items) != 3 {
-		t.Fatalf("got %d items, want save + 2 tags", len(items))
+func TestStylePreferencePageCategorySelection(t *testing.T) {
+	cfg := ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{
+			{ID: 1000, Name: "曲风", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 1000, TagID: 10001, Name: "流行"},
+			}},
+			{ID: 2000, Name: "语种", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 2000, TagID: 20001, Name: "华语"},
+			}},
+		},
+		CategoryID:     1000,
+		SelectedTagIDs: []int64{10001},
 	}
-	if items[1].Title != "[ ] 流行" || items[2].Title != "[x] 摇滚" {
-		t.Errorf("unexpected toggle marks: %q / %q", items[1].Title, items[2].Title)
+	page := NewStylePreferencePage(nil, nil, cfg)
+
+	// Switching tabs without selecting preserves the first category locally.
+	page.tabs.SetActive(1)
+	page.categoryChanged()
+	if page.categoryID != 2000 || len(page.selected) != 0 {
+		t.Errorf("categoryID=%d selected=%v, want 2000/empty", page.categoryID, page.selected)
 	}
-	if items[1].Subtitle != "曲风" {
-		t.Errorf("subtitle = %q, want 曲风", items[1].Subtitle)
+	page.tabs.SetActive(0)
+	page.categoryChanged()
+	if page.categoryID != 1000 || len(page.selected) != 1 || page.selected[0] != 10001 {
+		t.Errorf("categoryID=%d selected=%v, want 1000/[10001]", page.categoryID, page.selected)
+	}
+
+	// Selecting in another tab replaces the local selection because only one
+	// category can be saved.
+	page.tabs.SetActive(1)
+	page.categoryChanged()
+	_, _ = page.multi.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	page.syncSelections()
+	page.tabs.SetActive(0)
+	page.categoryChanged()
+	if page.categoryID != 1000 || len(page.selected) != 0 {
+		t.Errorf("categoryID=%d selected=%v, want 1000/empty", page.categoryID, page.selected)
+	}
+	page.tabs.SetActive(1)
+	page.categoryChanged()
+	if page.categoryID != 2000 || len(page.selected) != 1 || page.selected[0] != 20001 {
+		t.Errorf("categoryID=%d selected=%v, want 2000/[20001]", page.categoryID, page.selected)
+	}
+}
+
+func TestStylePreferencePageHuhToggle(t *testing.T) {
+	cfg := ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{
+			{ID: 1000, Name: "曲风", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 1000, TagID: 10001, Name: "流行"},
+				{CategoryID: 1000, TagID: 10008, Name: "摇滚"},
+			}},
+		},
+		CategoryID: 1000,
+	}
+	page := NewStylePreferencePage(nil, nil, cfg)
+	if _, _ = page.multi.Update(tea.KeyPressMsg{Code: tea.KeySpace}); len(page.selected) != 1 || page.selected[0] != 10001 {
+		t.Fatalf("selected = %v, want [10001]", page.selected)
+	}
+}
+
+func TestStylePreferencePageMouse(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	cfg := ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{
+			{ID: 1000, Name: "曲风", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 1000, TagID: 10001, Name: "流行"},
+				{CategoryID: 1000, TagID: 10008, Name: "摇滚"},
+			}},
+			{ID: 2000, Name: "情绪", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 2000, TagID: 20001, Name: "开心"},
+			}},
+		},
+		CategoryID: 1000,
+	}
+	page := NewStylePreferencePage(n, nil, cfg)
+	_ = page.View(app)
+
+	// Click the first visible tag row.
+	_, _ = page.Update(tea.MouseClickMsg{
+		X:      page.tabStarts[0],
+		Y:      page.multiRowY,
+		Button: tea.MouseLeft,
+	}, app)
+	if len(page.selected) != 1 || page.selected[0] != 10001 {
+		t.Fatalf("tag click selected = %v, want [10001]", page.selected)
+	}
+
+	// Click the second category tab.
+	_, _ = page.Update(tea.MouseClickMsg{
+		X:      page.tabStarts[1],
+		Y:      page.tabRowY,
+		Button: tea.MouseLeft,
+	}, app)
+	if page.active != 1 || page.categoryID != 2000 {
+		t.Fatalf("tab click active=%d categoryID=%d, want 1/2000", page.active, page.categoryID)
+	}
+	if len(page.selected) != 0 {
+		t.Errorf("new category should start empty, got %v", page.selected)
+	}
+
+	// Switching back restores the previous category's selection.
+	_, _ = page.Update(tea.MouseClickMsg{
+		X:      page.tabStarts[0],
+		Y:      page.tabRowY,
+		Button: tea.MouseLeft,
+	}, app)
+	if page.active != 0 || len(page.selected) != 1 || page.selected[0] != 10001 {
+		t.Errorf("restored active=%d selected=%v, want 0/[10001]", page.active, page.selected)
+	}
+}
+
+func TestStylePreferencePageOverflowArrows(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	tags := make([]ne.StyleRecommendTag, 0, 21)
+	for i := range 21 {
+		tags = append(tags, ne.StyleRecommendTag{
+			CategoryID: 1000,
+			TagID:      int64(10000 + i),
+			Name:       fmt.Sprintf("标签%02d", i),
+		})
+	}
+	page := NewStylePreferencePage(n, nil, ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{{ID: 1000, Name: "曲风", Tags: tags}},
+		CategoryID: 1000,
+	})
+
+	view := page.View(app)
+	if !strings.Contains(view, "↓") {
+		t.Fatal("bottom overflow arrow missing")
+	}
+	if strings.Contains(view, "↑") {
+		t.Fatal("top overflow arrow should be hidden at the list start")
+	}
+
+	_, _ = page.multi.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+	view = page.View(app)
+	if !strings.Contains(view, "↑") {
+		t.Fatal("top overflow arrow missing after scrolling to the end")
+	}
+}
+
+func TestStylePreferencePageView(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	cfg := ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{
+			{ID: 1000, Name: "曲风", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 1000, TagID: 10001, Name: "流行"},
+				{CategoryID: 1000, TagID: 10008, Name: "摇滚"},
+			}},
+		},
+		CategoryID:     1000,
+		SelectedTagIDs: []int64{10001},
+	}
+	page := NewStylePreferencePage(n, nil, cfg)
+	view := page.View(app)
+	if !strings.Contains(view, "流行") || !strings.Contains(view, "摇滚") {
+		t.Fatalf("view missing tag rows:\n%s", view)
+	}
+	if !strings.Contains(view, stylePreferenceCategoryIcon("曲风")+" 曲风") {
+		t.Fatal("view missing semantic tab icon")
+	}
+	if zhMessages[MsgStylePreferenceSave] != "使用当前分类" {
+		t.Fatalf("save label = %q, want %q", zhMessages[MsgStylePreferenceSave], "使用当前分类")
+	}
+	if page.saveEndX <= page.saveStartX {
+		t.Errorf("save hitbox = [%d,%d], want non-empty", page.saveStartX, page.saveEndX)
 	}
 }
 
