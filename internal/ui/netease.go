@@ -165,50 +165,67 @@ func (n *Netease) SpectrumLines(main *model.Main) int {
 	return 0
 }
 
-// DynamicMenuBottomHeight returns the rows reserved below the menu in dynamic
-// menu mode. Only components that actually render are counted (the visualizer
-// may be enabled in config but unsupported by the current player engine), and
-// short terminals use the compact lyric block and a capped reserve so the menu
-// keeps at least DynamicMenuMinMenuRows rows.
-// windowHeight <= 0 returns the uncapped estimate used before the first resize.
-func (n *Netease) DynamicMenuBottomHeight(windowHeight int) int {
-	compact := windowHeight > 0 && windowHeight < DynamicMenuCompactLyricMaxRows
-	base := DynamicMenuOverhead + DynamicMenuBottomLines
-	if compact {
-		// Short terminals keep the playbar plus one gutter row: drop the
-		// search/gap overhead and extra bottom spacing so the menu keeps
-		// usable rows.
-		base = SongInfoLines + ProgressBarLines + 1
-	}
-	bottom := base
-
+// DynamicMenuBottomHeight returns the rows reserved below the menu. Menu rows
+// come first: lyrics (and spectrum) are reserved only when a full default page
+// of 10 entries still fits, so short terminals shrink or hide the lyric area
+// instead of the menu. windowWidth/windowHeight <= 0 return the pre-resize
+// estimate with every enabled component reserved.
+func (n *Netease) DynamicMenuBottomHeight(windowWidth, windowHeight int) int {
+	lyricRows := 0
 	if n.lyricRenderer != nil && n.lyricRenderer.isVisible {
-		lyricRows := DynamicMenuLyricLines
-		if compact {
-			lyricRows = CompactLyricLines + 1
-		}
-		// Only reserve lyric space when it fits after the playbar and the
-		// minimum menu rows; otherwise the lyrics would be hidden anyway.
-		fits := windowHeight <= 0 ||
-			windowHeight-windowHeight/3-base-DynamicMenuMinMenuRows >= lyricRows
-		if fits {
-			bottom += lyricRows
-		}
+		lyricRows = DynamicMenuLyricLines
 	}
-	// Spectrum needs vertical room to be meaningful; on short terminals give
-	// those rows to the menu and let the spectrum adapt (usually hidden).
-	if !compact && n.spectrumOrSpectrogramEnabled() {
-		bottom += DynamicMenuSpectrumLines
+	spectrumRows := 0
+	if n.spectrumOrSpectrogramEnabled() {
+		spectrumRows = DynamicMenuSpectrumLines
 	}
 
-	if windowHeight > 0 {
-		maxBottom := windowHeight - windowHeight/3 - DynamicMenuMinMenuRows
-		if maxBottom < base {
-			maxBottom = base
-		}
-		bottom = min(bottom, maxBottom)
+	if windowHeight <= 0 {
+		return DynamicMenuOverhead + DynamicMenuBottomLines + lyricRows + spectrumRows
 	}
-	return bottom
+
+	compact := windowHeight <= SmallScreenHeaderMaxRows
+	cols := 1
+	var opts *model.Options
+	if n.App != nil {
+		opts = n.App.Options()
+		if opts != nil && opts.DualColumn && windowWidth >= 75 {
+			cols = 2
+		}
+	}
+
+	// Mirror the framework's menu start row for the fit check.
+	start := windowHeight / 3
+	if compact {
+		start = min(start, SmallScreenMenuStartRow)
+	}
+	if start > 1 && opts != nil && opts.StatusBar != nil && opts.StatusBarPosition == model.StatusBarTop {
+		start--
+	}
+
+	// Tight playbar reservation (song info + progress + one gutter); the
+	// search/gap overhead is dropped so it does not compete with menu rows.
+	base := SongInfoLines + ProgressBarLines + 1
+	menuLinesNeed := (10 + cols - 1) / cols
+
+	if compact {
+		lyricRows = CompactLyricLines + 1
+	}
+
+	bottom := base
+	if lyricRows > 0 && windowHeight-start-bottom-lyricRows >= menuLinesNeed {
+		bottom += lyricRows
+	}
+	if spectrumRows > 0 && !compact && windowHeight-start-bottom-spectrumRows >= menuLinesNeed {
+		bottom += spectrumRows
+	}
+
+	// Never reserve so much that the menu drops below its minimum row count.
+	maxBottom := windowHeight - start - DynamicMenuMinMenuRows
+	if maxBottom < base {
+		maxBottom = base
+	}
+	return min(bottom, maxBottom)
 }
 
 func (n *Netease) spectrumOrSpectrogramEnabled() bool {
@@ -218,19 +235,19 @@ func (n *Netease) spectrumOrSpectrogramEnabled() bool {
 
 // SyncDynamicMenuBottomHeight recomputes the reserved bottom rows after a
 // terminal resize so short screens hand rows back to the menu.
-func (n *Netease) SyncDynamicMenuBottomHeight(windowHeight int) {
+func (n *Netease) SyncDynamicMenuBottomHeight(windowWidth, windowHeight int) {
 	opts := n.App.Options()
 	if opts == nil || !opts.DynamicRowCount {
 		return
 	}
-	opts.BottomHeight = n.DynamicMenuBottomHeight(windowHeight)
+	opts.BottomHeight = n.DynamicMenuBottomHeight(windowWidth, windowHeight)
 }
 
 // SyncLayoutForWindow adapts layout options to the current terminal height:
 // the dynamic bottom reserve, and a compact header on small screens (one blank
 // line above the menu title instead of the default h/3 spacing).
-func (n *Netease) SyncLayoutForWindow(windowHeight int) {
-	n.SyncDynamicMenuBottomHeight(windowHeight)
+func (n *Netease) SyncLayoutForWindow(windowWidth, windowHeight int) {
+	n.SyncDynamicMenuBottomHeight(windowWidth, windowHeight)
 
 	opts := n.App.Options()
 	if opts == nil || windowHeight <= 0 {

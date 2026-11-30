@@ -310,10 +310,10 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 		NewSongInfoRenderer(netease, state),
 		NewProgressRenderer(netease, state),
 	}
-	opts.BottomHeight = netease.DynamicMenuBottomHeight(0)
+	opts.BottomHeight = netease.DynamicMenuBottomHeight(0, 0)
 
-	opts.WindowResizeHook = func(_, height int) {
-		netease.SyncLayoutForWindow(height)
+	opts.WindowResizeHook = func(width, height int) {
+		netease.SyncLayoutForWindow(width, height)
 	}
 
 	app := model.NewApp(opts)
@@ -326,7 +326,7 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 	}{
 		{height: 12, wantBottom: SongInfoLines + ProgressBarLines + 1},
 		{height: 13, wantBottom: SongInfoLines + ProgressBarLines + 1},
-		{height: 16, wantBottom: SongInfoLines + ProgressBarLines + 1 + CompactLyricLines + 1},
+		{height: 16, wantBottom: SongInfoLines + ProgressBarLines + 1},
 		{height: 20, wantBottom: SongInfoLines + ProgressBarLines + 1 + CompactLyricLines + 1},
 	} {
 		_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: tc.height})

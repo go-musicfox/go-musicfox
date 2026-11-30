@@ -84,8 +84,8 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 			options.CenterEverything = configs.AppConfig.Theme.CenterEverything
 			// 每次窗口尺寸变化后按实际启用组件重算底部预留，并在小屏把
 			// 头部留白收窄到一行；在页面收到 resize 之前生效。
-			options.WindowResizeHook = func(_, height int) {
-				netease.SyncLayoutForWindow(height)
+			options.WindowResizeHook = func(width, height int) {
+				netease.SyncLayoutForWindow(width, height)
 			}
 
 			// 状态栏：若配置启用，注入队列位置与音质中间文本
@@ -96,7 +96,7 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 			if options.DynamicRowCount {
 				// 按实际启用的组件预估底部预留行数；首次 resize 后由
 				// WindowResizeHook 重新计算并在小屏收窄。
-				options.BottomHeight = netease.DynamicMenuBottomHeight(0)
+				options.BottomHeight = netease.DynamicMenuBottomHeight(0, 0)
 			} else {
 				// Fixed menu mode: always reserve the playbar so a short terminal
 				// drops menu rows instead of clipping song info/progress. Lyrics
