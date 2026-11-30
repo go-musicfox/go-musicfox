@@ -82,10 +82,10 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 			options.Ticker = netease.Player().RenderTicker()
 			options.DynamicRowCount = configs.AppConfig.Theme.DynamicMenuRows
 			options.CenterEverything = configs.AppConfig.Theme.CenterEverything
-			// 每次窗口尺寸变化后按实际启用组件重算底部预留；在页面收到
-			// resize 之前生效，短屏会把空间让给菜单。
+			// 每次窗口尺寸变化后按实际启用组件重算底部预留，并在小屏把
+			// 头部留白收窄到一行；在页面收到 resize 之前生效。
 			options.WindowResizeHook = func(_, height int) {
-				netease.SyncDynamicMenuBottomHeight(height)
+				netease.SyncLayoutForWindow(height)
 			}
 
 			// 状态栏：若配置启用，注入队列位置与音质中间文本

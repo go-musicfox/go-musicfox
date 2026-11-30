@@ -245,6 +245,16 @@ const (
 	// 动态菜单模式下收窄底部预留时至少保留的菜单行数。
 	DynamicMenuMinMenuRows = 3
 
+	// SmallScreenHeaderMaxRows is the terminal height at or below which the
+	// header collapses to one blank line above the menu title.
+	// 终端高度不超过该值时，头部只保留菜单标题上方一行空白。
+	SmallScreenHeaderMaxRows = 24
+
+	// SmallScreenMenuStartRow caps the menu start row on small screens so
+	// computeTitleStartRow lands on 2 (one blank line).
+	// 小屏下菜单起始行上限，使标题区只保留一行空白。
+	SmallScreenMenuStartRow = 5
+
 	// DynamicMenuBottomLines is the number of rows at the bottom after the
 	// spectrum in dynamic menu mode: song info + progress + extra spacing.
 	// 动态菜单模式下频谱下方的底部行数：歌曲信息 + 进度条 + 额外间距。

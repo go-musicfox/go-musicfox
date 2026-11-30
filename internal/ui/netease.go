@@ -226,6 +226,25 @@ func (n *Netease) SyncDynamicMenuBottomHeight(windowHeight int) {
 	opts.BottomHeight = n.DynamicMenuBottomHeight(windowHeight)
 }
 
+// SyncLayoutForWindow adapts layout options to the current terminal height:
+// the dynamic bottom reserve, and a compact header on small screens (one blank
+// line above the menu title instead of the default h/3 spacing).
+func (n *Netease) SyncLayoutForWindow(windowHeight int) {
+	n.SyncDynamicMenuBottomHeight(windowHeight)
+
+	opts := n.App.Options()
+	if opts == nil || windowHeight <= 0 {
+		return
+	}
+	if windowHeight <= SmallScreenHeaderMaxRows {
+		opts.MaxMenuStartRow = SmallScreenMenuStartRow
+		return
+	}
+	if configs.AppConfig != nil {
+		opts.MaxMenuStartRow = configs.AppConfig.Theme.MaxTitleStartRow
+	}
+}
+
 // EffectiveWindowHeight returns the available content height, excluding the
 // status bar if present. Components should use this instead of WindowHeight()
 // for bottom-anchored layout to avoid overlapping the status bar.

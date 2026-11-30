@@ -121,7 +121,7 @@ func newTopStatusTestApp(t *testing.T, width, height int) *model.App {
 	opts.DualColumn = true
 	opts.BottomHeight = FixedTopBottomRows
 	opts.MainMenu = &pageLayoutTestMenu{itemCount: 16}
-	opts.MainMenuTitle = &model.MenuItem{Title: "Main"}
+	opts.MainMenuTitle = &model.MenuItem{Title: "HEADER_MARK"}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	opts.TeaOptions = []tea.ProgramOption{
@@ -267,7 +267,7 @@ func TestAppResizeSyncsMainLayoutFromCustomPage(t *testing.T) {
 	if got, want := app.Main().MenuStartColumn(), 160/3; got != want {
 		t.Errorf("Main MenuStartColumn after resize = %d, want %d", got, want)
 	}
-	if got, want := app.Main().MenuStartRow(), 16; got != want {
+	if got, want := app.Main().MenuStartRow(), 15; got != want {
 		t.Errorf("Main MenuStartRow after resize = %d, want %d", got, want)
 	}
 }
@@ -289,7 +289,7 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 	opts.DualColumn = true
 	opts.DynamicRowCount = true
 	opts.MainMenu = &pageLayoutTestMenu{itemCount: 16}
-	opts.MainMenuTitle = &model.MenuItem{Title: "Main"}
+	opts.MainMenuTitle = &model.MenuItem{Title: "HEADER_MARK"}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	opts.TeaOptions = []tea.ProgramOption{
@@ -313,7 +313,7 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 	opts.BottomHeight = netease.DynamicMenuBottomHeight(0)
 
 	opts.WindowResizeHook = func(_, height int) {
-		netease.SyncDynamicMenuBottomHeight(height)
+		netease.SyncLayoutForWindow(height)
 	}
 
 	app := model.NewApp(opts)
@@ -339,6 +339,10 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 		view := app.Main().View(app)
 		if row := visibleRowContaining(t, view, "00:00/01:00", tc.height); row != tc.height-1 {
 			t.Fatalf("progress bar row at 80x%d = %d, want last row %d", tc.height, row, tc.height-1)
+		}
+		lines := strings.Split(ansi.Strip(view), "\n")
+		if len(lines) < 3 || !strings.Contains(lines[2], "HEADER_MARK") {
+			t.Fatalf("menu title at 80x%d is not on row 2 (one blank line below the status bar)", tc.height)
 		}
 	}
 }
