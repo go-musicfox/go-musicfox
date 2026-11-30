@@ -201,6 +201,9 @@ type MarkdownPopupSpec struct {
 	DisableResize       bool     // when true, disable mouse-driven resize for this popup
 	CloseKeys           []string // keys that dismiss the popup; nil = ["esc"]
 	DisableOutsideClick bool     // when true, clicking outside doesn't dismiss
+
+	// ResizeFunc is passed through to PopupSpec.ResizeFunc; see its docs.
+	ResizeFunc func(termWidth, termHeight int) (maxWidth, maxHeight int)
 }
 
 // NewMarkdownPopup creates a popup that displays rendered Markdown content.
@@ -254,6 +257,7 @@ func NewMarkdownPopup(spec MarkdownPopupSpec) (*Popup, error) {
 		Actions:             actions,
 		MaxWidth:            spec.MaxWidth,
 		MaxHeight:           spec.MaxHeight,
+		ResizeFunc:          spec.ResizeFunc,
 		Anchor:              spec.Anchor,
 		OffsetX:             spec.OffsetX,
 		OffsetY:             spec.OffsetY,

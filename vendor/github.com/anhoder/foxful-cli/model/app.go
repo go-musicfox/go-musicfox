@@ -282,6 +282,9 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 	case tea.WindowSizeMsg:
 		a.windowHeight = msgWithType.Height
 		a.windowWidth = msgWithType.Width
+		if a.options.WindowResizeHook != nil {
+			a.options.WindowResizeHook(msgWithType.Width, msgWithType.Height)
+		}
 	case tea.BackgroundColorMsg:
 		// Response to RequestBackgroundColor() issued in Init(). Seeds the
 		// initial light/dark detection before the first user interaction.
@@ -431,9 +434,20 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 		// updating while a modal is open.
 	}
 
+	pageBefore := a.page
 	page, cmd := a.page.Update(msg, a)
 	if page != nil {
 		a.setPage(page)
+	}
+	// Main is not on the page stack while a custom page is active, but it caches
+	// resize-dependent layout and forwards resize to components. Keep it in sync
+	// so returning from a custom page uses the current terminal size.
+	if ws, ok := msg.(tea.WindowSizeMsg); ok && pageBefore != nil &&
+		pageBefore.Type() != PtMain && a.main != nil {
+		_, mainCmd := a.main.Update(ws, a)
+		if mainCmd != nil {
+			cmd = tea.Batch(cmd, mainCmd)
+		}
 	}
 	return a, cmd
 }
@@ -751,12 +765,14 @@ func (a *App) compositeModals(baseContent string) string {
 		// Type-switch to render Popup vs ContextMenu
 		switch m := modal.(type) {
 		case *Popup:
+			// Size adaptation must happen before rendering so ResizeFunc and
+			// terminal clamping apply to this frame.
+			m.SetTermSize(w, h)
 			rendered := m.render(ss.Popup)
 			popupH := lipgloss.Height(rendered.content)
 			popupW := layout.Width(rendered.content)
 			x, y := m.computePosition(w, h, popupW, popupH)
 			m.setBounds(x, y, popupW, popupH, rendered.actionBounds)
-			m.SetTermSize(w, h)
 			layers = append(layers, layout.NewLayer(rendered.content).X(x).Y(y))
 		case *ContextMenu:
 			rendered := m.renderModal(ss, w, h)
@@ -934,8 +950,13 @@ func (a *App) compositeNotifications(baseContent string) string {
 	}
 	maxWidth = max(maxWidth, 20) // minimum sanity bound
 
-	// Dynamic height limit: notifications occupy at most half the screen.
+	// Dynamic height limit: notifications occupy at most half the screen, and
+	// never the rows owned by the status bar or title bar.
+	topReserved, bottomReserved := a.notificationReservedRows()
 	maxTotalHeight := h / 2
+	if available := h - topReserved - bottomReserved; available < maxTotalHeight {
+		maxTotalHeight = max(available, 1)
+	}
 	gap := opts.Gap
 
 	layers := []*layout.Layer{layout.NewLayer(baseContent)}
@@ -1151,10 +1172,32 @@ func (a *App) renderNotification(n *Notification, styles style.NotificationStyle
 	return rendered
 }
 
+// notificationReservedRows returns the rows occupied by chrome that overlay
+// notifications must not cover: the status bar or the title bar at the top, and
+// a bottom status bar.
+func (a *App) notificationReservedRows() (top, bottom int) {
+	if a.options == nil {
+		return 0, 0
+	}
+	if a.options.StatusBar != nil {
+		switch a.options.StatusBarPosition {
+		case StatusBarTop:
+			return 1, 0
+		case StatusBarBottom:
+			return 0, 1
+		}
+	}
+	if a.options.WhetherDisplayTitle {
+		top = 1
+	}
+	return top, bottom
+}
+
 // computeNotificationPosition calculates the (x, y) position for a notification
 // based on anchor, terminal dimensions, notification dimensions, and stack offset.
 func (a *App) computeNotificationPosition(anchor PopupAnchor, termW, termH, notifW, notifH, stackOffset, gap int) (int, int) {
 	const margin = 1
+	topReserved, bottomReserved := a.notificationReservedRows()
 
 	var x, y int
 
@@ -1173,11 +1216,11 @@ func (a *App) computeNotificationPosition(anchor PopupAnchor, termW, termH, noti
 	// Vertical positioning with stack offset.
 	switch anchor {
 	case AnchorTopLeft, AnchorTopCenter, AnchorTopRight:
-		// Stack downward from the top.
-		y = margin + stackOffset
+		// Stack downward from below the top bar.
+		y = max(margin, topReserved) + stackOffset
 	case AnchorBottomLeft, AnchorBottomCenter, AnchorBottomRight:
-		// Stack upward from the bottom. y is the top-left of the notification.
-		y = termH - margin - stackOffset - notifH
+		// Stack upward from above the bottom bar. y is the top-left.
+		y = termH - margin - bottomReserved - stackOffset - notifH
 	default: // AnchorCenter or custom
 		y = (termH / 3) + stackOffset
 	}

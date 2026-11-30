@@ -96,6 +96,12 @@ type PopupSpec struct {
 	OffsetY   int
 	OnResult  func(PopupResult)
 
+	// ResizeFunc, when non-nil, recomputes MaxWidth and MaxHeight for the given
+	// terminal size. It runs whenever the terminal is resized while the popup is
+	// open, so percentage-based popups follow the window. The result is still
+	// clamped to the terminal bounds.
+	ResizeFunc func(termWidth, termHeight int) (maxWidth, maxHeight int)
+
 	// DisableResize disables the mouse-driven resize feature (indicator, corner
 	// drag, and resize cursor hints). When true, the popup renders without the
 	// ◢ indicator and ignores resize-corner mouse events. Default false.
@@ -125,6 +131,8 @@ type Popup struct {
 	offsetX   int
 	offsetY   int
 	onResult  func(PopupResult)
+
+	resizeFunc func(termWidth, termHeight int) (maxWidth, maxHeight int)
 
 	disableResize bool // when true, hide indicator and ignore resize mouse events
 
@@ -275,6 +283,7 @@ func NewPopup(spec PopupSpec) (*Popup, error) {
 		offsetX:             spec.OffsetX,
 		offsetY:             spec.OffsetY,
 		onResult:            spec.OnResult,
+		resizeFunc:          spec.ResizeFunc,
 		disableResize:       spec.DisableResize,
 		closeKeys:           closeKeySet,
 		disableOutsideClick: spec.DisableOutsideClick,
@@ -282,11 +291,82 @@ func NewPopup(spec PopupSpec) (*Popup, error) {
 	}, nil
 }
 
-// SetTermSize stores the terminal dimensions for boundary detection during drag.
-// Called by App on each render cycle.
+// SetTermSize stores the terminal dimensions and adapts the popup to them.
+// Called by App before each render cycle. When the size changes it re-runs
+// ResizeFunc (if configured) and re-wraps markdown content. Rendering always
+// clamps the effective size to the terminal, so fixed-size popups shrink to fit
+// and restore their configured size when the terminal grows again.
 func (p *Popup) SetTermSize(w, h int) {
+	if w == p.termWidth && h == p.termHeight {
+		return
+	}
 	p.termWidth = w
 	p.termHeight = h
+
+	if p.resizeFunc != nil {
+		p.maxWidth, p.maxHeight = p.resizeFunc(w, h)
+	}
+	if p.maxWidth > 0 {
+		p.rewrapMarkdown(p.effectiveWidthLimit())
+	}
+}
+
+// effectiveWidthLimit returns the width budget for the popup body, including
+// the frame. Explicit MaxWidth wins unless the terminal is narrower; 0 means
+// unlimited, matching the unconstrained behavior before a size is known.
+func (p *Popup) effectiveWidthLimit() int {
+	switch {
+	case p.maxWidth > 0 && p.termWidth > 0:
+		return min(p.maxWidth, p.termWidth)
+	case p.maxWidth > 0:
+		return p.maxWidth
+	case p.termWidth > 0:
+		return p.termWidth
+	default:
+		return 0
+	}
+}
+
+// effectiveHeightLimit is the height counterpart of effectiveWidthLimit.
+func (p *Popup) effectiveHeightLimit() int {
+	switch {
+	case p.maxHeight > 0 && p.termHeight > 0:
+		return min(p.maxHeight, p.termHeight)
+	case p.maxHeight > 0:
+		return p.maxHeight
+	case p.termHeight > 0:
+		return p.termHeight
+	default:
+		return 0
+	}
+}
+
+// rewrapMarkdown re-renders markdown content at the given body width without
+// resetting the scroll position (unlike rerenderMarkdown, which is used for
+// theme switches). No-op for non-markdown popups or unchanged widths.
+func (p *Popup) rewrapMarkdown(width int) {
+	if p.markdownMeta == nil || width <= 0 {
+		return
+	}
+	wrapWidth := max(20, width-popupFrameHorizontalOverhead)
+	if wrapWidth == p.markdownMeta.wrapWidth {
+		return
+	}
+	md := NewMarkdown(
+		p.markdownMeta.content,
+		WithMarkdownDarkStyle(p.markdownMeta.darkStyle),
+		WithMarkdownLightStyle(p.markdownMeta.lightStyle),
+		WithMarkdownEmoji(p.markdownMeta.emoji),
+		WithMarkdownWordWrap(wrapWidth),
+	)
+	rendered, err := md.RenderToString(wrapWidth)
+	if err != nil {
+		return
+	}
+	p.content = rendered
+	p.contentLines = nil
+	p.clearSelection()
+	p.markdownMeta.wrapWidth = wrapWidth
 }
 
 func isPopupPlainText(value string) bool {
@@ -502,9 +582,10 @@ func (p *Popup) render(styles style.PopupStyleSet) popupRender {
 	if actions.height > 0 {
 		actionsOverhead++
 	}
+	heightLimit := p.effectiveHeightLimit()
 	visibleHeight := len(contentLines)
-	if len(contentLines) > 0 && p.maxHeight > 0 {
-		visibleHeight = max(1, p.maxHeight-popupFrameVerticalOverhead-actionsOverhead)
+	if len(contentLines) > 0 && heightLimit > 0 {
+		visibleHeight = max(1, heightLimit-popupFrameVerticalOverhead-actionsOverhead)
 		visibleHeight = min(visibleHeight, len(contentLines))
 	}
 	p.visibleContentLines = visibleHeight
@@ -606,7 +687,7 @@ func (p *Popup) render(styles style.PopupStyleSet) popupRender {
 
 	// Pad inner content to fill maxHeight when set (for resize support).
 	if p.maxHeight > 0 {
-		targetInnerH := p.maxHeight - popupFrameVerticalOverhead
+		targetInnerH := heightLimit - popupFrameVerticalOverhead
 		currentInnerH := lipgloss.Height(inner)
 		if currentInnerH < targetInnerH {
 			blankLine := lipgloss.NewStyle().Width(innerWidth).Background(styles.Surface).Render("")
@@ -754,10 +835,11 @@ func addResizeIndicator(framed string, surface color.Color) string {
 }
 
 func (p *Popup) maxContentWidth() int {
-	if p.maxWidth == 0 {
+	width := p.effectiveWidthLimit()
+	if width == 0 {
 		return 0
 	}
-	return max(1, p.maxWidth-popupFrameHorizontalOverhead)
+	return max(1, width-popupFrameHorizontalOverhead)
 }
 
 type popupActionsRender struct {

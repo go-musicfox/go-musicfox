@@ -260,11 +260,9 @@ func (m *Main) computeTitleStartRow() int {
 			titleStartRow = 2
 		}
 	} else if !m.options.WhetherDisplayTitle && m.menuStartRow > 1 {
-		if m.menuStartRow > 3 {
-			titleStartRow = m.menuStartRow - 3
-		} else {
-			titleStartRow = 2
-		}
+		// Keep at least one blank line between the top bar and the menu title;
+		// menuStartRow == 4 used to collapse the gap to zero.
+		titleStartRow = max(2, m.menuStartRow-3)
 	}
 	return titleStartRow
 }
@@ -416,15 +414,15 @@ func (m *Main) Update(msg tea.Msg, a *App) (Page, tea.Cmd) {
 		if m.statusBar != nil {
 			bottomHeight++
 		}
+		// A menu page must never claim more rows than remain above the reserved
+		// bottom area: on short terminals the menu yields rows to the playbar
+		// and lyrics instead of pushing them off-screen.
+		maxEntries := (msg.Height - m.menuStartRow - bottomHeight) * m.getNumColumns()
+		maxEntries = max(maxEntries, 1)
 		if m.options.DynamicRowCount {
-			maxEntries := (msg.Height - m.menuStartRow - bottomHeight) * m.getNumColumns()
-			if maxEntries > 10 {
-				m.menuPageSize = maxEntries
-			} else {
-				m.menuPageSize = 10
-			}
+			m.menuPageSize = maxEntries
 		} else {
-			m.menuPageSize = 10
+			m.menuPageSize = min(10, maxEntries)
 		}
 
 		// Compute actual menu list start row and bottom row for hit-testing
@@ -433,7 +431,7 @@ func (m *Main) Update(msg tea.Msg, a *App) (Page, tea.Cmd) {
 		// Leading rows before the menu list:
 		// - Title bar (if displayed): 1 row
 		// - Status bar at top (if configured): 1 row (replaces title bar, same layout effect)
-		// - Filler blank lines: strings.Repeat("\n", titleStartRow-1) → getLines produces titleStartRow parts
+		// - Filler blank rows: titleStartRow-1 rows (a single "" is one row)
 		// - Menu title: 1 row
 		// - Gap "": empty string renders as 1 visual row in JoinVertical
 		leadingRows := 0
@@ -446,7 +444,7 @@ func (m *Main) Update(msg tea.Msg, a *App) (Page, tea.Cmd) {
 			leadingRows++
 		}
 		if titleStartRow > 1 {
-			leadingRows += titleStartRow
+			leadingRows += titleStartRow - 1
 		}
 		leadingRows += 2 // menu title (1) + gap "" (1 visual row, see line 429)
 
@@ -462,6 +460,11 @@ func (m *Main) Update(msg tea.Msg, a *App) (Page, tea.Cmd) {
 			maxPage := int(math.Ceil(float64(len(m.menuList)) / float64(m.menuPageSize)))
 			if m.menuCurPage > maxPage {
 				m.menuCurPage = maxPage
+			}
+			// A smaller page can leave the selection past the current page end;
+			// follow it so the highlighted item stays visible after a resize.
+			if m.selectedIndex >= m.menuCurPage*m.menuPageSize {
+				m.menuCurPage = m.selectedIndex/m.menuPageSize + 1
 			}
 		}
 		return m, a.RerenderCmd(true)
@@ -552,7 +555,9 @@ func (m *Main) View(a *App) string {
 
 		// Vertical gap to menu title row.
 		if titleStartRow > 1 {
-			sections = append(sections, strings.Repeat("\n", max(0, titleStartRow-1)))
+			// A section with N newlines renders N+1 rows, so N-2 newlines give
+			// exactly titleStartRow-1 blank rows (an empty string is one row).
+			sections = append(sections, strings.Repeat("\n", max(0, titleStartRow-2)))
 		}
 		sections = append(sections, m.menuTitleViewContent(a, mt))
 
@@ -1790,7 +1795,13 @@ func (m *Main) getPageStartIndex() int {
 }
 
 func (m *Main) getMaxIndexWidth() int {
-	return int(math.Log10(float64((m.menuPageSize*m.menuCurPage)-1))) + 1
+	// A page holding one entry ends at index 0; log10(0) is -Inf and would
+	// corrupt the Sprintf format string used for menu items.
+	lastIndex := m.menuPageSize*m.menuCurPage - 1
+	if lastIndex <= 0 {
+		return 1
+	}
+	return int(math.Log10(float64(lastIndex))) + 1
 }
 
 // backButtonWidth is the display width of the back button icon including padding.
@@ -1799,16 +1810,19 @@ const backButtonWidth = 2 // "←"
 // menuTitleY returns the 0-indexed Y position of the menu title row in the
 // rendered output. Used for mouse hit-testing the back button.
 func (m *Main) menuTitleY() int {
-	y := m.computeTitleStartRow()
+	// titleStartRow > 1 contributes titleStartRow-1 blank rows; row 0 is
+	// occupied by the title bar or top status bar when either is shown.
+	blanks := 0
+	if titleStartRow := m.computeTitleStartRow(); titleStartRow > 1 {
+		blanks = titleStartRow - 1
+	}
 	if m.options.WhetherDisplayTitle {
-		y++
+		blanks++
 	}
-	// When status bar is at top, it occupies row 0 like the title bar does,
-	// so menu title row must account for it even though WhetherDisplayTitle is forced false.
 	if m.statusBar != nil && m.options.StatusBarPosition == StatusBarTop {
-		y++
+		blanks++
 	}
-	return y
+	return blanks
 }
 
 // isOverBackButton checks if the given screen position falls within the back
