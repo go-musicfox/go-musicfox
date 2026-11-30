@@ -1034,6 +1034,8 @@ func openCommentListPage(n *Netease, t ne.CommentResourceType, id int64, name st
 	coreLogic := func(n *Netease) model.Page {
 		page := NewCommentListPage(n, t, id, name)
 		page.load()
+		// 评论页是独立阅读页面，返回页面前清理主界面残留的 Kitty/tmux 封面图。
+		n.coverRenderer.ClearDisplayed()
 		return page
 	}
 	return NewOperation(n, coreLogic).ShowLoading().Execute()

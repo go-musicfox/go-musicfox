@@ -510,3 +510,34 @@ func TestCommentDetailLikeHitArea(t *testing.T) {
 		t.Error("like hit outside heart")
 	}
 }
+
+func TestCommentListTreeConnectors(t *testing.T) {
+	setupCommentI18n(t)
+	page := NewCommentListPage(nil, ne.CommentResourceSong, 1, "晴天")
+	page.comments = []structs.Comment{{Id: 1, Content: "root", ReplyCount: 2, User: structs.User{Nickname: "阿明"}}}
+	page.expanded[1] = true
+	page.replies[1] = []structs.Comment{
+		{Id: 11, Content: "first", User: structs.User{Nickname: "小刚"}},
+		{Id: 12, Content: "second", User: structs.User{Nickname: "小美"}},
+	}
+	page.rebuildRows()
+
+	for _, i := range []int{2, 3} {
+		plain := ansi.Strip(page.buildRowLines(i, 100)[0])
+		if !strings.Contains(plain, "├── ") {
+			t.Errorf("reply row %d = %q, want ├── connector", i, plain)
+		}
+	}
+	plain := ansi.Strip(page.buildRowLines(4, 100)[0])
+	if !strings.Contains(plain, "└── ") {
+		t.Errorf("control row = %q, want └── connector", plain)
+	}
+
+	collapsed := NewCommentListPage(nil, ne.CommentResourceSong, 1, "晴天")
+	collapsed.comments = []structs.Comment{{Id: 1, Content: "root", ReplyCount: 2, User: structs.User{Nickname: "阿明"}}}
+	collapsed.rebuildRows()
+	plain = ansi.Strip(collapsed.buildRowLines(2, 100)[0])
+	if !strings.Contains(plain, "└── ") {
+		t.Errorf("collapsed control row = %q, want └── connector", plain)
+	}
+}

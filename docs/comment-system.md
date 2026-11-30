@@ -314,8 +314,8 @@ type CommentListPage struct {
 
 要点：
 
-- 首屏：`openCommentListPage` 在 `NewOperation(...).ShowLoading()` 内同步 `load()`，完成后返回页面；失败写 `loadErr`，不阻塞进入。
-- 行模型：`rowPost`（发表评论）、`rowComment`、`rowReply`、`rowMoreReplies`、`rowCollapse`。根评论为「元信息头 + Markdown 正文」：作者主色，时间/IP/回复上下文弱化，点赞右对齐，已点赞的心形显示为主题红色，心形区域支持鼠标点击点赞/取消点赞；正文经 `model.NewMarkdown(...).RenderToString(width)` 渲染并缓存，去除 Glamour 固定左边距与行尾填充，预览最多 6 行。楼中楼回复压成单行「作者 回复 @xxx: 内容」，超长时只截断正文并保留作者/回复对象样式，最右侧显示点赞数与时间；Markdown 行对超长不可折行 token 做兜底截断。根评论组之间插入空行；评论页标题紧贴顶部状态栏（留 3 行空白），内容固定 100 列并在超宽终端居中；选中组用选中色条，hover 用弱色条，色条不延伸至组尾空行；展开楼层后聚焦第一条回复。
+- 首屏：`openCommentListPage` 在 `NewOperation(...).ShowLoading()` 内同步 `load()`，完成后返回页面；失败写 `loadErr`，不阻塞进入。进入页面前调用 `coverRenderer.ClearDisplayed()` 清理主界面残留封面。
+- 行模型：`rowPost`（发表评论）、`rowComment`、`rowReply`、`rowMoreReplies`、`rowCollapse`。根评论为「元信息头 + Markdown 正文」：作者主色，时间/IP/回复上下文弱化，点赞右对齐，已点赞的心形显示为主题红色，心形区域支持鼠标点击点赞/取消点赞；正文经 `model.NewMarkdown(...).RenderToString(width)` 渲染并缓存，去除 Glamour 固定左边距与行尾填充，预览最多 6 行。楼中楼回复使用 tree 风格 `├──` / `└──` 连接符压成单行「作者 回复 @xxx: 内容」，超长时只截断正文并保留作者/回复对象样式，最右侧显示点赞数与时间；Markdown 行对超长不可折行 token 做兜底截断。根评论组之间插入空行；评论页标题紧贴顶部状态栏（留 3 行空白），内容固定 100 列并在超宽终端居中；选中组用选中色条，hover 用弱色条，色条不延伸至组尾空行；展开楼层后聚焦第一条回复。
 - 选择与滚动：`j/k`、`↑/↓`、`PgUp/PgDn`、`g/G`；选中行由 View 的 `ensureVisible` 保证可见；滚轮按 3 行移动。
 - 键盘：`Enter` 回复/展开，`v` 详情，`l` 点赞/取消，`c` 复制，`x` 删除，`s` 循环排序，`R` 刷新，`m` 操作弹窗，`b/esc` 返回。
 - 鼠标：hover 高亮当前行，单击选中、双击激活，点击心形区域点赞/取消；右键评论行打开操作弹窗，右键空白打开排序/刷新弹窗；滚轮滚动，标题栏返回按钮与面包屑照常处理。

@@ -941,7 +941,8 @@ func (p *CommentListPage) controlLine(row commentRow, bar string, width int, tex
 			text = model.T(MsgCommentViewMoreReplies)
 		}
 	}
-	return bar + textStyle.Render(truncateDisplay("  └ "+text, max(1, width-2)))
+	connector := style.CurrentStyleSet().Subtitle.Render("└── ")
+	return bar + connector + textStyle.Render(truncateDisplay(text, max(1, width-6)))
 }
 
 func (p *CommentListPage) commentBlock(c structs.Comment, bar string, width int, ss style.StyleSet) []string {
@@ -1057,7 +1058,7 @@ func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss
 		rightStyled += ss.Muted.Render("  ·  " + t)
 	}
 
-	avail := max(1, width-4) // 左侧 "└ " 占两格
+	avail := max(1, width-6) // 左侧 "├── " 占四格
 	rightWidth := runewidth.StringWidth(rightPlain)
 	leftBudget := max(1, avail-rightWidth-2)
 
@@ -1093,7 +1094,7 @@ func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss
 	}
 
 	spaces := max(1, avail-leftWidth-rightWidth)
-	return bar + ss.Subtitle.Render("└ ") + left + strings.Repeat(" ", spaces) + rightStyled
+	return bar + ss.Subtitle.Render("├── ") + left + strings.Repeat(" ", spaces) + rightStyled
 }
 
 func (p *CommentListPage) commentBody(c structs.Comment, width int) ([]string, bool) {
