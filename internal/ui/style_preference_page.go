@@ -108,20 +108,21 @@ type StylePreferencePage struct {
 	selections map[int64][]int64
 	saving     bool
 
-	backBtnRowY   int
-	backBtnStartX int
-	saveRowY      int
-	saveStartX    int
-	saveEndX      int
-	tabRowY       int
-	multiRowY     int
-	tabStarts     []int
-	tabEnds       []int
-	hoveredTab    int
-	hoveredTag    int
-	backHovered   bool
-	saveHovered   bool
-	mousePointer  string
+	backBtnRowY         int
+	backBtnStartX       int
+	saveRowY            int
+	saveStartX          int
+	saveEndX            int
+	tabRowY             int
+	multiRowY           int
+	multiViewportHeight int
+	tabStarts           []int
+	tabEnds             []int
+	hoveredTab          int
+	hoveredTag          int
+	backHovered         bool
+	saveHovered         bool
+	mousePointer        string
 }
 
 func NewStylePreferencePage(n *Netease, origin *DailyStyleRecommendMenu, cfg ne.StyleRecommendConfig) *StylePreferencePage {
@@ -225,6 +226,13 @@ func (p *StylePreferencePage) newMulti(width, height int) {
 	p.multi = multi
 }
 
+func (p *StylePreferencePage) visibleMultiHeight() int {
+	if p.multiViewportHeight > 0 {
+		return p.multiViewportHeight
+	}
+	return p.multiHeight()
+}
+
 func (p *StylePreferencePage) multiHeight() int {
 	if p.active < 0 || p.active >= len(p.categories) {
 		return 3
@@ -250,7 +258,7 @@ func (p *StylePreferencePage) backPage() model.Page {
 
 // tabsView renders a simple tab bar with visible separators. It is used
 // instead of model.Tabs.View so the page can add separators and hit-test tabs.
-func (p *StylePreferencePage) tabsView(startX int) string {
+func (p *StylePreferencePage) tabsView(startX, maxWidth int) string {
 	ss := style.CurrentStyleSet()
 	p.tabStarts = p.tabStarts[:0]
 	p.tabEnds = p.tabEnds[:0]
@@ -274,6 +282,18 @@ func (p *StylePreferencePage) tabsView(startX int) string {
 		}
 
 		label := stylePreferenceCategoryIcon(category.Name) + " " + category.Name
+		width := lipgloss.Width(label)
+		if x-startX+width > maxWidth {
+			if x == startX && maxWidth > 0 {
+				label = truncateDisplay(label, maxWidth)
+				rendered := titleStyle.Render(label)
+				p.tabStarts = append(p.tabStarts, x)
+				x += lipgloss.Width(rendered)
+				p.tabEnds = append(p.tabEnds, x)
+				builder.WriteString(rendered)
+			}
+			break
+		}
 		rendered := titleStyle.Render(label)
 		p.tabStarts = append(p.tabStarts, x)
 		x += lipgloss.Width(rendered)
@@ -371,7 +391,7 @@ func (p *StylePreferencePage) tagIndexAt(y int) int {
 		return -1
 	}
 	row := y - p.multiRowY
-	if row < 0 || row >= p.multiHeight() {
+	if row < 0 || row >= p.visibleMultiHeight() {
 		return -1
 	}
 	lines := strings.Split(ansi.Strip(p.multi.View()), "\n")
@@ -452,7 +472,7 @@ func (p *StylePreferencePage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 
 	case tea.MouseWheelMsg:
 		mouse := msg.Mouse()
-		if mouse.Y < p.multiRowY || mouse.Y >= p.multiRowY+p.multiHeight() {
+		if mouse.Y < p.multiRowY || mouse.Y >= p.multiRowY+p.visibleMultiHeight() {
 			return p, nil
 		}
 		code := tea.KeyDown
@@ -583,11 +603,18 @@ func (p *StylePreferencePage) View(a *model.App) string {
 	p.backBtnStartX = max(0, startX-pageBackButtonWidth)
 	write("\n\n")
 
-	p.tabRowY = lineCount
-	writeIndentedBlock(p.tabsView(startX), startX)
-	write("\n\n")
+	gap := 2
+	if a.WindowHeight() <= 16 {
+		gap = 1
+	}
 
-	p.multi.WithWidth(contentWidth).WithHeight(p.multiHeight())
+	p.tabRowY = lineCount
+	writeIndentedBlock(p.tabsView(startX, contentWidth), startX)
+	write(strings.Repeat("\n", gap))
+
+	availableHeight := max(1, a.WindowHeight()-lineCount-2*gap-1)
+	p.multiViewportHeight = min(p.multiHeight(), availableHeight)
+	p.multi.WithWidth(contentWidth).WithHeight(p.multiViewportHeight)
 	multiView := p.multi.View()
 	first, last, hasTags := p.visibleTagBounds(multiView)
 	tags := p.categories[p.active].Tags
@@ -614,7 +641,7 @@ func (p *StylePreferencePage) View(a *model.App) string {
 			rows++
 		}
 	}
-	for rows < p.multiHeight() {
+	for rows < p.visibleMultiHeight() {
 		write("\n")
 		rows++
 	}
@@ -623,7 +650,7 @@ func (p *StylePreferencePage) View(a *model.App) string {
 		writeIndent(startX + stylePreferenceArrowIndent)
 		write(style.CurrentStyleSet().Muted.Render("↓"))
 	}
-	write("\n\n")
+	write(strings.Repeat("\n", gap))
 
 	writeIndent(startX)
 	p.saveRowY = lineCount
@@ -632,9 +659,9 @@ func (p *StylePreferencePage) View(a *model.App) string {
 	p.saveStartX = startX
 	p.saveEndX = startX + lipgloss.Width(saveButton)
 	write(saveButton)
-	write("\n\n")
+	write(strings.Repeat("\n", gap))
 
 	writeIndent(startX)
-	write(style.CurrentStyleSet().Muted.Render(model.T(MsgStylePreferenceHint)))
+	write(style.CurrentStyleSet().Muted.Render(truncateDisplay(model.T(MsgStylePreferenceHint), contentWidth)))
 	return finishCustomPageView(&builder, a)
 }

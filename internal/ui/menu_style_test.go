@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
@@ -300,6 +302,51 @@ func TestStylePreferencePageView(t *testing.T) {
 	}
 	if page.saveEndX <= page.saveStartX {
 		t.Errorf("save hitbox = [%d,%d], want non-empty", page.saveStartX, page.saveEndX)
+	}
+}
+
+func TestStylePreferencePageFitsWindow(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	cfg := ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{
+			{ID: 1000, Name: "曲风", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 1000, TagID: 10001, Name: "华语流行"},
+				{CategoryID: 1000, TagID: 10002, Name: "欧美流行"},
+				{CategoryID: 1000, TagID: 10003, Name: "日语流行"},
+				{CategoryID: 1000, TagID: 10004, Name: "电音"},
+				{CategoryID: 1000, TagID: 10005, Name: "嘻哈/说唱"},
+			}},
+			{ID: 2000, Name: "语种", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 2000, TagID: 20001, Name: "华语"},
+			}},
+		},
+		CategoryID:     1000,
+		SelectedTagIDs: []int64{10001},
+	}
+	page := NewStylePreferencePage(n, nil, cfg)
+
+	for _, size := range []struct{ width, height int }{
+		{120, 40},
+		{50, 16},
+		{40, 12},
+	} {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			_, _ = app.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+			_, _ = page.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height}, app)
+			view := ansi.Strip(page.View(app))
+			lines := strings.Split(view, "\n")
+			if len(lines) > size.height {
+				t.Fatalf("page has %d lines, want <= %d:\n%s", len(lines), size.height, view)
+			}
+			for i, line := range lines {
+				if width := runewidth.StringWidth(line); width > size.width {
+					t.Fatalf("line %d width = %d, want <= %d: %q", i, width, size.width, line)
+				}
+			}
+			if got := page.visibleMultiHeight(); got < 1 || got > 10 {
+				t.Fatalf("multi height = %d, want 1..10", got)
+			}
+		})
 	}
 }
 
