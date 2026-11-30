@@ -346,6 +346,9 @@ func TestStylePreferencePageFitsWindow(t *testing.T) {
 			if got := page.visibleMultiHeight(); got < 1 || got > 10 {
 				t.Fatalf("multi height = %d, want 1..10", got)
 			}
+			if size.width == 120 && (len(page.tabStarts) == 0 || page.tabStarts[0] != 10) {
+				t.Fatalf("tab start = %v, want 10 for a centered 100-column layout", page.tabStarts)
+			}
 		})
 	}
 }

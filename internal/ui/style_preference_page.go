@@ -425,7 +425,7 @@ func (p *StylePreferencePage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 		p.hoveredTab = -1
 		p.hoveredTag = -1
 		p.mousePointer = "default"
-		return p, nil
+		return p, p.netease.RerenderCmd(true)
 
 	case tea.MouseMotionMsg:
 		mouse := msg.Mouse()
