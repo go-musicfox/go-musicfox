@@ -50,3 +50,26 @@ func TestBuildYRCLineStringPreservesTextAndTranslation(t *testing.T) {
 		t.Errorf("visible lyric = %q, want %q", got, want)
 	}
 }
+
+func TestLyricStartRowPrefersTopBlank(t *testing.T) {
+	for _, tc := range []struct {
+		top, endRow, lines int
+	}{
+		{top: 10, endRow: 16, lines: 5},
+		{top: 10, endRow: 17, lines: 5},
+		{top: 10, endRow: 18, lines: 5},
+		{top: 4, endRow: 12, lines: 3},
+	} {
+		start := lyricStartRowFor(tc.top, tc.endRow, tc.lines)
+		topPad := start - tc.top
+		bottomPad := tc.endRow - start - tc.lines
+		total := tc.endRow - tc.top - tc.lines
+		if total < 0 {
+			total = 0
+		}
+		if topPad != (total+1)/2 || bottomPad != total/2 {
+			t.Fatalf("top=%d end=%d lines=%d: pads %d/%d, want %d/%d",
+				tc.top, tc.endRow, tc.lines, topPad, bottomPad, (total+1)/2, total/2)
+		}
+	}
+}

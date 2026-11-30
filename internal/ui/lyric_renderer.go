@@ -194,7 +194,19 @@ func (r *LyricRenderer) Update(msg tea.Msg, a *model.App) {
 	} else {
 		r.lyricLines = CompactLyricLines
 	}
-	r.lyricStartRow = (main.MenuBottomRow() + specLines + endRow - r.lyricLines) / 2
+	r.lyricStartRow = lyricStartRowFor(main.MenuBottomRow()+specLines, endRow, r.lyricLines)
+}
+
+// lyricStartRowFor centers the lyric block between top and endRow, preferring
+// the top side when the padding is odd. The lyric section renders with a
+// trailing newline (one extra blank row below), so rounding up keeps the
+// visible space above and below the text balanced.
+func lyricStartRowFor(top, endRow, lyricLines int) int {
+	totalPad := endRow - top - lyricLines
+	if totalPad < 0 {
+		totalPad = 0
+	}
+	return top + (totalPad+1)/2
 }
 
 // View renders the lyric component.
