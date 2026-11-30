@@ -87,7 +87,7 @@ func TestSyncDynamicMenuBottomHeight(t *testing.T) {
 		spectrogramRenderer: &SpectrogramRenderer{},
 	}
 
-	n.syncDynamicMenuBottomHeight(16)
+	n.SyncDynamicMenuBottomHeight(16)
 	if got, want := app.Options().BottomHeight, 8; got != want {
 		t.Fatalf("BottomHeight after sync = %d, want %d", got, want)
 	}

@@ -216,9 +216,9 @@ func (n *Netease) spectrumOrSpectrogramEnabled() bool {
 		(n.spectrogramRenderer != nil && n.spectrogramRenderer.IsEnabled())
 }
 
-// syncDynamicMenuBottomHeight recomputes the reserved bottom rows after a
+// SyncDynamicMenuBottomHeight recomputes the reserved bottom rows after a
 // terminal resize so short screens hand rows back to the menu.
-func (n *Netease) syncDynamicMenuBottomHeight(windowHeight int) {
+func (n *Netease) SyncDynamicMenuBottomHeight(windowHeight int) {
 	opts := n.App.Options()
 	if opts == nil || !opts.DynamicRowCount {
 		return
@@ -769,25 +769,8 @@ func showChangelogPopup(app *model.App) {
 // from go-musicfox's ThemeRegistry with the correct dark/light variant.
 // Foxful-cli's built-in onBackgroundChanged handles SetDarkBackground and popup
 // cache invalidation; we override the StyleSet afterwards to use our theme files.
-//
-// It also forwards WindowSizeMsg to Main when a custom page is active: App only
-// dispatches resize to the active page, so Main's cached layout and components
-// would otherwise stay at the previous terminal size.
 func (n *Netease) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msgWithType := msg.(type) {
-	case tea.WindowSizeMsg:
-		n.syncDynamicMenuBottomHeight(msgWithType.Height)
-		page := n.App.CurPage()
-		_, cmd := n.App.Update(msg)
-		// Main is not on the page stack while a custom page is active. Update it
-		// after App so components see the new window dimensions.
-		if page != nil && page.Type() != model.PtMain {
-			if main := n.App.Main(); main != nil {
-				_, mainCmd := main.Update(msgWithType, n.App)
-				return n, tea.Batch(cmd, mainCmd)
-			}
-		}
-		return n, cmd
+	switch msg.(type) {
 	case tea.BackgroundColorMsg, uv.LightColorSchemeEvent, uv.DarkColorSchemeEvent:
 		registry := configs.CurrentThemeRegistry()
 		syncActiveThemePair(n.App, registry)

@@ -82,6 +82,11 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 			options.Ticker = netease.Player().RenderTicker()
 			options.DynamicRowCount = configs.AppConfig.Theme.DynamicMenuRows
 			options.CenterEverything = configs.AppConfig.Theme.CenterEverything
+			// 每次窗口尺寸变化后按实际启用组件重算底部预留；在页面收到
+			// resize 之前生效，短屏会把空间让给菜单。
+			options.WindowResizeHook = func(_, height int) {
+				netease.SyncDynamicMenuBottomHeight(height)
+			}
 
 			// 状态栏：若配置启用，注入队列位置与音质中间文本
 			if options.StatusBar != nil {
@@ -89,8 +94,8 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 			}
 
 			if options.DynamicRowCount {
-				// 按实际启用的组件预估底部预留行数；窗口尺寸变化时由
-				// Netease.Update 重新计算并在小屏收窄。
+				// 按实际启用的组件预估底部预留行数；首次 resize 后由
+				// WindowResizeHook 重新计算并在小屏收窄。
 				options.BottomHeight = netease.DynamicMenuBottomHeight(0)
 			} else {
 				// Fixed menu mode: always reserve the playbar so a short terminal

@@ -219,10 +219,10 @@ func (resizeSyncProbeMenu) Action(*model.App, int) (model.Page, tea.Cmd) {
 	return &resizeSyncProbePage{}, nil
 }
 
-// TestNeteaseUpdateSyncsMainLayoutOnResizeFromCustomPage guards the resize path
-// for custom pages: App only dispatches WindowSizeMsg to the active page, so
-// Netease.Update must refresh Main's cached layout explicitly.
-func TestNeteaseUpdateSyncsMainLayoutOnResizeFromCustomPage(t *testing.T) {
+// TestAppResizeSyncsMainLayoutFromCustomPage guards the resize path for custom
+// pages: App dispatches WindowSizeMsg to the active page, and must also refresh
+// Main's cached layout while it is off the page stack.
+func TestAppResizeSyncsMainLayoutFromCustomPage(t *testing.T) {
 	previousConfig := configs.AppConfig
 	configs.AppConfig = &configs.Config{}
 	configs.AppConfig.Theme.ShowTitle = true
@@ -244,9 +244,8 @@ func TestNeteaseUpdateSyncsMainLayoutOnResizeFromCustomPage(t *testing.T) {
 
 	app := model.NewApp(opts)
 	_ = app.Run()
-	netease := &Netease{App: app}
 
-	_, _ = netease.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	if got := app.Main().MenuStartColumn(); got != 16 {
 		t.Fatalf("Main MenuStartColumn at 80x24 = %d, want 16", got)
 	}
@@ -260,7 +259,7 @@ func TestNeteaseUpdateSyncsMainLayoutOnResizeFromCustomPage(t *testing.T) {
 		t.Fatalf("active page = %q, want %q", got, resizeSyncProbePageType)
 	}
 
-	_, _ = netease.Update(tea.WindowSizeMsg{Width: 160, Height: 48})
+	_, _ = app.Update(tea.WindowSizeMsg{Width: 160, Height: 48})
 
 	if got := app.CurPage().Type(); got != resizeSyncProbePageType {
 		t.Fatalf("resize switched active page to %q", got)
@@ -313,6 +312,10 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 	}
 	opts.BottomHeight = netease.DynamicMenuBottomHeight(0)
 
+	opts.WindowResizeHook = func(_, height int) {
+		netease.SyncDynamicMenuBottomHeight(height)
+	}
+
 	app := model.NewApp(opts)
 	netease.App = app
 	_ = app.Run()
@@ -326,7 +329,7 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 		{height: 16, wantBottom: SongInfoLines + ProgressBarLines + 1 + CompactLyricLines + 1},
 		{height: 20, wantBottom: SongInfoLines + ProgressBarLines + 1 + CompactLyricLines + 1},
 	} {
-		_, _ = netease.Update(tea.WindowSizeMsg{Width: 80, Height: tc.height})
+		_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: tc.height})
 		if got := app.Options().BottomHeight; got != tc.wantBottom {
 			t.Fatalf("BottomHeight at 80x%d = %d, want %d", tc.height, got, tc.wantBottom)
 		}
