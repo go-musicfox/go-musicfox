@@ -522,3 +522,22 @@ func TestCoverHidesWhenLyricAreaDisappears(t *testing.T) {
 		t.Fatalf("stale cover image was not deleted; writes = %q", joined)
 	}
 }
+
+func TestCoverCentersOnLyricBlock(t *testing.T) {
+	cases := []struct {
+		lyricStart, lyricLines, rows int
+	}{
+		{10, 3, 4},
+		{10, 3, 6},
+		{10, 5, 6},
+		{4, 5, 8},
+	}
+	for _, tc := range cases {
+		start := coverStartRowFor(tc.lyricStart, tc.lyricLines, tc.rows)
+		coverCenter2 := 2*start + tc.rows - 1
+		lyricCenter2 := 2*tc.lyricStart + tc.lyricLines - 1
+		if diff := coverCenter2 - lyricCenter2; diff < -1 || diff > 1 {
+			t.Fatalf("cover center offset = %d half-rows for %+v", diff, tc)
+		}
+	}
+}

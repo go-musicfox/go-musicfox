@@ -243,6 +243,12 @@ func (r *CoverRenderer) Update(msg tea.Msg, a *model.App) {
 	}
 }
 
+// coverStartRowFor returns the 1-based row where a cover of `rows` rows starts
+// so its vertical center matches the lyric block's center.
+func coverStartRowFor(lyricStartRow, lyricLines, rows int) int {
+	return lyricStartRow + (lyricLines-rows)/2
+}
+
 // calculateDimensions calculates the cover image display dimensions.
 func (r *CoverRenderer) calculateDimensions() {
 	main := r.netease.MustMain()
@@ -333,11 +339,13 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 		return "", 0
 	}
 
-	// Position cover purely based on lyrics: align the cover's bottom edge to the
-	// lyric block's bottom edge so they form a tight horizontal group at the same baseline.
-	// The +CoverBottomAlignOffset nudges the cover down to visually match the lyric baseline,
-	// compensating for the Kitty image not filling the bottom terminal cell exactly.
-	coverStartRow := lyricStartRow + lyricLines - r.rows/2 - 1
+	// Vertically center the cover on the lyric block. Centering on the last
+	// lyric line (the previous behavior) shifted the cover down further as the
+	// block grew (3 vs 5 lines), so the two blocks looked misaligned.
+	coverStartRow := coverStartRowFor(lyricStartRow, lyricLines, r.rows)
+	if coverStartRow < main.MenuBottomRow()+1 {
+		coverStartRow = main.MenuBottomRow() + 1
+	}
 
 	// If cover can't fit at all, skip rendering
 	if r.rows > windowHeight-FixedTopBottomRows {

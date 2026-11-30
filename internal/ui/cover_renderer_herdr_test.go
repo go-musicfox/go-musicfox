@@ -30,7 +30,7 @@ func TestHerdrViewRetriesUncommittedPlacement(t *testing.T) {
 			app, netease := newFormPageTestApp(t)
 			configs.AppConfig.Main.Lyric.Cover.Show = true
 			configs.AppConfig.Main.Lyric.Cover.Spin = true
-			netease.lyricRenderer = &LyricRenderer{isVisible: true, lyricStartRow: 10, lyricLines: 3}
+			netease.lyricRenderer = &LyricRenderer{isVisible: true, lyricStartRow: 18, lyricLines: 3}
 			var encoded bytes.Buffer
 			if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 				t.Fatal(err)
