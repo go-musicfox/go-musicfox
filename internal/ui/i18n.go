@@ -132,6 +132,20 @@ const (
 	MsgCommentListHint     model.MessageID = "comment.list.hint"
 	MsgCommentActionsTitle model.MessageID = "comment.actions.title"
 	MsgCommentPreviewMore  model.MessageID = "comment.preview.more"
+
+	MsgStyleAll                 model.MessageID = "style.all"
+	MsgStyleSongs               model.MessageID = "style.songs"
+	MsgStylePlaylists           model.MessageID = "style.playlists"
+	MsgStyleArtists             model.MessageID = "style.artists"
+	MsgStyleEmpty               model.MessageID = "style.empty"
+	MsgStyleLoadFailed          model.MessageID = "style.load_failed"
+	MsgStyleDailyEmpty          model.MessageID = "style.daily.empty"
+	MsgStylePreference          model.MessageID = "style.preference"
+	MsgStylePreferenceSave      model.MessageID = "style.preference.save"
+	MsgStylePreferenceSaved     model.MessageID = "style.preference.saved"
+	MsgStylePreferenceFailed    model.MessageID = "style.preference.failed"
+	MsgStylePreferenceNeedLogin model.MessageID = "style.preference.need_login"
+	MsgStyleRecommendHint       model.MessageID = "style.recommend.hint"
 )
 
 // zhMessages 覆盖 foxful-cli 内置组件（帮助提示、表格、文件选择器、表单、弹窗等）
@@ -279,6 +293,20 @@ var zhMessages = map[model.MessageID]string{
 	MsgCommentListHint:     "Enter 回复/展开 · v 详情 · l 点赞 · c 复制 · x 删除 · s 排序 · R 刷新 · b 返回",
 	MsgCommentActionsTitle: "评论操作",
 	MsgCommentPreviewMore:  "… 按 v 查看全文",
+
+	MsgStyleAll:                 "全部（%s）",
+	MsgStyleSongs:               "歌曲",
+	MsgStylePlaylists:           "歌单",
+	MsgStyleArtists:             "歌手",
+	MsgStyleEmpty:               "该曲风暂无内容",
+	MsgStyleLoadFailed:          "曲风加载失败",
+	MsgStyleDailyEmpty:          "暂无曲风推荐，请稍后再试",
+	MsgStylePreference:          "设置曲风偏好",
+	MsgStylePreferenceSave:      "保存并刷新",
+	MsgStylePreferenceSaved:     "曲风偏好已保存",
+	MsgStylePreferenceFailed:    "曲风偏好保存失败",
+	MsgStylePreferenceNeedLogin: "请先登录后再设置曲风偏好",
+	MsgStyleRecommendHint:       "右键设置曲风",
 }
 
 // SetupI18n 将中文文案注册到 foxful-cli 的默认 Catalog，并按 locale 选择界面语言。

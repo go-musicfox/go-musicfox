@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	mainMenuHelpIndex        = 14
-	mainMenuCheckUpdateIndex = 15
+	mainMenuHelpIndex        = 16
+	mainMenuCheckUpdateIndex = 17
 )
 
 type MainMenu struct {
@@ -26,6 +26,8 @@ func NewMainMenu(netease *Netease) *MainMenu {
 			{Title: "我的歌单"},
 			{Title: "我的收藏"},
 			{Title: "私人FM"},
+			{Title: "曲风"},
+			{Title: "曲风推荐"},
 			{Title: "专辑列表"},
 			{Title: "搜索"},
 			{Title: "排行榜"},
@@ -44,6 +46,8 @@ func NewMainMenu(netease *Netease) *MainMenu {
 			NewUserPlaylistMenu(base, CurUser),
 			NewUserCollectionMenu(base),
 			NewPersonalFmMenu(base),
+			NewStyleListMenu(base),
+			NewDailyStyleRecommendMenu(base),
 			NewAlbumListMenu(base),
 			NewSearchTypeMenu(base),
 			NewRanksMenu(base),
@@ -74,9 +78,15 @@ func (m *MainMenu) GetMenuKey() string {
 
 func (m *MainMenu) MenuViews() []model.MenuItem {
 	for i, menu := range m.menuList {
-		if menu != nil {
-			menu.FormatMenuItem(&m.menus[i])
+		if menu == nil {
+			continue
 		}
+		// 曲风推荐的提示只在进入菜单后的标题中显示，主菜单行保持无副标题。
+		if _, ok := menu.(*DailyStyleRecommendMenu); ok {
+			m.menus[i].Subtitle = ""
+			continue
+		}
+		menu.FormatMenuItem(&m.menus[i])
 	}
 	return m.menus
 }

@@ -1,0 +1,189 @@
+package ui
+
+import (
+	"testing"
+
+	"github.com/anhoder/foxful-cli/model"
+
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
+	"github.com/go-musicfox/go-musicfox/internal/structs"
+)
+
+func TestStyleSubListMenuMapsParentAndChildren(t *testing.T) {
+	base := newBaseMenu(nil)
+	parent := structs.StyleTag{
+		Id:   1000,
+		Name: "流行",
+		Children: []structs.StyleTag{
+			{Id: 1020, Name: "华语流行"},
+			{Id: 1009, Name: "粤语流行"},
+		},
+	}
+	menu := NewStyleSubListMenu(base, parent)
+	if got := len(menu.MenuViews()); got != 3 {
+		t.Fatalf("got %d menu items, want 3 (all + 2 children)", got)
+	}
+	if menu.GetMenuKey() != "style_sub_list_1000" {
+		t.Errorf("GetMenuKey = %q", menu.GetMenuKey())
+	}
+
+	parentDetail, ok := menu.SubMenu(nil, 0).(*StyleDetailMenu)
+	if !ok {
+		t.Fatalf("index 0 returned %T, want *StyleDetailMenu", menu.SubMenu(nil, 0))
+	}
+	if parentDetail.tagID != parent.Id {
+		t.Errorf("parent detail tagID = %d, want %d", parentDetail.tagID, parent.Id)
+	}
+
+	childDetail, ok := menu.SubMenu(nil, 2).(*StyleDetailMenu)
+	if !ok {
+		t.Fatalf("index 2 returned %T, want *StyleDetailMenu", menu.SubMenu(nil, 2))
+	}
+	if childDetail.tagID != 1009 {
+		t.Errorf("child detail tagID = %d, want 1009", childDetail.tagID)
+	}
+	if menu.SubMenu(nil, 3) != nil {
+		t.Error("out-of-range index should return nil")
+	}
+}
+
+func TestStyleListMenuChoosesSubListOrDetail(t *testing.T) {
+	menu := NewStyleListMenu(newBaseMenu(nil))
+	menu.tags = []structs.StyleTag{
+		{Id: 1, Name: "流行", Children: []structs.StyleTag{{Id: 2, Name: "华语流行"}}},
+		{Id: 3, Name: "摇滚"},
+	}
+	menu.buildMenus()
+
+	if _, ok := menu.SubMenu(nil, 0).(*StyleSubListMenu); !ok {
+		t.Errorf("tag with children returned %T, want *StyleSubListMenu", menu.SubMenu(nil, 0))
+	}
+	detail, ok := menu.SubMenu(nil, 1).(*StyleDetailMenu)
+	if !ok {
+		t.Fatalf("tag without children returned %T, want *StyleDetailMenu", menu.SubMenu(nil, 1))
+	}
+	if detail.tagID != 3 {
+		t.Errorf("detail tagID = %d, want 3", detail.tagID)
+	}
+	if menu.SubMenu(nil, 2) != nil {
+		t.Error("out-of-range index should return nil")
+	}
+}
+
+func TestStyleDetailMenuMapsTabs(t *testing.T) {
+	menu := NewStyleDetailMenu(newBaseMenu(nil), 1000)
+	if got := len(menu.MenuViews()); got != 3 {
+		t.Fatalf("got %d tabs, want 3", got)
+	}
+	if _, ok := menu.SubMenu(nil, 0).(*StyleSongMenu); !ok {
+		t.Errorf("songs tab returned %T", menu.SubMenu(nil, 0))
+	}
+	if _, ok := menu.SubMenu(nil, 1).(*StylePlaylistMenu); !ok {
+		t.Errorf("playlists tab returned %T", menu.SubMenu(nil, 1))
+	}
+	if _, ok := menu.SubMenu(nil, 2).(*StyleArtistMenu); !ok {
+		t.Errorf("artists tab returned %T", menu.SubMenu(nil, 2))
+	}
+}
+
+func TestStyleListMenusHaveStableKeys(t *testing.T) {
+	tests := []struct {
+		menu Menu
+		want string
+	}{
+		{NewStyleListMenu(newBaseMenu(nil)), "style_list"},
+		{NewStyleSongMenu(newBaseMenu(nil), 1000), "style_songs_1000"},
+		{NewStylePlaylistMenu(newBaseMenu(nil), 1000), "style_playlists_1000"},
+		{NewStyleArtistMenu(newBaseMenu(nil), 1000), "style_artists_1000"},
+		{NewDailyStyleRecommendMenu(newBaseMenu(nil)), "daily_style_songs"},
+	}
+	for _, tc := range tests {
+		if got := tc.menu.GetMenuKey(); got != tc.want {
+			t.Errorf("%T GetMenuKey = %q, want %q", tc.menu, got, tc.want)
+		}
+	}
+}
+
+func TestStyleDailyConfigMenuMarksSelectedTags(t *testing.T) {
+	menu := NewStyleDailyConfigMenu(newBaseMenu(nil), nil)
+	menu.tags = []ne.StyleRecommendTag{
+		{CategoryID: 1000, CategoryName: "曲风", TagID: 10001, Name: "流行"},
+		{CategoryID: 1000, CategoryName: "曲风", TagID: 10008, Name: "摇滚"},
+	}
+	menu.selected[10008] = true
+	menu.buildMenus()
+
+	items := menu.MenuViews()
+	if len(items) != 3 {
+		t.Fatalf("got %d items, want save + 2 tags", len(items))
+	}
+	if items[1].Title != "[ ] 流行" || items[2].Title != "[x] 摇滚" {
+		t.Errorf("unexpected toggle marks: %q / %q", items[1].Title, items[2].Title)
+	}
+	if items[1].Subtitle != "曲风" {
+		t.Errorf("subtitle = %q, want 曲风", items[1].Subtitle)
+	}
+}
+
+func TestStyleDailyRecommendMenuReset(t *testing.T) {
+	menu := NewDailyStyleRecommendMenu(newBaseMenu(nil))
+	menu.songs = []structs.Song{{Id: 1}}
+	menu.menus = []model.MenuItem{{Title: "song"}}
+	menu.reset()
+	if len(menu.songs) != 0 || len(menu.menus) != 0 || !menu.fetchTime.IsZero() {
+		t.Errorf("reset left state: %+v", menu)
+	}
+}
+
+func TestStyleRecommendHintOnlyAfterEntering(t *testing.T) {
+	styleMenu := NewDailyStyleRecommendMenu(newBaseMenu(nil))
+	menu := &MainMenu{
+		menus:    []model.MenuItem{{Title: "曲风推荐"}},
+		menuList: []Menu{styleMenu},
+	}
+
+	items := menu.MenuViews()
+	if got := items[0].Subtitle; got != "" {
+		t.Errorf("main menu subtitle = %q, want empty", got)
+	}
+
+	title := &model.MenuItem{Title: "曲风推荐"}
+	styleMenu.FormatMenuItem(title)
+	if got, want := title.Subtitle, model.T(MsgStyleRecommendHint); got != want {
+		t.Errorf("entered menu title subtitle = %q, want %q", got, want)
+	}
+}
+
+func TestMainMenuTitleKeepsAccountSubtitle(t *testing.T) {
+	_, netease := newFormPageTestApp(t)
+	menu := NewMainMenu(netease)
+
+	title := &model.MenuItem{Title: "主菜单"}
+	menu.FormatMenuItem(title)
+	if title.Subtitle != "[未登录]" {
+		t.Errorf("main menu title subtitle = %q, want [未登录]", title.Subtitle)
+	}
+}
+
+func TestMainMenuHardcodedActionIndexes(t *testing.T) {
+	_, netease := newFormPageTestApp(t)
+	menu := NewMainMenu(netease)
+	if menu.menus[mainMenuHelpIndex].Title != "帮助" {
+		t.Errorf("mainMenuHelpIndex points to %q", menu.menus[mainMenuHelpIndex].Title)
+	}
+	if menu.menus[mainMenuCheckUpdateIndex].Title != "检查更新" {
+		t.Errorf("mainMenuCheckUpdateIndex points to %q", menu.menus[mainMenuCheckUpdateIndex].Title)
+	}
+	if len(menu.menus) != len(menu.menuList) {
+		t.Fatalf("menus=%d menuList=%d", len(menu.menus), len(menu.menuList))
+	}
+	for i, item := range menu.menus {
+		if item.Title == "曲风推荐" {
+			if i == 0 || menu.menus[i-1].Title != "曲风" {
+				t.Fatalf("曲风推荐 at %d should be immediately after 曲风", i)
+			}
+			return
+		}
+	}
+	t.Fatal("main menu does not contain 曲风推荐")
+}
