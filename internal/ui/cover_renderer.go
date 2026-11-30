@@ -243,8 +243,9 @@ func (r *CoverRenderer) Update(msg tea.Msg, a *model.App) {
 	}
 }
 
-// coverStartRowFor returns the 1-based row where a cover of `rows` rows starts
-// so its vertical center matches the lyric block's center.
+// coverStartRowFor returns the 0-based row where a cover of `rows` rows starts
+// so its vertical center matches the lyric block's center. Callers converting
+// to the terminal's 1-based cursor row add one.
 func coverStartRowFor(lyricStartRow, lyricLines, rows int) int {
 	return lyricStartRow + (lyricLines-rows)/2
 }
@@ -342,7 +343,8 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 	// Vertically center the cover on the lyric block. Centering on the last
 	// lyric line (the previous behavior) shifted the cover down further as the
 	// block grew (3 vs 5 lines), so the two blocks looked misaligned.
-	coverStartRow := coverStartRowFor(lyricStartRow, lyricLines, r.rows)
+	// Kitty cursor positions are 1-based; lyric rows are 0-based, so add one.
+	coverStartRow := coverStartRowFor(lyricStartRow, lyricLines, r.rows) + 1
 	if coverStartRow < main.MenuBottomRow()+1 {
 		coverStartRow = main.MenuBottomRow() + 1
 	}
