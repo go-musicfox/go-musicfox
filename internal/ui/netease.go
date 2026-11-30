@@ -195,7 +195,9 @@ func (n *Netease) DynamicMenuBottomHeight(windowHeight int) int {
 			bottom += lyricRows
 		}
 	}
-	if n.spectrumOrSpectrogramEnabled() {
+	// Spectrum needs vertical room to be meaningful; on short terminals give
+	// those rows to the menu and let the spectrum adapt (usually hidden).
+	if !compact && n.spectrumOrSpectrogramEnabled() {
 		bottom += DynamicMenuSpectrumLines
 	}
 

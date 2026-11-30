@@ -66,6 +66,10 @@ func TestDynamicMenuBottomHeightCountsSupportedSpectrum(t *testing.T) {
 	if got, want := n.DynamicMenuBottomHeight(60), DynamicMenuOverhead+DynamicMenuLyricLines+DynamicMenuSpectrumLines+DynamicMenuBottomLines; got != want {
 		t.Fatalf("height at 60 rows = %d, want %d (lyrics + spectrum + bottom)", got, want)
 	}
+	// Short terminals do not reserve spectrum rows; they go to the menu.
+	if got, want := n.DynamicMenuBottomHeight(20), SongInfoLines+ProgressBarLines+1+CompactLyricLines+1; got != want {
+		t.Fatalf("height at 20 rows with spectrum = %d, want %d (no spectrum reserve)", got, want)
+	}
 }
 
 func TestSyncDynamicMenuBottomHeight(t *testing.T) {
