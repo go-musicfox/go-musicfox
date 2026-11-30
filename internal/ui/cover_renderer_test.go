@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/ui/kitty"
 )
 
@@ -490,4 +491,34 @@ func TestCoverDebugWriteWhileStateLocked(t *testing.T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.writeStdout(strings.Repeat(" ", coverWriteTraceMinBytes))
+}
+
+func TestCoverHidesWhenLyricAreaDisappears(t *testing.T) {
+	app := newTopStatusTestApp(t, 80, 12)
+	configs.AppConfig.Main.Lyric.Cover.Show = true
+
+	n := &Netease{App: app}
+	state := songInfoTestState{song: structs.Song{Id: 1, Name: "cover"}}
+	r := NewCoverRenderer(n, state)
+	r.kittySupport = true
+	r.imageVisible = true
+
+	var writes []string
+	prevWrite := coverStdoutWrite
+	coverStdoutWrite = func(s string) (int, error) {
+		writes = append(writes, s)
+		return len(s), nil
+	}
+	t.Cleanup(func() { coverStdoutWrite = prevWrite })
+
+	view, lines := r.View(app, app.Main())
+	if view != "" || lines != 0 {
+		t.Fatalf("cover view = %q/%d, want empty when lyric area is hidden", view, lines)
+	}
+	if r.imageVisible {
+		t.Fatal("cover still marked visible after the lyric area disappeared")
+	}
+	if joined := strings.Join(writes, ""); !strings.Contains(joined, "d=a") {
+		t.Fatalf("stale cover image was not deleted; writes = %q", joined)
+	}
 }

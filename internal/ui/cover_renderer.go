@@ -89,6 +89,7 @@ type CoverRenderer struct {
 	lastStartRow  int    // Last rendered start row position
 	lastStartCol  int    // Last rendered start column position
 	imageRendered bool   // Whether the image has been rendered to terminal
+	imageVisible  bool   // Whether an image may still be on screen (survives resize resets)
 	forceRerender bool   // Force re-render on next View call (set after resize)
 	skipFrames    int    // Number of View calls to skip before rendering (for resize timing)
 
@@ -317,12 +318,20 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 	}
 
 	if r.rows == 0 {
+		r.hideIfVisible()
 		return "", 0
 	}
 
 	windowHeight := r.netease.EffectiveWindowHeight()
 
 	lyricStartRow, lyricLines := r.netease.GetLyricPosition()
+	// The cover is positioned relative to the lyric block; when the lyric area
+	// is hidden (resize), remove the stale image instead of leaving it floating
+	// over the menu.
+	if lyricLines == 0 {
+		r.hideIfVisible()
+		return "", 0
+	}
 
 	// Position cover purely based on lyrics: align the cover's bottom edge to the
 	// lyric block's bottom edge so they form a tight horizontal group at the same baseline.
@@ -385,9 +394,10 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 	if !isTransparent {
 		if mx, my, mw, mh, ok := a.TopModalBounds(); ok {
 			if rectsOverlap(coverStartCol-1, coverStartRow-1, r.cols, r.rows, mx, my, mw, mh) {
-				if r.imageRendered {
+				if r.imageRendered || r.imageVisible {
 					r.writeKitty(kitty.DeleteAllImages())
 					r.imageRendered = false
+					r.imageVisible = false
 					r.cachedSeq = ""
 				}
 				r.mu.Unlock()
@@ -437,6 +447,7 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 				r.lastStartRow = res.startRow
 				r.lastStartCol = res.startCol
 				r.imageRendered = true
+				r.imageVisible = true
 				r.forceRerender = false
 				r.renderingID = 0               // Clear rendering flag
 				r.lastPlayerState = playerState // Initialize player state
@@ -739,6 +750,7 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 				r.lastStartRow = coverStartRow
 				r.lastStartCol = coverStartCol
 				r.imageRendered = true
+				r.imageVisible = true
 				r.recordPlaceSuccess()
 			}
 			r.mu.Unlock()
@@ -774,6 +786,7 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 		r.lastStartRow = coverStartRow
 		r.lastStartCol = coverStartCol
 		r.imageRendered = true
+		r.imageVisible = true
 		r.forceRerender = false // Reset forceRerender after successful render
 		r.recordPlaceSuccess()
 	}
@@ -1036,6 +1049,7 @@ func renderStaticForAnimation(ctx context.Context, song structs.Song, picURL str
 	r.lastStartRow = startRow
 	r.lastStartCol = startCol
 	r.imageRendered = true
+	r.imageVisible = true
 	r.recordPlaceSuccess()
 	r.mu.Unlock()
 }
@@ -1116,6 +1130,18 @@ func getCoverURL(song structs.Song) string {
 }
 
 // ClearDisplayed clears the displayed cover image when switching pages.
+// hideIfVisible removes the displayed cover when the current layout no longer
+// has room for it. imageRendered is reset on resize, so a separate flag tracks
+// whether an image may still be on screen.
+func (r *CoverRenderer) hideIfVisible() {
+	r.mu.Lock()
+	visible := r.imageVisible
+	r.mu.Unlock()
+	if visible {
+		r.ClearDisplayed()
+	}
+}
+
 func (r *CoverRenderer) ClearDisplayed() {
 	if !r.IsEnabled() {
 		return
@@ -1132,6 +1158,7 @@ func (r *CoverRenderer) ClearDisplayed() {
 	}
 
 	r.imageRendered = false
+	r.imageVisible = false
 	r.cachedSeq = ""
 	r.currentSongID = 0
 	r.animImageID = 0
@@ -1148,7 +1175,8 @@ func (r *CoverRenderer) Close() {
 	}
 
 	r.mu.Lock()
-	wasRendered := r.imageRendered
+	wasRendered := r.imageRendered || r.imageVisible
+	r.imageVisible = false
 	r.mu.Unlock()
 
 	// Only attempt cleanup if an image was actually rendered
