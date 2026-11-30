@@ -16,4 +16,9 @@ func TestMPChangeShuffleModeCommand(t *testing.T) {
 
 	tp := cmd.CurrentShuffleType()
 	fmt.Println(tp)
+
+	cmd.SetCurrentShuffleType(MPShuffleTypeItems)
+	if got := cmd.CurrentShuffleType(); got != MPShuffleTypeItems {
+		t.Fatalf("set current shuffle type: got %v, want %v", got, MPShuffleTypeItems)
+	}
 }

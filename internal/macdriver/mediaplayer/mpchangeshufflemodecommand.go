@@ -19,7 +19,8 @@ var (
 )
 
 var (
-	sel_currentShuffleType = objc.RegisterName("currentShuffleType")
+	sel_currentShuffleType    = objc.RegisterName("currentShuffleType")
+	sel_setCurrentShuffleType = objc.RegisterName("setCurrentShuffleType:")
 )
 
 type MPShuffleType core.NSInteger
@@ -36,4 +37,8 @@ type MPChangeShuffleModeCommand struct {
 
 func (cmd MPChangeShuffleModeCommand) CurrentShuffleType() MPShuffleType {
 	return MPShuffleType(cmd.Send(sel_currentShuffleType))
+}
+
+func (cmd MPChangeShuffleModeCommand) SetCurrentShuffleType(shuffleType MPShuffleType) {
+	cmd.Send(sel_setCurrentShuffleType, shuffleType)
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/errorx"
+	"github.com/go-musicfox/go-musicfox/utils/likelist"
 	"github.com/go-musicfox/go-musicfox/utils/netease"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
@@ -706,6 +707,9 @@ func (p *Player) PlayingInfo() control.PlayingInfo {
 		State:          p.State(),
 		Volume:         p.Volume(),
 		TrackID:        song.Id,
+		QueueIndex:     p.CurSongIndex(),
+		QueueCount:     len(p.Playlist()),
+		Liked:          likelist.IsLikeSong(song.Id),
 		PicUrl:         song.PicUrl,
 		Name:           song.Name,
 		Album:          song.Album.Name,

@@ -11,6 +11,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/macdriver/mediaplayer"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/app"
+	"github.com/go-musicfox/go-musicfox/utils/netease"
 	"github.com/go-musicfox/go-musicfox/utils/osx"
 )
 
@@ -80,7 +81,6 @@ func (s *RemoteControl) registerCommands() {
 	likeCmd.SetEnabled(true)
 	likeCmd.SetLocalizedTitle(core.String("喜欢"))
 	likeCmd.SetLocalizedShortTitle(core.String("喜欢"))
-	likeCmd.SetActive(true)
 	likeCmd.AddTargetAction(s.commandHandler.ID, sel_handleLikeCommand)
 
 	// dislikeCmd := s.remoteCommandCenter.DislikeCommand()
@@ -113,11 +113,24 @@ func (s *RemoteControl) SetPlayingInfo(info PlayingInfo) {
 		v.Release()
 	}
 
-	setKV(core.String(mediaplayer.MPMediaItemPropertyPlaybackDuration), core.NSNumber_numberWithInt(int32(total)).NSObject)
+	setKV(core.String(mediaplayer.MPMediaItemPropertyPlaybackDuration), core.NSNumber_numberWithDouble(total).NSObject)
 	setKV(core.String(mediaplayer.MPMediaItemPropertyPersistentID), core.NSNumber_numberWithInt(int32(info.TrackID)).NSObject)
-	setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyElapsedPlaybackTime), core.NSNumber_numberWithInt(int32(ur)).NSObject)
-	setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyDefaultPlaybackRate), core.NSNumber_numberWithDouble(1.0).NSObject)
-	setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyPlaybackProgress), core.NSNumber_numberWithDouble(ur/total).NSObject)
+	if info.TrackID > 0 {
+		setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyExternalContentIdentifier), core.String(netease.WebUrlOfSong(info.TrackID)).NSObject)
+	}
+	setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyServiceIdentifier), core.String(types.GroupID).NSObject)
+	if info.QueueCount > 0 && info.QueueIndex >= 0 {
+		setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyPlaybackQueueIndex), core.NSNumber_numberWithInt(int32(info.QueueIndex)).NSObject)
+		setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyPlaybackQueueCount), core.NSNumber_numberWithInt(int32(info.QueueCount)).NSObject)
+	}
+	setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyElapsedPlaybackTime), core.NSNumber_numberWithDouble(ur).NSObject)
+	// 系统按 ElapsedPlaybackTime + PlaybackRate 自行推算进度；缺该键时进度
+	// 不会随时间推进，只在下次 SetNowPlayingInfo 时跳到新快照。
+	playbackRate := 0.0
+	if info.State == types.Playing {
+		playbackRate = 1.0
+	}
+	setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyPlaybackRate), core.NSNumber_numberWithDouble(playbackRate).NSObject)
 	setKV(core.String(mediaplayer.MPNowPlayingInfoPropertyMediaType), core.NSNumber_numberWithInt(MediaTypeAudio).NSObject)
 	setKV(core.String(mediaplayer.MPMediaItemPropertyMediaType), core.NSNumber_numberWithInt(int32(mediaplayer.MPMediaTypeMusic)).NSObject)
 	setKV(core.String(mediaplayer.MPMediaItemPropertyTitle), core.String(info.Name).NSObject)
@@ -154,6 +167,29 @@ func (s *RemoteControl) SetPlayingInfo(info PlayingInfo) {
 
 	// mac 26不生效，重新注册command
 	s.registerCommands()
+
+	// 系统 Now Playing / CarPlay 会读取这些命令状态展示播放模式与喜欢状态。
+	s.remoteCommandCenter.ChangeRepeatModeCommand().SetCurrentRepeatType(repeatTypeOfLoopStatus(info.LoopStatus))
+	s.remoteCommandCenter.ChangeShuffleModeCommand().SetCurrentShuffleType(shuffleTypeOfBool(info.Shuffle))
+	s.remoteCommandCenter.LikeCommand().SetActive(info.Liked)
+}
+
+func repeatTypeOfLoopStatus(loopStatus string) mediaplayer.MPRepeatType {
+	switch loopStatus {
+	case "Track":
+		return mediaplayer.MPRepeatTypeOne
+	case "Playlist":
+		return mediaplayer.MPRepeatTypeAll
+	default:
+		return mediaplayer.MPRepeatTypeOff
+	}
+}
+
+func shuffleTypeOfBool(shuffle bool) mediaplayer.MPShuffleType {
+	if shuffle {
+		return mediaplayer.MPShuffleTypeItems
+	}
+	return mediaplayer.MPShuffleTypeOff
 }
 
 func (s *RemoteControl) SetPosition(time.Duration) {

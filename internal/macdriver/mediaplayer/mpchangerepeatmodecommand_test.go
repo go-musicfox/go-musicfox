@@ -16,4 +16,9 @@ func TestMPChangeRepeatModeCommand(t *testing.T) {
 
 	tp := cmd.CurrentRepeatType()
 	fmt.Println(tp)
+
+	cmd.SetCurrentRepeatType(MPRepeatTypeAll)
+	if got := cmd.CurrentRepeatType(); got != MPRepeatTypeAll {
+		t.Fatalf("set current repeat type: got %v, want %v", got, MPRepeatTypeAll)
+	}
 }

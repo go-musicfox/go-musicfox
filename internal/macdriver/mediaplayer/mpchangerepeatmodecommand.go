@@ -19,7 +19,8 @@ var (
 )
 
 var (
-	sel_currentRepeatType = objc.RegisterName("currentRepeatType")
+	sel_currentRepeatType    = objc.RegisterName("currentRepeatType")
+	sel_setCurrentRepeatType = objc.RegisterName("setCurrentRepeatType:")
 )
 
 type MPRepeatType core.NSInteger
@@ -36,4 +37,8 @@ type MPChangeRepeatModeCommand struct {
 
 func (cmd MPChangeRepeatModeCommand) CurrentRepeatType() MPRepeatType {
 	return MPRepeatType(cmd.Send(sel_currentRepeatType))
+}
+
+func (cmd MPChangeRepeatModeCommand) SetCurrentRepeatType(repeatType MPRepeatType) {
+	cmd.Send(sel_setCurrentRepeatType, repeatType)
 }
