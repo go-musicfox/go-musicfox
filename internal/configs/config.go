@@ -8,7 +8,9 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
+
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // Config 是所有应用配置的根结构体
@@ -26,33 +28,46 @@ type Config struct {
 }
 
 func (cfg *Config) FillToModelOpts(opts *model.Options) {
-	opts.StartupOptions = cfg.Startup.ToModel()
-	opts.ProgressOptions = cfg.Theme.Progress.ToModel()
-
+	symbol.SetPreset(cfg.Theme.SymbolPreset)
 	util.PrimaryColor = cfg.Theme.PrimaryColor
-	opts.AppName = types.AppName
-	opts.WhetherDisplayTitle = cfg.Theme.ShowTitle
-	opts.LoadingText = cfg.Theme.LoadingText
-	opts.PrimaryColor = cfg.Theme.PrimaryColor
+	primary := util.GetPrimaryColor()
+	registry := CurrentThemeRegistry()
+	opts.DarkTheme, opts.LightTheme = cfg.Theme.modelThemesFromFiles(registry, primary)
+	registry.SelectTheme(cfg.Theme.ActiveTheme, true)
 
-	// 无障碍模式
 	if cfg.Theme.AccessibleMode {
 		style.SetAccessibleMode(true)
 	}
-
-	primary := util.GetPrimaryColor()
-
 	if style.AccessibleMode() {
+		dark, light := opts.DarkTheme, opts.LightTheme
 		opts.DarkTheme = style.HighContrastDarkTheme()
 		opts.LightTheme = style.HighContrastLightTheme()
 		opts.DarkTheme.Primary = primary
 		opts.LightTheme.Primary = primary
-	} else {
-		// Use theme files if loaded; fallback to legacy primaryColor config
-		registry := CurrentThemeRegistry()
-		opts.DarkTheme, opts.LightTheme = cfg.Theme.modelThemesFromFiles(registry, primary)
-		registry.SelectTheme(cfg.Theme.ActiveTheme, true)
+		opts.DarkTheme.Symbols = dark.Symbols
+		opts.LightTheme.Symbols = light.Symbols
+		opts.DarkTheme.StatusBarTimeSepLeftOverride = dark.StatusBarTimeSepLeftOverride
+		opts.DarkTheme.StatusBarBreadcrumbSepRightOverride = dark.StatusBarBreadcrumbSepRightOverride
+		opts.DarkTheme.MenuSelectedSepLeftOverride = dark.MenuSelectedSepLeftOverride
+		opts.DarkTheme.MenuSelectedSepRightOverride = dark.MenuSelectedSepRightOverride
+		opts.LightTheme.StatusBarTimeSepLeftOverride = light.StatusBarTimeSepLeftOverride
+		opts.LightTheme.StatusBarBreadcrumbSepRightOverride = light.StatusBarBreadcrumbSepRightOverride
+		opts.LightTheme.MenuSelectedSepLeftOverride = light.MenuSelectedSepLeftOverride
+		opts.LightTheme.MenuSelectedSepRightOverride = light.MenuSelectedSepRightOverride
 	}
+
+	// Publish only the selected theme before startup and component defaults read symbols.
+	style.SetStyleSet(style.NewStyleSet(opts.DarkTheme))
+	opts.StartupOptions = cfg.Startup.ToModel()
+	opts.ProgressOptions = cfg.Theme.Progress.ToModel()
+
+	opts.AppName = types.AppName
+	opts.WhetherDisplayTitle = cfg.Theme.ShowTitle
+	opts.LoadingText = cfg.Theme.LoadingText
+	if opts.LoadingText == "" {
+		opts.LoadingText = "[加载中" + symbol.Get(symbol.Ellipsis) + "]"
+	}
+	opts.PrimaryColor = cfg.Theme.PrimaryColor
 
 	opts.DualColumn = cfg.Theme.DoubleColumn
 	opts.MaxMenuStartRow = cfg.Theme.MaxTitleStartRow

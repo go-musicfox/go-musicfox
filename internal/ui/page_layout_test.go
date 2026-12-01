@@ -12,8 +12,11 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 )
 
@@ -343,6 +346,87 @@ func TestDynamicMenuShortTerminalLayout(t *testing.T) {
 		lines := strings.Split(ansi.Strip(view), "\n")
 		if len(lines) < 3 || !strings.Contains(lines[2], "HEADER_MARK") {
 			t.Fatalf("menu title at 80x%d is not on row 2 (one blank line below the status bar)", tc.height)
+		}
+	}
+}
+
+func TestPageBackTitleFitsPresetsAndNarrowColumns(t *testing.T) {
+	previous := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previous) })
+	app, n := newFormPageTestApp(t)
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		symbol.SetPreset(preset)
+		for _, width := range []int{1, 8, 40} {
+			app.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+			for _, start := range []int{0, 4} {
+				top := 0
+				view := pageMenuTitleViewWithBackAtRow(app, n.MustMain(), &top, &model.MenuItem{Title: "中🙂e\u0301 long title"}, false, start, 0)
+				if got := lipgloss.Width(view); got > width {
+					t.Errorf("%s width=%d start=%d renders %d cells: %q", preset, width, start, got, ansi.Strip(view))
+				}
+				if width > pageBackButtonWidth() && !strings.Contains(ansi.Strip(view), symbol.Get(symbol.Back)+" ") {
+					t.Errorf("%s title missing back control: %q", preset, ansi.Strip(view))
+				}
+			}
+		}
+	}
+}
+
+func TestPreferenceTabsRespectPresetHitboxes(t *testing.T) {
+	previous := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previous) })
+	page := &StylePreferencePage{categories: []ne.StyleRecommendCategory{{Name: "曲风"}, {Name: "语种"}}, hoveredTab: -1}
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		symbol.SetPreset(preset)
+		for _, width := range []int{3, 10, 40} {
+			view := page.tabsView(5, width)
+			if got := lipgloss.Width(view); got > width {
+				t.Errorf("%s tabs width=%d, budget=%d", preset, got, width)
+			}
+			for i := range page.tabStarts {
+				if page.tabEnds[i] > 5+width || page.tabAt(page.tabStarts[i], page.tabRowY) != i {
+					t.Errorf("%s tab %d has invalid hitbox %d-%d", preset, i, page.tabStarts[i], page.tabEnds[i])
+				}
+			}
+		}
+	}
+}
+
+func TestPreferenceSelectionAlignsAcrossPresets(t *testing.T) {
+	previous := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previous) })
+	page := &StylePreferencePage{
+		categories: []ne.StyleRecommendCategory{{Tags: []ne.StyleRecommendTag{{Name: "tag", TagID: 1}}}},
+		hoveredTag: -1,
+	}
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		symbol.SetPreset(preset)
+		theme := stylePreferenceTheme(true)
+		keys := stylePreferenceKeyMap()
+		if keys.MultiSelect.Up.Help().Key != symbol.Get(symbol.Up) || keys.MultiSelect.Down.Help().Key != symbol.Get(symbol.Down) {
+			t.Errorf("%s form help lost directional symbols", preset)
+		}
+		if got := theme.Focused.NextIndicator.String(); !strings.Contains(got, symbol.Get(symbol.Right)) {
+			t.Errorf("%s next indicator=%q", preset, got)
+		}
+		if got := theme.Focused.PrevIndicator.String(); !strings.Contains(got, symbol.Get(symbol.Left)) {
+			t.Errorf("%s previous indicator=%q", preset, got)
+		}
+		page.selected = nil
+		unselected := ansi.Strip(page.tagRowView(0, 0))
+		page.selected = []int64{1}
+		selected := ansi.Strip(page.tagRowView(0, 1))
+		if got, want := lipgloss.Width(selected), lipgloss.Width(unselected); got != want {
+			t.Errorf("%s selected width=%d, unselected=%d", preset, got, want)
+		}
+		if !strings.Contains(selected, symbol.Get(symbol.Checkbox)) || !strings.HasPrefix(selected, symbol.Get(symbol.InputPrompt)+" ") {
+			t.Errorf("%s selection lost its semantic indicators: %q", preset, selected)
+		}
+		if lipgloss.Width(theme.Focused.SelectedPrefix.String()) != lipgloss.Width(theme.Focused.UnselectedPrefix.String()) {
+			t.Errorf("%s huh prefixes do not align", preset)
+		}
+		if got := lipgloss.Width(strings.TrimSuffix(selected, "tag")); got != stylePreferenceArrowIndent() {
+			t.Errorf("%s overflow arrow indent=%d, tag prefix=%d", preset, stylePreferenceArrowIndent(), got)
 		}
 	}
 }

@@ -6,6 +6,8 @@ import (
 
 	"github.com/anhoder/foxful-cli/style"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 )
@@ -13,30 +15,26 @@ import (
 // --- Vectorscope character helpers ---
 
 func (r *SpectrumRenderer) vectorscopeFullChar() string {
-	return firstCharOf(configs.AppConfig.Main.Visualizer.VectorscopeFullBlock)
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.VectorscopeFullBlock, symbol.Dot))
 }
 
 func (r *SpectrumRenderer) vectorscopeHalfChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.VectorscopeHalfBlock)
+	ch := configs.AppConfig.Main.Visualizer.VectorscopeHalfBlock
 	if ch == "" {
 		ch = r.vectorscopeFullChar()
 	}
-	return ch
+	return string(configs.SymbolCharacter(ch, symbol.Dot))
 }
 
 func (r *SpectrumRenderer) vectorscopeEmptyChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.VectorscopeEmptyBlock)
-	if ch == "" {
-		ch = " "
-	}
-	return ch
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.VectorscopeEmptyBlock, symbol.Empty))
 }
 
 // --- Vectorscope braille mode ---
 
 func (r *SpectrumRenderer) renderVectorscopeBraille(frame player.RawSampleFrame, width, height int) string {
 	if frame.Count < 2 || width < 1 || height < 1 {
-		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", width))+"\n", height)
+		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(symbol.Get(symbol.Empty), width))+"\n", height)
 	}
 
 	gridL := r.getBrailleGrid(&r.brailleGridLCache, width, height)
@@ -85,7 +83,7 @@ func (r *SpectrumRenderer) renderVectorscopeBraille(frame player.RawSampleFrame,
 
 func (r *SpectrumRenderer) renderVectorscopeBlock(frame player.RawSampleFrame, width, height int) string {
 	if frame.Count < 2 || width < 1 || height < 1 {
-		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", width))+"\n", height)
+		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(symbol.Get(symbol.Empty), width))+"\n", height)
 	}
 
 	fullChar := r.vectorscopeFullChar()

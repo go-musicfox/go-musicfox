@@ -6,6 +6,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/utils/menux"
@@ -93,7 +95,7 @@ func (m *DailyStyleRecommendMenu) ContextMenuItems(a *model.App, index int) []mo
 	}
 	preference := model.ContextMenuItem{
 		ID:    "style:daily_config",
-		Label: iconTune + model.T(MsgStylePreference),
+		Label: actionIconPrefix(symbol.Controls) + model.T(MsgStylePreference),
 	}
 	return append([]model.ContextMenuItem{preference, {Separator: true}}, items...)
 }

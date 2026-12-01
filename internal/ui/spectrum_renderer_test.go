@@ -9,6 +9,8 @@ import (
 	foxfulStyle "github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 )
@@ -102,7 +104,7 @@ func TestSpectrumRenderUsesRequestedHeight(t *testing.T) {
 	if lines[0] != strings.Repeat(" ", 8) || lines[1] != strings.Repeat(" ", 8) {
 		t.Fatalf("empty spectrum rows = %q, %q, want blank cells", lines[0], lines[1])
 	}
-	if lines[2] != strings.Repeat("█", 8) {
+	if lines[2] != strings.Repeat(symbol.Get(symbol.BarFull), 8) {
 		t.Fatalf("full spectrum row = %q, want full block", lines[2])
 	}
 }
@@ -144,7 +146,7 @@ func TestSpectrumRenderUsesHalfBlockForPartialCell(t *testing.T) {
 	frame := player.SpectrumFrame{}
 	frame.Levels[0] = 1.0 / 16
 	plain := strings.TrimSuffix(stripAnsiCodes(renderer.render(frame, 8, 1)), "\n")
-	want := "▌" + strings.Repeat(" ", 7)
+	want := symbol.Get(symbol.BarHalf) + strings.Repeat(" ", 7)
 	if plain != want {
 		t.Fatalf("partial spectrum row = %q, want %q", plain, want)
 	}
@@ -207,14 +209,14 @@ func TestSpectrumRenderStyleDispatch(t *testing.T) {
 	// Unknown/empty style defaults to bar.
 	setConfig("")
 	plain := stripAnsiCodes(renderer.render(frame, 4, 1))
-	if !strings.Contains(plain, "█") {
+	if !strings.Contains(plain, symbol.Get(symbol.BarFull)) {
 		t.Fatalf("default style should render bar: %q", plain)
 	}
 
 	// Explicit bar style.
 	setConfig("bar")
 	plain = stripAnsiCodes(renderer.render(frame, 4, 1))
-	if !strings.Contains(plain, "█") {
+	if !strings.Contains(plain, symbol.Get(symbol.BarFull)) {
 		t.Fatalf("bar style output: %q", plain)
 	}
 
@@ -235,7 +237,7 @@ func TestSpectrumRenderStyleDispatch(t *testing.T) {
 	// Mirror bar style.
 	setConfig("mirror_bar")
 	plain = stripAnsiCodes(renderer.render(frame, 8, 2))
-	if !strings.Contains(plain, "█") {
+	if !strings.Contains(plain, symbol.Get(symbol.BarFull)) {
 		t.Fatalf("mirror_bar style output: %q", plain)
 	}
 }
@@ -324,17 +326,18 @@ func TestMirrorBarSymmetry(t *testing.T) {
 // --- Braille helper tests ---
 
 func TestBrailleCell(t *testing.T) {
+	base := []rune(symbol.For(symbol.Unicode, symbol.BrailleBase))[0]
 	// Empty braille.
-	if brailleCell(0) != '\u2800' {
-		t.Fatalf("empty braille = %U", brailleCell(0))
+	if brailleCell(0, base, "") != '\u2800' {
+		t.Fatalf("empty braille = %U", brailleCell(0, base, ""))
 	}
 	// All dots.
-	if brailleCell(0xFF) != '\u28FF' {
-		t.Fatalf("full braille = %U", brailleCell(0xFF))
+	if brailleCell(0xFF, base, "") != '\u28FF' {
+		t.Fatalf("full braille = %U", brailleCell(0xFF, base, ""))
 	}
 	// Single dot: dot 1 = bit 0.
-	if brailleCell(0x01) != '\u2801' {
-		t.Fatalf("dot-1 braille = %U", brailleCell(0x01))
+	if brailleCell(0x01, base, "") != '\u2801' {
+		t.Fatalf("dot-1 braille = %U", brailleCell(0x01, base, ""))
 	}
 }
 
@@ -442,7 +445,7 @@ func TestSpectrumMirrorBarRender(t *testing.T) {
 	}
 	// Bottom row (low freq) should have bars on both sides.
 	bottom := lines[2]
-	if !strings.Contains(bottom, "█") {
+	if !strings.Contains(bottom, symbol.Get(symbol.BarFull)) {
 		t.Fatalf("mirror bar bottom row empty: %q", bottom)
 	}
 }
@@ -748,5 +751,304 @@ func TestSpectrumRampInvalidatesOnStyleChange(t *testing.T) {
 	second := r.ramp(10)
 	if &second[0] == &first[0] {
 		t.Fatal("ramp not invalidated after style change")
+	}
+}
+
+type visualizerFrameProvider struct {
+	raw player.RawSampleFrame
+}
+
+func (p visualizerFrameProvider) Spectrum() player.SpectrumFrame    { return player.SpectrumFrame{} }
+func (p visualizerFrameProvider) RawSamples() player.RawSampleFrame { return p.raw }
+
+func assertVisualizerDimensions(t *testing.T, view string, width, height int, preset symbol.Preset) []string {
+	t.Helper()
+	plain := stripAnsiCodes(view)
+	lines := strings.Split(strings.TrimSuffix(plain, "\n"), "\n")
+	if len(lines) != height {
+		t.Fatalf("rendered %d rows, want %d: %q", len(lines), height, plain)
+	}
+	for row, line := range lines {
+		if got := lipgloss.Width(line); got != width {
+			t.Fatalf("row %d width = %d, want %d: %q", row, got, width, line)
+		}
+		if preset == symbol.ASCII {
+			for _, char := range line {
+				if char < ' ' || char > '~' {
+					t.Fatalf("ASCII row %d contains %U: %q", row, char, line)
+				}
+			}
+		}
+	}
+	return lines
+}
+
+func TestSpectrumPresetsPreservePlotsAndDimensions(t *testing.T) {
+	previousConfig, previousPreset := configs.AppConfig, symbol.CurrentPreset()
+	t.Cleanup(func() {
+		configs.AppConfig = previousConfig
+		symbol.SetPreset(previousPreset)
+	})
+	const height = 5
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		for _, plotStyle := range []string{"bar", "mirror_bar", "line", "dot", "oscilloscope", "vectorscope"} {
+			for _, mode := range []string{"braille", "block"} {
+				for _, channel := range []string{"mono", "dual"} {
+					t.Run(string(preset)+"/"+plotStyle+"/"+mode+"/"+channel, func(t *testing.T) {
+						symbol.SetPreset(preset)
+						configs.AppConfig = &configs.Config{}
+						cfg := &configs.AppConfig.Main.Visualizer
+						cfg.Style, cfg.ChannelMode = plotStyle, channel
+						cfg.LineMode, cfg.DotMode = mode, mode
+						cfg.OscilloscopeMode, cfg.VectorscopeMode = mode, mode
+						// Existing Unicode overrides must never leak into ASCII output.
+						cfg.BarFullBlock, cfg.BarHalfBlock, cfg.BarEmptyBlock = "█", "▌", "░"
+						cfg.MirrorBarFullBlock, cfg.MirrorBarHalfBlock, cfg.MirrorBarEmptyBlock = "█", "▌", "░"
+						cfg.LineFullBlock, cfg.LineHalfBlock = "●", "•"
+						cfg.DotFullBlock, cfg.DotHalfBlock = "●", "•"
+						cfg.OscilloscopeFullBlock, cfg.OscilloscopeHalfBlock = "█", "▌"
+						cfg.VectorscopeFullBlock, cfg.VectorscopeHalfBlock = "●", "•"
+						if preset == symbol.ASCII {
+							cfg.LineEmptyBlock, cfg.DotEmptyBlock = "░", "░"
+							cfg.OscilloscopeEmptyBlock, cfg.VectorscopeEmptyBlock = "░", "░"
+						}
+						for _, width := range []int{1, 8, 17} {
+							quietRaw := player.RawSampleFrame{SamplesL: []float64{0, 0}, SamplesR: []float64{0, 0}, Count: 2}
+							renderer := &SpectrumRenderer{provider: visualizerFrameProvider{raw: quietRaw}}
+							quiet := renderer.render(player.SpectrumFrame{}, width, height)
+							rows := assertVisualizerDimensions(t, quiet, width, height, preset)
+							if plotStyle == "bar" || plotStyle == "mirror_bar" {
+								if strings.TrimSpace(stripAnsiCodes(quiet)) != "" {
+									t.Fatalf("silent bars should be blank: %q", quiet)
+								}
+							} else {
+								baseline := height / 2
+								if plotStyle == "line" || plotStyle == "dot" {
+									baseline = height - 1
+								}
+								for row, line := range rows {
+									if (strings.TrimSpace(line) != "") != (row == baseline) {
+										t.Fatalf("silent %s has incorrect baseline row %d: %q", plotStyle, row, rows)
+									}
+								}
+							}
+							frame := player.SpectrumFrame{}
+							for band := range frame.Levels {
+								frame.Levels[band], frame.LevelsL[band], frame.LevelsR[band] = 0.75, 0.75, 0.5
+							}
+							renderer.provider = visualizerFrameProvider{raw: player.RawSampleFrame{
+								SamplesL: []float64{-1, 1}, SamplesR: []float64{1, -1}, Count: 2,
+							}}
+							active := renderer.render(frame, width, height)
+							assertVisualizerDimensions(t, active, width, height, preset)
+							if strings.TrimSpace(stripAnsiCodes(active)) == "" || stripAnsiCodes(active) == stripAnsiCodes(quiet) {
+								t.Fatalf("active %s did not show a changed plot: %q", plotStyle, active)
+							}
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestSpectrumBlockPresetsHonorValidOverrides(t *testing.T) {
+	previousConfig, previousPreset := configs.AppConfig, symbol.CurrentPreset()
+	t.Cleanup(func() {
+		configs.AppConfig = previousConfig
+		symbol.SetPreset(previousPreset)
+	})
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		for _, plotStyle := range []string{"bar", "mirror_bar", "line", "dot", "oscilloscope", "vectorscope"} {
+			t.Run(string(preset)+"/"+plotStyle, func(t *testing.T) {
+				symbol.SetPreset(preset)
+				configs.AppConfig = &configs.Config{}
+				cfg := &configs.AppConfig.Main.Visualizer
+				cfg.Style, cfg.ChannelMode = plotStyle, "dual"
+				cfg.LineMode, cfg.DotMode, cfg.OscilloscopeMode, cfg.VectorscopeMode = "block", "block", "block", "block"
+				frame := player.SpectrumFrame{}
+				for band := range frame.Levels {
+					frame.Levels[band], frame.LevelsL[band] = 1, 1
+				}
+				renderer := &SpectrumRenderer{provider: visualizerFrameProvider{raw: player.RawSampleFrame{
+					SamplesL: []float64{-1, 1}, SamplesR: []float64{1, -1}, Count: 2,
+				}}}
+				for _, override := range []string{"@", "界", ""} {
+					cfg.BarFullBlock, cfg.MirrorBarFullBlock = override, override
+					cfg.LineFullBlock, cfg.DotFullBlock, cfg.OscilloscopeFullBlock, cfg.VectorscopeFullBlock = override, override, override, override
+					view := renderer.render(frame, 8, 5)
+					assertVisualizerDimensions(t, view, 8, 5, preset)
+					plain := stripAnsiCodes(view)
+					if override == "@" && !strings.Contains(plain, "@") {
+						t.Fatalf("valid ASCII override lost: %q", plain)
+					}
+					if override != "@" && (strings.Contains(plain, "界") || strings.TrimSpace(plain) == "") {
+						t.Fatalf("invalid/empty override did not fall back to a single-cell plot: %q", plain)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestSpectrumASCIIMapsSparseBrailleWithoutFillingArea(t *testing.T) {
+	previousConfig, previousPreset := configs.AppConfig, symbol.CurrentPreset()
+	configs.AppConfig = &configs.Config{}
+	configs.AppConfig.Main.Visualizer.ChannelMode = "mono"
+	symbol.SetPreset(symbol.ASCII)
+	t.Cleanup(func() {
+		configs.AppConfig = previousConfig
+		symbol.SetPreset(previousPreset)
+	})
+	frame := player.SpectrumFrame{}
+	for band := range frame.Levels {
+		frame.Levels[band] = 1
+	}
+	renderer := &SpectrumRenderer{}
+	for _, plotStyle := range []string{"line", "dot"} {
+		configs.AppConfig.Main.Visualizer.Style = plotStyle
+		rows := assertVisualizerDimensions(t, renderer.render(frame, 16, 4), 16, 4, symbol.ASCII)
+		if strings.TrimSpace(rows[0]) == "" {
+			t.Fatalf("%s lost sparse top-row points", plotStyle)
+		}
+		for _, row := range rows[1:] {
+			if strings.TrimSpace(row) != "" {
+				t.Fatalf("%s filled below the curve: %q", plotStyle, rows)
+			}
+		}
+	}
+}
+
+func TestSpectrumBarPresetsPreserveOrientationDimensions(t *testing.T) {
+	previousConfig, previousPreset := configs.AppConfig, symbol.CurrentPreset()
+	configs.AppConfig = &configs.Config{}
+	t.Cleanup(func() {
+		configs.AppConfig = previousConfig
+		symbol.SetPreset(previousPreset)
+	})
+	frame := player.SpectrumFrame{}
+	for band := range frame.Levels {
+		frame.Levels[band] = 0.5
+	}
+	renderer := &SpectrumRenderer{}
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		symbol.SetPreset(preset)
+		for _, orientation := range []string{"bottom", "top", "left", "right", "horizontal", "vertical"} {
+			configs.AppConfig.Main.Visualizer.BarOrientation = orientation
+			for _, width := range []int{1, 8, 17} {
+				view := renderer.render(frame, width, 5)
+				assertVisualizerDimensions(t, view, width, 5, preset)
+				if strings.TrimSpace(stripAnsiCodes(view)) == "" {
+					t.Fatalf("%s/%s lost active bar", preset, orientation)
+				}
+			}
+		}
+	}
+}
+
+func TestSpectrumResolvedPlotGlyphsUpdateWithinPreset(t *testing.T) {
+	previousConfig, previousSymbols := configs.AppConfig, symbol.Current()
+	t.Cleanup(func() {
+		configs.AppConfig = previousConfig
+		symbol.Activate(previousSymbols)
+	})
+	frame := player.SpectrumFrame{}
+	for band := range frame.Levels {
+		frame.Levels[band], frame.LevelsL[band], frame.LevelsR[band] = 0.5, 0.5, 0.5
+	}
+	raw := player.RawSampleFrame{
+		SamplesL: []float64{-1, 0, 0, 1}, SamplesR: []float64{1, 0, 0, -1}, Count: 4,
+	}
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		for _, plotStyle := range []string{"bar", "mirror_bar", "line", "dot", "oscilloscope", "vectorscope"} {
+			for _, channel := range []string{"mono", "dual"} {
+				t.Run(string(preset)+"/"+plotStyle+"/"+channel, func(t *testing.T) {
+					configs.AppConfig = &configs.Config{}
+					cfg := &configs.AppConfig.Main.Visualizer
+					cfg.Style, cfg.ChannelMode = plotStyle, channel
+					cfg.LineMode, cfg.DotMode, cfg.OscilloscopeMode, cfg.VectorscopeMode = "block", "block", "block", "block"
+					renderer := &SpectrumRenderer{provider: visualizerFrameProvider{raw: raw}}
+					for _, glyphs := range []struct{ full, half, empty, dot string }{
+						{"X", "h", ".", "d"},
+						{"Y", "i", "_", "e"},
+					} {
+						set, err := symbol.Resolve(preset, map[string]string{
+							"barFull": glyphs.full, "barHalf": glyphs.half, "empty": glyphs.empty, "dot": "z",
+						}, map[string]string{"dot": glyphs.dot})
+						if err != nil {
+							t.Fatal(err)
+						}
+						symbol.Activate(set)
+						view := renderer.render(frame, 4, 3)
+						assertVisualizerDimensions(t, view, 4, 3, preset)
+						plain := stripAnsiCodes(view)
+						filled := glyphs.dot
+						if plotStyle == "bar" || plotStyle == "mirror_bar" || plotStyle == "oscilloscope" {
+							filled = glyphs.full
+						}
+						if !strings.Contains(plain, filled) || !strings.Contains(plain, glyphs.empty) {
+							t.Fatalf("resolved glyphs not applied: %q", plain)
+						}
+						if strings.Trim(plain, glyphs.full+glyphs.half+glyphs.empty+glyphs.dot+"\n") != "" {
+							t.Fatalf("plot contains stale or unresolved glyphs: %q", plain)
+						}
+
+						baseConfig := *cfg
+						cfg.BarFullBlock, cfg.MirrorBarFullBlock = "@", "@"
+						cfg.LineFullBlock, cfg.DotFullBlock = "@", "@"
+						cfg.OscilloscopeFullBlock, cfg.VectorscopeFullBlock = "@", "@"
+						cfg.BarHalfBlock, cfg.MirrorBarHalfBlock = "+", "+"
+						cfg.LineHalfBlock, cfg.DotHalfBlock = "+", "+"
+						cfg.OscilloscopeHalfBlock, cfg.VectorscopeHalfBlock = "+", "+"
+						cfg.BarEmptyBlock, cfg.MirrorBarEmptyBlock = ":", ":"
+						cfg.LineEmptyBlock, cfg.DotEmptyBlock = ":", ":"
+						cfg.OscilloscopeEmptyBlock, cfg.VectorscopeEmptyBlock = ":", ":"
+						legacy := renderer.render(frame, 4, 3)
+						assertVisualizerDimensions(t, legacy, 4, 3, preset)
+						if plain := stripAnsiCodes(legacy); !strings.Contains(plain, "@") || !strings.Contains(plain, ":") || strings.Trim(plain, "@+:\n") != "" {
+							t.Fatalf("explicit plot overrides lost to theme: %q", plain)
+						}
+						*cfg = baseConfig
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSpectrumBrailleUsesResolvedASCIIDensityOnly(t *testing.T) {
+	previousConfig, previousSymbols := configs.AppConfig, symbol.Current()
+	configs.AppConfig = &configs.Config{}
+	t.Cleanup(func() {
+		configs.AppConfig = previousConfig
+		symbol.Activate(previousSymbols)
+	})
+	renderer := &SpectrumRenderer{}
+	grid := [][]byte{{0x01, 0xFF, 0}}
+	for _, test := range []struct {
+		preset symbol.Preset
+		ramp   string
+		want   string
+	}{
+		{symbol.ASCII, " .oO#", ".#_\n"},
+		{symbol.ASCII, " -+*X", "-X_\n"},
+		{symbol.Unicode, " ░▒▓█", "\u2801\u28FF_\n"},
+		{symbol.NerdFont, " ░▒▓█", "\u2801\u28FF_\n"},
+	} {
+		set, err := symbol.Resolve(test.preset, map[string]string{
+			"empty": "_", "spectrogramLevels": test.ramp,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		symbol.Activate(set)
+		for mode, view := range map[string]string{
+			"mono": renderer.renderBrailleGridMono(grid, 3, 1),
+			"dual": renderer.renderBrailleGridDual(grid, [][]byte{{0, 0, 0}}, 3, 1),
+		} {
+			if got := stripAnsiCodes(view); got != test.want {
+				t.Fatalf("%s/%s ramp %q rendered %q, want %q", test.preset, mode, test.ramp, got, test.want)
+			}
+		}
 	}
 }

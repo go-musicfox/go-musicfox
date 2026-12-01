@@ -11,7 +11,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
@@ -113,7 +112,7 @@ func (p *CommentInputPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 		oldBack, oldInput, oldSubmit, oldPointer := p.backHovered, p.hoveredInput, p.hoveredSubmit, p.mousePointer
 
 		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
-		p.backHovered = mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth
+		p.backHovered = mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X)
 		p.hoveredInput = mouse.Y == p.inputRowY && mouse.X >= p.inputStartX && mouse.X <= p.inputEndX
 		p.hoveredSubmit = mouse.Y == p.submitRowY && mouse.X >= p.submitStartX && mouse.X <= p.submitEndX
 
@@ -138,7 +137,7 @@ func (p *CommentInputPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 			p.tips = ""
 			return newPage, p.netease.RerenderCmd(true)
 		}
-		if mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth {
+		if mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X) {
 			p.tips = ""
 			return p.backPage(), p.netease.RerenderCmd(true)
 		}
@@ -168,6 +167,7 @@ func (p *CommentInputPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 }
 
 func (p *CommentInputPage) View(a *model.App) string {
+	refreshPageInput(&p.input, themeInputStyles())
 	var (
 		builder strings.Builder
 		top     int
@@ -194,7 +194,7 @@ func (p *CommentInputPage) View(a *model.App) string {
 	write(pageMenuTitleViewWithBackAtRow(a, main, &rowTop, p.menuTitle, p.backHovered, startX, commentTitleTargetRow(rowTop)))
 	lineCount = rowTop
 	p.backBtnRowY = rowTop
-	p.backBtnStartX = max(0, startX-pageBackButtonWidth)
+	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), startX)
 	write("\n\n")
 
 	p.inputStartX = startX
@@ -203,7 +203,7 @@ func (p *CommentInputPage) View(a *model.App) string {
 		write(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", p.inputStartX)))
 	}
 	p.inputRowY = lineCount
-	p.input.SetWidth(max(1, contentWidth-runewidth.StringWidth(p.input.Prompt)))
+	p.input.SetWidth(max(1, contentWidth-lipgloss.Width(p.input.Prompt)))
 	write(themeInputView(p.input, p.hoveredInput))
 
 	write("\n\n")

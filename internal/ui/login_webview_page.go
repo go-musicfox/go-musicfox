@@ -200,8 +200,8 @@ func (p *WebviewLoginPage) View(a *model.App) string {
 	topBefore := top
 	builder.WriteString(pageMenuTitleViewWithBack(a, mainPage, &top, &model.MenuItem{Title: model.T(MsgLoginWebviewPageTitle)}, p.backBtnHovered))
 	p.backBtnRowY = pageMenuTitleRow(a, mainPage, topBefore)
-	p.backBtnStartX = max(0, mainPage.MenuStartColumn()-pageBackButtonWidth)
-	p.backBtnEndX = p.backBtnStartX + pageBackButtonWidth
+	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), mainPage.MenuStartColumn())
+	p.backBtnEndX = p.backBtnStartX + pageBackButtonVisibleWidth(a.WindowWidth(), p.backBtnStartX)
 	builder.WriteString("\n\n")
 	top += 2
 

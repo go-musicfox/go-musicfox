@@ -3,6 +3,7 @@ package ui
 import (
 	"image/color"
 	"math"
+	"math/bits"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -13,6 +14,8 @@ import (
 	foxfulStyle "github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/lucasb-eyer/go-colorful"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
@@ -28,12 +31,6 @@ const (
 	SpectrumStyleDot          SpectrumStyle = "dot"
 	SpectrumStyleOscilloscope SpectrumStyle = "oscilloscope"
 	SpectrumStyleVectorscope  SpectrumStyle = "vectorscope"
-)
-
-const (
-	spectrumFullCharHalfBlock = '▌'
-	spectrumFullCharFullBlock = '█'
-	spectrumEmptyCharBlock    = ' '
 )
 
 // barOrientation controls the growth direction of bar-style spectrum bars.
@@ -81,8 +78,20 @@ var brailleDotBits = [2][4]byte{
 	{0x08, 0x10, 0x20, 0x80}, // right column (x=1): dots 4,5,6,8
 }
 
-func brailleCell(dots byte) rune {
-	return '\u2800' + rune(dots)
+// brailleCell preserves subpixel positions in Unicode and occupancy in ASCII.
+func brailleCell(dots byte, base rune, density string) rune {
+	if density != "" {
+		index := (bits.OnesCount8(dots)*(len(density)-1) + 7) / 8
+		return rune(density[index])
+	}
+	return base + rune(dots)
+}
+
+func brailleCharacters() (rune, string) {
+	if symbol.CurrentPreset() == symbol.ASCII {
+		return 0, symbol.Get(symbol.SpectrogramLevels)
+	}
+	return symbol.Rune(symbol.BrailleBase), ""
 }
 
 // setBrailleDot lights a dot at (subCol, subRow) on the braille grid.
@@ -276,7 +285,7 @@ func (r *SpectrumRenderer) render(frame player.SpectrumFrame, width, height int)
 	isRawSample := style == SpectrumStyleOscilloscope || style == SpectrumStyleVectorscope
 
 	if !isLineOrDot && !isRawSample && !hasSignal(frame) {
-		blank := foxfulStyle.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", width)) + "\n"
+		blank := foxfulStyle.CurrentStyleSet().AppBackground.Render(strings.Repeat(symbol.Get(symbol.Empty), width)) + "\n"
 		return strings.Repeat(blank, height)
 	}
 
@@ -320,50 +329,35 @@ func (r *SpectrumRenderer) render(frame player.SpectrumFrame, width, height int)
 }
 
 func (r *SpectrumRenderer) lineFullChar() string {
-	return firstCharOf(configs.AppConfig.Main.Visualizer.LineFullBlock)
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.LineFullBlock, symbol.Dot))
 }
 
 func (r *SpectrumRenderer) lineHalfChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.LineHalfBlock)
+	ch := configs.AppConfig.Main.Visualizer.LineHalfBlock
 	if ch == "" {
 		ch = r.lineFullChar()
 	}
-	return ch
+	return string(configs.SymbolCharacter(ch, symbol.Dot))
 }
 
 func (r *SpectrumRenderer) lineEmptyChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.LineEmptyBlock)
-	if ch == "" {
-		ch = " "
-	}
-	return ch
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.LineEmptyBlock, symbol.Empty))
 }
 
 func (r *SpectrumRenderer) dotFullChar() string {
-	return firstCharOf(configs.AppConfig.Main.Visualizer.DotFullBlock)
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.DotFullBlock, symbol.Dot))
 }
 
 func (r *SpectrumRenderer) dotHalfChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.DotHalfBlock)
+	ch := configs.AppConfig.Main.Visualizer.DotHalfBlock
 	if ch == "" {
 		ch = r.dotFullChar()
 	}
-	return ch
+	return string(configs.SymbolCharacter(ch, symbol.Dot))
 }
 
 func (r *SpectrumRenderer) dotEmptyChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.DotEmptyBlock)
-	if ch == "" {
-		ch = " "
-	}
-	return ch
-}
-
-func firstCharOf(s string) string {
-	for _, r := range s {
-		return string(r)
-	}
-	return ""
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.DotEmptyBlock, symbol.Empty))
 }
 
 // --- Style: bar (original horizontal progress bars) ---
@@ -523,7 +517,8 @@ func (r *SpectrumRenderer) renderBrailleGridDual(gridL, gridR [][]byte, width, h
 	}
 
 	bg := spectrumAppBg()
-	emptyCell := spectrumEmptyGlyph(" ", bg)
+	emptyCell := spectrumEmptyGlyph(symbol.Get(symbol.Empty), bg)
+	brailleBase, density := brailleCharacters()
 	var builder strings.Builder
 	builder.Grow((width + 1) * height)
 	// cellBuf is reused across cells so filled cells do not allocate per cell.
@@ -552,7 +547,7 @@ func (r *SpectrumRenderer) renderBrailleGridDual(gridL, gridR [][]byte, width, h
 				c = blendPhaseColor(c, r.phaseMask[col])
 			}
 			cellBuf = appendSGRFgBg(cellBuf[:0], c, bg)
-			cellBuf = utf8.AppendRune(cellBuf, brailleCell(dots))
+			cellBuf = utf8.AppendRune(cellBuf, brailleCell(dots, brailleBase, density))
 			cellBuf = append(cellBuf, sgrReset...)
 			builder.Write(cellBuf)
 		}
@@ -645,7 +640,8 @@ func (r *SpectrumRenderer) renderBrailleGridMono(grid [][]byte, width, height in
 	vRamp := r.vertBrailleRamps(width, height)
 
 	bg := spectrumAppBg()
-	emptyCell := spectrumEmptyGlyph(" ", bg)
+	emptyCell := spectrumEmptyGlyph(symbol.Get(symbol.Empty), bg)
+	brailleBase, density := brailleCharacters()
 	var builder strings.Builder
 	builder.Grow((width + 1) * height)
 	var cellBuf []byte
@@ -662,7 +658,7 @@ func (r *SpectrumRenderer) renderBrailleGridMono(grid [][]byte, width, height in
 			}
 			c := rowRamp[col*2]
 			cellBuf = appendSGRFgBg(cellBuf[:0], c, bg)
-			cellBuf = utf8.AppendRune(cellBuf, brailleCell(dots))
+			cellBuf = utf8.AppendRune(cellBuf, brailleCell(dots, brailleBase, density))
 			cellBuf = append(cellBuf, sgrReset...)
 			builder.Write(cellBuf)
 		}

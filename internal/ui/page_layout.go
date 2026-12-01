@@ -2,31 +2,58 @@ package ui
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // pageTitleView/pageMenuTitleView 为自定义页面（SearchPage、LoginPage 等）提供简化的标题渲染。
 // 这些页面不在 Main 菜单栈中，因此默认不使用 foxful-cli Main.MenuTitleView 的返回按钮功能。
 // 菜单栈中的正常菜单应继续使用 Main 的原生 MenuTitleView 方法。
 
-const (
-	pageBackButtonWidth = 2 // "←" 宽度，与 foxful-cli backButtonWidth 对齐
-	pageInputPrompt     = "> "
-)
+func pageSymbolPrefix(key symbol.Key) string {
+	if value := symbol.Get(key); value != "" {
+		return value + " "
+	}
+	return ""
+}
+
+func pageInputPrompt() string {
+	return pageSymbolPrefix(symbol.InputPrompt)
+}
+
+// pageBackButtonWidth includes the gap between the symbol and page title.
+func pageBackButtonWidth() int {
+	return lipgloss.Width(pageSymbolPrefix(symbol.Back))
+}
+
+func pageBackButtonStart(windowWidth, startColumn int) int {
+	return max(0, min(max(0, startColumn), max(0, windowWidth))-pageBackButtonWidth())
+}
+
+func pageBackButtonVisibleWidth(windowWidth, startX int) int {
+	return lipgloss.Width(ansi.Truncate(pageSymbolPrefix(symbol.Back), max(0, windowWidth-startX), ""))
+}
+
+func pageBackButtonHit(windowWidth, startX, x int) bool {
+	return x >= startX && x < startX+pageBackButtonVisibleWidth(windowWidth, startX)
+}
 
 // pageBackButtonIcon 渲染返回图标，样式随主题/hover 状态切换。
 func pageBackButtonIcon(hovered bool) string {
 	ss := style.CurrentStyleSet()
 	if hovered {
-		return ss.BackButtonHover.Render("←")
+		return ss.BackButtonHover.Render(symbol.Get(symbol.Back))
 	}
-	return ss.BackButton.Render("←")
+	return ss.BackButton.Render(symbol.Get(symbol.Back))
 }
 
 // pageMenuTitleRow 计算标题所在的 0-based 屏幕行，供命中检测使用。
@@ -63,23 +90,31 @@ func pageButton(text string, focused bool) string {
 
 func pageInputStyles() textinput.Styles {
 	styles := textinput.DefaultStyles(style.HasDarkBackground())
-	primary := util.GetPrimaryFontStyle(false)
+	primary := themePrimaryStyle()
 	styles.Focused.Text = primary
 	styles.Focused.Prompt = primary
 	styles.Focused.Suggestion = primary
-	styles.Cursor.Color = util.GetPrimaryColor()
+	if fg := primary.GetForeground(); fg != nil {
+		styles.Cursor.Color = fg
+	}
 	return styles
+}
+
+func refreshPageInput(input *textinput.Model, styles textinput.Styles) {
+	input.Prompt = pageInputPrompt()
+	input.EchoCharacter = symbol.Rune(symbol.Password)
+	input.SetStyles(styles)
 }
 
 func focusPageInput(input *textinput.Model) {
 	input.Focus()
-	input.Prompt = pageInputPrompt
+	input.Prompt = pageInputPrompt()
 	input.SetStyles(pageInputStyles())
 }
 
 func blurPageInput(input *textinput.Model) {
 	input.Blur()
-	input.Prompt = pageInputPrompt
+	input.Prompt = pageInputPrompt()
 	input.SetStyles(pageInputStyles())
 }
 
@@ -89,7 +124,7 @@ func pageInputView(input textinput.Model, hovered bool) string {
 	}
 
 	styles := input.Styles()
-	hoverStyle := util.GetPrimaryFontStyle(false)
+	hoverStyle := themePrimaryStyle()
 	styles.Focused.Text = hoverStyle
 	styles.Focused.Prompt = hoverStyle
 	styles.Blurred.Text = hoverStyle
@@ -140,7 +175,7 @@ func themeInputStyles() textinput.Styles {
 
 func themeFocusInput(input *textinput.Model) {
 	input.Focus()
-	input.Prompt = pageInputPrompt
+	input.Prompt = pageInputPrompt()
 	input.SetStyles(themeInputStyles())
 }
 
@@ -163,17 +198,22 @@ func themeErrorText(text string) string {
 }
 
 func setPageInputCursor(input *textinput.Model, mouseX, inputStartX int) {
-	column := max(0, mouseX-inputStartX-runewidth.StringWidth(input.Prompt))
+	column := max(0, mouseX-inputStartX-lipgloss.Width(input.Prompt))
 	width := 0
 	position := 0
-	for _, r := range input.Value() {
-		runeWidth := max(1, runewidth.RuneWidth(r))
-		if column < width+runeWidth {
+	graphemes := uniseg.NewGraphemes(input.Value())
+	for graphemes.Next() {
+		cluster := graphemes.Str()
+		clusterWidth := lipgloss.Width(cluster)
+		if input.EchoMode == textinput.EchoNone {
+			clusterWidth = 0
+		}
+		if column < width+clusterWidth {
 			input.SetCursor(position)
 			return
 		}
-		width += runeWidth
-		position++
+		width += clusterWidth
+		position += utf8.RuneCountInString(cluster)
 	}
 	input.SetCursor(position)
 }
@@ -265,17 +305,15 @@ func pageMenuTitleViewWithBackAtRow(a *model.App, main *model.Main, top *int, ti
 		*top = targetRow
 	}
 
-	startColumn = max(0, startColumn)
-	maxWidth := max(0, a.WindowWidth()-startColumn)
-	content := title.String()
-	if lipgloss.Width(title.OriginString()) > maxWidth {
-		content = lipgloss.NewStyle().MaxWidth(maxWidth).Render(content)
-	}
+	padding := pageBackButtonStart(a.WindowWidth(), startColumn)
+	backWidth := pageBackButtonVisibleWidth(a.WindowWidth(), padding)
+	maxWidth := max(0, a.WindowWidth()-padding-backWidth)
+	content := ansi.Truncate(title.String(), maxWidth, "")
 
-	padding := max(0, startColumn-pageBackButtonWidth)
 	builder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", padding)))
-	builder.WriteString(pageBackButtonIcon(hovered))
-	builder.WriteString(" ")
+	if backWidth > 0 {
+		builder.WriteString(ansi.Truncate(pageBackButtonIcon(hovered)+" ", backWidth, ""))
+	}
 	builder.WriteString(style.CurrentStyleSet().MenuTitle.Render(content))
 	return builder.String()
 }

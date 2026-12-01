@@ -16,6 +16,8 @@ import (
 	"github.com/go-musicfox/netease-music/service"
 	neteaseutil "github.com/go-musicfox/netease-music/util"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	apputils "github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/slogx"
@@ -105,7 +107,7 @@ func NewLoginPage(netease *Netease) (login *LoginPage) {
 	passwordInput := textinput.New()
 	passwordInput.Placeholder = model.T(MsgLoginPasswordPlaceholder)
 	passwordInput.EchoMode = textinput.EchoPassword
-	passwordInput.EchoCharacter = '•'
+	passwordInput.EchoCharacter = symbol.Rune(symbol.Password)
 	passwordInput.CharLimit = 32
 
 	cookieInput := textinput.New()
@@ -382,6 +384,10 @@ func (l *LoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 }
 
 func (l *LoginPage) View(a *model.App) string {
+	inputStyles := pageInputStyles()
+	refreshPageInput(&l.accountInput, inputStyles)
+	refreshPageInput(&l.passwordInput, inputStyles)
+	refreshPageInput(&l.cookieInput, inputStyles)
 	var (
 		builder  strings.Builder
 		top      int // 距离顶部的行数
@@ -407,8 +413,8 @@ func (l *LoginPage) View(a *model.App) string {
 	topBefore := top
 	write(pageMenuTitleViewWithBack(a, mainPage, &top, l.menuTitle, l.backBtnHovered))
 	l.backBtnRowY = pageMenuTitleRow(a, mainPage, topBefore) + 1
-	l.backBtnStartX = max(0, mainPage.MenuStartColumn()-pageBackButtonWidth)
-	l.backBtnEndX = l.backBtnStartX + pageBackButtonWidth
+	l.backBtnStartX = pageBackButtonStart(a.WindowWidth(), mainPage.MenuStartColumn())
+	l.backBtnEndX = l.backBtnStartX + pageBackButtonVisibleWidth(a.WindowWidth(), l.backBtnStartX)
 	write("\n")
 	top++
 

@@ -1,6 +1,10 @@
 package configs
 
-import "github.com/go-musicfox/netease-music/service"
+import (
+	"github.com/go-musicfox/netease-music/service"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
+)
 
 type MainOptions struct {
 	ShowTitle              bool                     // 主界面是否显示标题
@@ -109,14 +113,14 @@ type VisualizerConfig struct {
 	DotEmptyBlock string `koanf:"dotEmptyBlock"` // block mode: empty cell (default space)
 
 	// --- oscilloscope style (time-domain waveform) ---
-	OscilloscopeMode       string `koanf:"oscilloscopeMode"`       // "braille" (default) or "block"
-	OscilloscopeScatter    bool   `koanf:"oscilloscopeScatter"`    // scatter dots vs connected line
+	OscilloscopeMode       string `koanf:"oscilloscopeMode"`    // "braille" (default) or "block"
+	OscilloscopeScatter    bool   `koanf:"oscilloscopeScatter"` // scatter dots vs connected line
 	OscilloscopeFullBlock  string `koanf:"oscilloscopeFullBlock"`
 	OscilloscopeHalfBlock  string `koanf:"oscilloscopeHalfBlock"`
 	OscilloscopeEmptyBlock string `koanf:"oscilloscopeEmptyBlock"`
 
 	// --- vectorscope style (Lissajous L×R scatter) ---
-	VectorscopeMode       string `koanf:"vectorscopeMode"`       // "braille" (default) or "block"
+	VectorscopeMode       string `koanf:"vectorscopeMode"` // "braille" (default) or "block"
 	VectorscopeFullBlock  string `koanf:"vectorscopeFullBlock"`
 	VectorscopeHalfBlock  string `koanf:"vectorscopeHalfBlock"`
 	VectorscopeEmptyBlock string `koanf:"vectorscopeEmptyBlock"`
@@ -125,8 +129,8 @@ type VisualizerConfig struct {
 	SpectrogramSpeed int `koanf:"spectrogramSpeed"` // scrolling speed (1=slow, 10=fast, default 4)
 
 	// --- spectrum-wide settings (line, dot styles) ---
-	SpectrumAverage  int  `koanf:"spectrumAverage"`  // FFT frame averaging count (1 = off, higher = smoother)
-	SpectrumLogScale bool `koanf:"spectrumLogScale"` // use dB (true) or linear amplitude (false) for Y axis
+	SpectrumAverage   int  `koanf:"spectrumAverage"`   // FFT frame averaging count (1 = off, higher = smoother)
+	SpectrumLogScale  bool `koanf:"spectrumLogScale"`  // use dB (true) or linear amplitude (false) for Y axis
 	SpectrumPhaseDiff bool `koanf:"spectrumPhaseDiff"` // overlay channel phase correlation
 
 	// --- cava-inspired smoothing (applied after spring/EMA, affects bar/mirror_bar) ---
@@ -137,9 +141,9 @@ type VisualizerConfig struct {
 
 // BarCharacters returns bar style glyphs with defaults.
 func (c VisualizerConfig) BarCharacters() (halfBlock, fullBlock, emptyBlock rune) {
-	return firstCharOrDefault(c.BarHalfBlock, "▌"),
-		firstCharOrDefault(c.BarFullBlock, "█"),
-		firstCharOrDefault(c.BarEmptyBlock, " ")
+	return SymbolCharacter(c.BarHalfBlock, symbol.BarHalf),
+		SymbolCharacter(c.BarFullBlock, symbol.BarFull),
+		SymbolCharacter(c.BarEmptyBlock, symbol.Empty)
 }
 
 // MirrorBarCharacters returns mirror_bar glyphs, falling back to bar values when empty.
@@ -156,9 +160,9 @@ func (c VisualizerConfig) MirrorBarCharacters() (halfBlock, fullBlock, emptyBloc
 	if e == "" {
 		e = c.BarEmptyBlock
 	}
-	return firstCharOrDefault(h, "▌"),
-		firstCharOrDefault(f, "█"),
-		firstCharOrDefault(e, " ")
+	return SymbolCharacter(h, symbol.BarHalf),
+		SymbolCharacter(f, symbol.BarFull),
+		SymbolCharacter(e, symbol.Empty)
 }
 
 // MaxBarHeight returns zero for an unlimited spectrum height.
@@ -200,8 +204,6 @@ func (c VisualizerConfig) EffectiveOvershoot() float64 {
 func (c VisualizerConfig) IsSpectrogram() bool {
 	return c.Style == "spectrogram"
 }
-
-
 
 // LyricConfig 歌词显示相关设置
 type LyricConfig struct {
@@ -257,16 +259,16 @@ type DesktopLyricsConfig struct {
 	MaxWindowWidth float64 `koanf:"maxWindowWidth"`
 
 	// 桌面歌词频谱可视化
-	SpectrumEnabled    bool    `koanf:"spectrumEnabled"`    // 启用频谱
-	SpectrumHeight     float64 `koanf:"spectrumHeight"`     // 频谱区域高度（像素）
-	SpectrumBarCount   int     `koanf:"spectrumBarCount"`   // 频段数量（≤64）
-	SpectrumBarGap     float64 `koanf:"spectrumBarGap"`     // 频段间距（像素）
-	SpectrumFPS        int     `koanf:"spectrumFPS"`        // 刷新帧率
-	SpectrumOpacity    float64 `koanf:"spectrumOpacity"`    // 频谱整体透明度
-	SpectrumStyle      string  `koanf:"spectrumStyle"`      // 样式："bar"(默认) / "mirror"
-	SpectrumColorLow   string  `koanf:"spectrumColorLow"`   // 低频颜色（hex）
-	SpectrumColorMid   string  `koanf:"spectrumColorMid"`   // 中频颜色（hex）
-	SpectrumColorHigh  string  `koanf:"spectrumColorHigh"`  // 高频颜色（hex）
+	SpectrumEnabled   bool    `koanf:"spectrumEnabled"`   // 启用频谱
+	SpectrumHeight    float64 `koanf:"spectrumHeight"`    // 频谱区域高度（像素）
+	SpectrumBarCount  int     `koanf:"spectrumBarCount"`  // 频段数量（≤64）
+	SpectrumBarGap    float64 `koanf:"spectrumBarGap"`    // 频段间距（像素）
+	SpectrumFPS       int     `koanf:"spectrumFPS"`       // 刷新帧率
+	SpectrumOpacity   float64 `koanf:"spectrumOpacity"`   // 频谱整体透明度
+	SpectrumStyle     string  `koanf:"spectrumStyle"`     // 样式："bar"(默认) / "mirror"
+	SpectrumColorLow  string  `koanf:"spectrumColorLow"`  // 低频颜色（hex）
+	SpectrumColorMid  string  `koanf:"spectrumColorMid"`  // 中频颜色（hex）
+	SpectrumColorHigh string  `koanf:"spectrumColorHigh"` // 高频颜色（hex）
 }
 
 // CoverConfig 封面图显示设置

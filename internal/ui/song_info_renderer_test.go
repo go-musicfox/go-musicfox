@@ -34,7 +34,7 @@ func TestSongInfoHoverDoesNotLeakANSISequences(t *testing.T) {
 	}{
 		{name: "song name", hovered: PlaybarElementSongName, want: song.Name},
 		{name: "artist", hovered: PlaybarElementArtist, want: song.Artists[0].Name},
-		{name: "heart", hovered: PlaybarElementHeart, want: iconHeartFilled},
+		{name: "heart", hovered: PlaybarElementHeart, want: playbarFavoriteText()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

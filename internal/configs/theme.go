@@ -2,20 +2,15 @@ package configs
 
 import (
 	"image/color"
+	"log/slog"
 	"sync"
 
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/go-musicfox/go-musicfox/internal/types"
-)
 
-func firstCharOrDefault(s, defaultStr string) rune {
-	if len(s) > 0 {
-		return []rune(s)[0]
-	}
-	return []rune(defaultStr)[0]
-}
+	"github.com/go-musicfox/go-musicfox/symbol"
+)
 
 type ProgressOptions struct {
 	model.ProgressOptions
@@ -25,6 +20,8 @@ type ProgressOptions struct {
 type ThemeConfig struct {
 	// 活跃主题名称（对应主题文件名中的 name 字段，默认 "Default"）
 	ActiveTheme string `koanf:"activeTheme"`
+	// SymbolPreset selects the semantic glyph vocabulary independently of colors.
+	SymbolPreset symbol.Preset `koanf:"symbolPreset"`
 	// Deprecated: migrated to theme files. Kept for backward compatibility.
 	PrimaryColor string `koanf:"primaryColor"`
 
@@ -177,6 +174,12 @@ func (r *ThemeRegistry) NextStyleSet(darkBackground bool) *style.StyleSet {
 	r.themeIndex = (r.themeIndex + 1) % len(names)
 	r.currentName = names[r.themeIndex]
 	tf := r.themes[r.currentName]
+	var err error
+	tf, err = tf.forPreset(symbol.CurrentPreset())
+	if err != nil {
+		slog.Warn("failed to resolve theme symbols", "name", r.currentName, "err", err)
+		return nil
+	}
 	var t style.Theme
 	if darkBackground {
 		t = tf.Dark.toTheme()
@@ -200,6 +203,12 @@ func (r *ThemeRegistry) CurrentStyleSet(darkBackground bool) *style.StyleSet {
 	if !ok {
 		return nil
 	}
+	var err error
+	tf, err = tf.forPreset(symbol.CurrentPreset())
+	if err != nil {
+		slog.Warn("failed to resolve theme symbols", "name", r.currentName, "err", err)
+		return nil
+	}
 	var t style.Theme
 	if darkBackground {
 		t = tf.Dark.toTheme()
@@ -220,6 +229,12 @@ func (r *ThemeRegistry) CurrentThemePair() (dark, light style.Theme, ok bool) {
 	}
 	tf, ok := r.themes[r.currentName]
 	if !ok {
+		return style.Theme{}, style.Theme{}, false
+	}
+	var err error
+	tf, err = tf.forPreset(symbol.CurrentPreset())
+	if err != nil {
+		slog.Warn("failed to resolve theme symbols", "name", r.currentName, "err", err)
 		return style.Theme{}, style.Theme{}, false
 	}
 	return tf.Dark.toTheme(), tf.Light.toTheme(), true
@@ -254,6 +269,12 @@ func (r *ThemeRegistry) CurrentAppColorConfig(darkBackground bool) AppColorConfi
 func (tc ThemeConfig) modelThemesFromFiles(themes *ThemeRegistry, primary color.Color) (style.Theme, style.Theme) {
 	tf, ok := themes.ActiveThemeOrDefault(tc.ActiveTheme)
 	if ok && tf != nil {
+		var err error
+		tf, err = tf.forPreset(symbol.CurrentPreset())
+		if err != nil {
+			slog.Warn("failed to resolve theme symbols", "name", tc.ActiveTheme, "err", err)
+			return tc.modelThemesLegacy(primary)
+		}
 		dark := tf.Dark.toTheme()
 		light := tf.Light.toTheme()
 		return dark, light
@@ -264,6 +285,7 @@ func (tc ThemeConfig) modelThemesFromFiles(themes *ThemeRegistry, primary color.
 // modelThemesLegacy builds themes from the old primaryColor config for backward compatibility.
 func (tc ThemeConfig) modelThemesLegacy(primary color.Color) (style.Theme, style.Theme) {
 	dark := style.DefaultDarkTheme()
+	dark.Symbols = symbol.Default(symbol.CurrentPreset())
 	dark.Primary = primary
 	dark.MenuTitle = style.Highlight{Fg: lipgloss.BrightGreen}
 	dark.Popup = style.PopupTheme{
@@ -272,6 +294,7 @@ func (tc ThemeConfig) modelThemesLegacy(primary color.Color) (style.Theme, style
 	}
 
 	light := style.DefaultLightTheme()
+	light.Symbols = dark.Symbols
 	light.Primary = primary
 	light.MenuTitle = style.Highlight{Fg: lipgloss.BrightGreen}
 	light.Popup = style.PopupTheme{
@@ -299,13 +322,13 @@ type ProgressConfig struct {
 // ToModel 将 ProgressConfig 转换为 foxful-cli 所需的 model.ProgressOptions。
 func (pc ProgressConfig) ToModel() model.ProgressOptions {
 	return model.ProgressOptions{
-		FullChar:           firstCharOrDefault(pc.FullChar, types.ProgressFullChar),
-		FullCharWhenFirst:  firstCharOrDefault(pc.FullCharWhenFirst, types.ProgressFullChar),
-		FullCharWhenLast:   firstCharOrDefault(pc.FullCharWhenLast, types.ProgressFullChar),
-		LastFullChar:       firstCharOrDefault(pc.LastFullChar, types.ProgressFullChar),
-		EmptyChar:          firstCharOrDefault(pc.EmptyChar, types.ProgressEmptyChar),
-		EmptyCharWhenFirst: firstCharOrDefault(pc.EmptyCharWhenFirst, types.ProgressEmptyChar),
-		EmptyCharWhenLast:  firstCharOrDefault(pc.EmptyCharWhenLast, types.ProgressEmptyChar),
-		FirstEmptyChar:     firstCharOrDefault(pc.FirstEmptyChar, types.ProgressEmptyChar),
+		FullChar:           SymbolCharacter(pc.FullChar, symbol.ProgressFull),
+		FullCharWhenFirst:  SymbolCharacter(pc.FullCharWhenFirst, symbol.ProgressFull),
+		FullCharWhenLast:   SymbolCharacter(pc.FullCharWhenLast, symbol.ProgressFull),
+		LastFullChar:       SymbolCharacter(pc.LastFullChar, symbol.ProgressFull),
+		EmptyChar:          SymbolCharacter(pc.EmptyChar, symbol.ProgressEmpty),
+		EmptyCharWhenFirst: SymbolCharacter(pc.EmptyCharWhenFirst, symbol.ProgressEmpty),
+		EmptyCharWhenLast:  SymbolCharacter(pc.EmptyCharWhenLast, symbol.ProgressEmpty),
+		FirstEmptyChar:     SymbolCharacter(pc.FirstEmptyChar, symbol.ProgressEmpty),
 	}
 }

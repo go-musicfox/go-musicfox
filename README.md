@@ -454,6 +454,67 @@ DLNA 引擎允许你将音乐投送到兼容 DLNA 的设备（如智能电视、
      不再回落到固定的 ANSI 颜色；所有内置主题均已显式配置这些颜色，可直接参考
    - 详细配置参见 [内置主题示例](./utils/filex/embed/themes/)
 
+#### 符号集（Symbol Preset）
+
+在配置文件中选择符号集，重启生效；符号集与配色主题相互独立：
+
+```toml
+[theme]
+symbolPreset = "nerd-font"
+```
+
+| 配置值 | 字体要求 | 展示方式 |
+| --- | --- | --- |
+| `unicode` | 支持常用 Unicode 的等宽字体 | 单色文本符号，操作图标统一单列，不混用彩色 emoji |
+| `nerd-font`（默认） | Nerd Font v3 等宽字体 | 原有 Material Design 图标与 Powerline 圆角分隔符 |
+| `ascii` | 普通等宽字体 | 使用 `*`、`+`、`-`、`v` 等基础符号，操作图标统一单列，不使用英文缩写 |
+
+符号集控制 musicfox 与 foxful-cli 自身的菜单操作、播放状态、收藏、返回、状态栏、
+通知、弹窗、表单、评论层级、启动动画、进度条、频谱和登录二维码。
+Glamour 的 Markdown 装饰，以及 bubbles、huh、Lipgloss table 内部生成的字符保持依赖默认值，
+不接入主题符号覆写；因此这些依赖内容在 ASCII 模式下仍可能含 Unicode。
+ASCII 模式使用字符密度表现频谱，以双列模块绘制二维码；二维码较大时可按页面提示在外部查看。
+歌名、歌词、评论和用户输入不作字符替换，选择 ASCII 不会把中文内容转成拼音或英文。
+
+主题文件支持 `[symbols]` 公共覆写，以及 `[symbols.nerd-font]`、`[symbols.unicode]`、
+`[symbols.ascii]` 的预设专用覆写；优先级为「内置预设 → 公共覆写 → 当前预设覆写」。
+普通图标可填写多个字符；省略键表示继承，`""` 表示隐藏，`" "` 表示保留一格空白。
+
+```toml
+# Place these tables in the selected theme file, not config.toml.
+[symbols]
+menuSelection = "=>"
+back = "<< 返回"
+playbackIdle = "[paused]"
+
+[symbols.nerd-font]
+favorite = "󰋑"
+unfavorite = "󰋕"
+
+[symbols.unicode]
+favorite = "[喜欢]"
+unfavorite = ""
+
+[symbols.ascii]
+back = "<<"
+favorite = "**"
+playbackIdle = "[paused]"
+```
+
+符号配置与配色共用同一主题，运行时切换主题会同步更新符号和布局；
+明暗变体共用这份符号配置，预设选择仍由 `config.toml` 的 `theme.symbolPreset` 控制。
+动作菜单、返回按钮、播放栏、评论等按显示宽度布局，不按字节数或字符个数估算。
+
+绘图单元、边框和密码掩码等必须满足单列网格约束；动画字符序列不能为空，
+每个字符必须占一列。盲文基值和二维码模块有编码及尺寸约束。
+未知键、控制字符、换行、ANSI 转义或非法尺寸会作为主题配置错误报告。
+ASCII 主题覆写必须只含可打印 ASCII；非 ASCII 的公共覆写应移入对应预设表。
+
+既有进度条、频谱和明暗主题分隔符的显式字符配置仍具有更高优先级；
+进度条与频谱字符留空时继承主题符号，主题分隔符省略时继承、显式 `""` 时隐藏。
+旧式绘图字符配置在 ASCII 模式下继续过滤非 ASCII 字符。
+完整符号清单、类型限制与示例见 [主题符号配置](docs/symbols.md)。
+
 </details>
 <details>
 <summary>

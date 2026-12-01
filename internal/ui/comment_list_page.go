@@ -11,7 +11,8 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mattn/go-runewidth"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
@@ -109,9 +110,11 @@ type CommentListPage struct {
 	likeX1    []int
 	listWidth int
 
-	bodyCache map[commentBodyKey]commentBodyEntry
-	bodyDark  bool
-	bodyTheme string
+	bodyCache     map[commentBodyKey]commentBodyEntry
+	bodyDark      bool
+	bodyTheme     string
+	bodySymbolGen uint64
+	bodyStyleGen  uint64
 
 	backBtnRowY   int
 	backBtnStartX int
@@ -312,7 +315,7 @@ func (p *CommentListPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd
 		mouse := msg.Mouse()
 		oldBackHovered, oldPointer, oldHoveredRow := p.backHovered, p.mousePointer, p.hovered
 		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
-		p.backHovered = mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth
+		p.backHovered = mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X)
 		p.hovered = p.rowAt(mouse.Y)
 		p.mousePointer = "default"
 		if p.backHovered || bcOver || p.hovered >= 0 {
@@ -328,7 +331,7 @@ func (p *CommentListPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd
 			if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
 				return newPage, p.netease.RerenderCmd(true)
 			}
-			if mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth {
+			if mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X) {
 				return p.netease.MustMain(), p.netease.RerenderCmd(true)
 			}
 			if row, ok := p.likeRowAt(mouse.X, mouse.Y); ok {
@@ -743,16 +746,18 @@ func (p *CommentListPage) setLikeHit(i, startX int) {
 	if row.kind != rowComment && row.kind != rowReply {
 		return
 	}
-	likesWidth := runewidth.StringWidth(commentLikesPlain(row.comment))
-	rightWidth := likesWidth
+	available := max(0, p.listWidth-lipgloss.Width(ansi.Truncate(pageSymbolPrefix(symbol.SelectionBar), p.listWidth, "")))
+	right := commentLikesPlain(row.comment)
 	if row.kind == rowReply {
+		available = max(0, available-lipgloss.Width(commentTreeConnector(symbol.TreeBranch)))
 		if t := commentTimeText(row.comment.Time); t != "" {
-			rightWidth += runewidth.StringWidth("  ·  " + t)
+			right += commentSeparator() + t
 		}
 	}
-	x0 := startX + p.listWidth - rightWidth
-	p.likeX0[i] = x0
-	p.likeX1[i] = x0 + likesWidth
+	rightWidth := lipgloss.Width(ansi.Truncate(right, available, ""))
+	likesWidth := lipgloss.Width(ansi.Truncate(commentLikesPlain(row.comment), rightWidth, ""))
+	p.likeX0[i] = startX + p.listWidth - rightWidth
+	p.likeX1[i] = p.likeX0[i] + likesWidth
 }
 
 func (p *CommentListPage) likeRowAt(x, y int) (int, bool) {
@@ -795,7 +800,7 @@ func (p *CommentListPage) View(a *model.App) string {
 	write(pageMenuTitleViewWithBackAtRow(a, main, &rowTop, p.menuTitle, p.backHovered, startX, commentTitleTargetRow(rowTop)))
 	lineCount = rowTop
 	p.backBtnRowY = rowTop
-	p.backBtnStartX = max(0, startX-pageBackButtonWidth)
+	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), startX)
 	write("\n\n")
 
 	pad := ""
@@ -809,9 +814,11 @@ func (p *CommentListPage) View(a *model.App) string {
 	write("\n\n")
 
 	p.viewportHeight = max(2, a.WindowHeight()-lineCount-1)
-	if dark := style.HasDarkBackground(); p.bodyDark != dark || p.bodyTheme != configs.GetCurrentMarkdownTheme(dark) {
+	if dark := style.HasDarkBackground(); p.bodyDark != dark || p.bodyTheme != configs.GetCurrentMarkdownTheme(dark) || p.bodySymbolGen != symbol.Generation() || p.bodyStyleGen != style.StyleGeneration() {
 		p.bodyDark = dark
 		p.bodyTheme = configs.GetCurrentMarkdownTheme(dark)
+		p.bodySymbolGen = symbol.Generation()
+		p.bodyStyleGen = style.StyleGeneration()
 		p.bodyCache = make(map[commentBodyKey]commentBodyEntry)
 	}
 	p.rowLines = make([][]string, len(p.rows))
@@ -887,9 +894,20 @@ func (p *CommentListPage) View(a *model.App) string {
 func (p *CommentListPage) summaryText() string {
 	text := model.Tf(MsgCommentSortSummary, commentSortName(p.sort))
 	if p.total > 0 {
-		text += " · " + model.Tf(MsgCommentTotal, p.total)
+		text += commentSeparator() + model.Tf(MsgCommentTotal, p.total)
 	}
 	return text
+}
+
+func commentSeparator() string {
+	if separator := symbol.Get(symbol.Separator); separator != "" {
+		return " " + separator + " "
+	}
+	return " "
+}
+
+func commentTreeConnector(key symbol.Key) string {
+	return symbol.Get(key) + strings.Repeat(symbol.Get(symbol.Horizontal), 2) + " "
 }
 
 func (p *CommentListPage) buildRowLines(i, width int) []string {
@@ -900,12 +918,13 @@ func (p *CommentListPage) buildRowLines(i, width int) []string {
 		selected = true
 	}
 	hovered := i == p.hovered && !selected
-	bar := "  "
+	marker := ansi.Truncate(pageSymbolPrefix(symbol.SelectionBar), max(0, width), "")
+	bar := strings.Repeat(" ", lipgloss.Width(marker))
 	switch {
 	case selected:
-		bar = ss.SelectedItem.UnsetBackground().Render("▌ ")
+		bar = ss.SelectedItem.UnsetBackground().Render(marker)
 	case hovered:
-		bar = ss.Muted.Render("▌ ")
+		bar = ss.Muted.Render(marker)
 	}
 	// Partial redraws must not inherit text attributes from terminal output.
 	bar = ansi.ResetStyle + bar
@@ -914,7 +933,7 @@ func (p *CommentListPage) buildRowLines(i, width int) []string {
 	switch row.kind {
 	case rowPost:
 		return []string{
-			bar + themePrimaryStyle().Render(truncateDisplay(iconComment+model.T(MsgCommentPostNew), max(1, width-2))),
+			bar + themePrimaryStyle().Render(truncateDisplay(pageSymbolPrefix(symbol.Comment)+model.T(MsgCommentPostNew), max(0, width-lipgloss.Width(bar)))),
 			spacer,
 		}
 	case rowComment:
@@ -954,29 +973,29 @@ func (p *CommentListPage) controlLine(row commentRow, bar string, width int, tex
 			text = model.T(MsgCommentViewMoreReplies)
 		}
 	}
-	connector := style.CurrentStyleSet().Subtitle.Render("└── ")
-	return bar + connector + textStyle.Render(truncateDisplay(text, max(1, width-6)))
+	connector := style.CurrentStyleSet().Subtitle.Render(commentTreeConnector(symbol.TreeLast))
+	return ansi.Truncate(bar+connector+textStyle.Render(truncateDisplay(text, max(0, width-lipgloss.Width(bar)-lipgloss.Width(connector)))), max(0, width), "")
 }
 
 func (p *CommentListPage) commentBlock(c structs.Comment, bar string, width int, ss style.StyleSet) []string {
 	lines := []string{p.headerLine(c, bar, width, ss)}
-	bodyWidth := max(20, width-2-2)
+	bodyWidth := max(1, width-lipgloss.Width(bar)-2)
 	body, truncated := p.commentBody(c, bodyWidth)
 	for _, line := range body {
-		lines = append(lines, bar+"  "+line)
+		lines = append(lines, ansi.Truncate(bar+"  "+line, max(0, width), ""))
 	}
 	if truncated {
-		lines = append(lines, bar+"  "+ss.Muted.Render(model.T(MsgCommentPreviewMore)))
+		lines = append(lines, ansi.Truncate(bar+"  "+ss.Muted.Render(model.T(MsgCommentPreviewMore)), max(0, width), ""))
 	}
 	return lines
 }
 
 func (p *CommentListPage) headerLine(c structs.Comment, bar string, width int, ss style.StyleSet) string {
-	return bar + commentHeaderText(c, max(1, width-2), ss)
+	return bar + commentHeaderText(c, max(0, width-lipgloss.Width(bar)), ss)
 }
 
 func commentLikesPlain(c structs.Comment) string {
-	return fmt.Sprintf("%s%d", iconHeartFilled, c.LikedCount)
+	return pageSymbolPrefix(symbol.Favorite) + fmt.Sprintf("%d", c.LikedCount)
 }
 
 // commentLikesStyled 在已点赞时用 liked 样式渲染心形，计数仍使用 base。
@@ -985,7 +1004,7 @@ func commentLikesStyled(c structs.Comment, base, liked lipgloss.Style) string {
 	if c.Liked {
 		heartStyle = liked
 	}
-	return heartStyle.Render(iconHeartFilled) + base.Render(fmt.Sprintf("%d", c.LikedCount))
+	return heartStyle.Render(pageSymbolPrefix(symbol.Favorite)) + base.Render(fmt.Sprintf("%d", c.LikedCount))
 }
 
 // commentHeaderText 渲染「作者 · 时间 · IP · 回复上下文」并按宽度把点赞数右对齐。
@@ -1006,26 +1025,27 @@ func commentHeaderText(c structs.Comment, width int, ss style.StyleSet) string {
 	}
 	metaText := ""
 	if len(metaParts) > 0 {
-		metaText = " · " + strings.Join(metaParts, " · ")
+		separator := commentSeparator()
+		metaText = separator + strings.Join(metaParts, separator)
 	}
 	rightText := commentLikesPlain(c)
 
-	avail := max(1, width)
-	rightWidth := runewidth.StringWidth(rightText)
-	leftBudget := max(1, avail-rightWidth-1)
-	if runewidth.StringWidth(author) > leftBudget {
-		author = runewidth.Truncate(author, leftBudget, "…")
+	avail := max(0, width)
+	rightWidth := lipgloss.Width(ansi.Truncate(rightText, avail, ""))
+	leftBudget := max(0, avail-rightWidth-1)
+	if lipgloss.Width(author) > leftBudget {
+		author = truncateDisplay(author, leftBudget)
 		metaText = ""
 	} else if metaText != "" {
-		metaBudget := leftBudget - runewidth.StringWidth(author)
+		metaBudget := leftBudget - lipgloss.Width(author)
 		if metaBudget <= 0 {
 			metaText = ""
-		} else if runewidth.StringWidth(metaText) > metaBudget {
-			metaText = runewidth.Truncate(metaText, metaBudget, "…")
+		} else if lipgloss.Width(metaText) > metaBudget {
+			metaText = truncateDisplay(metaText, metaBudget)
 		}
 	}
-	leftWidth := runewidth.StringWidth(author) + runewidth.StringWidth(metaText)
-	spaces := max(1, avail-leftWidth-rightWidth)
+	leftWidth := lipgloss.Width(author) + lipgloss.Width(metaText)
+	spaces := max(0, avail-leftWidth-rightWidth)
 
 	underlineColor := ss.Muted.GetForeground()
 	if _, noColor := underlineColor.(lipgloss.NoColor); noColor {
@@ -1047,7 +1067,7 @@ func commentHeaderText(c structs.Comment, width int, ss style.StyleSet) string {
 	return authorStyle.Render(author) +
 		metaStyle.Render(metaText) +
 		gapStyle.Render(strings.Repeat(" ", spaces)) +
-		commentLikesStyled(c, rightStyle, heartStyle)
+		ansi.Truncate(commentLikesStyled(c, rightStyle, heartStyle), rightWidth, "")
 }
 
 // replyLine 将楼中楼回复压成单行：作者 回复 @xxx: 内容 … 点赞/时间。
@@ -1064,19 +1084,20 @@ func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss
 
 	rightPlain := commentLikesPlain(c)
 	if t := commentTimeText(c.Time); t != "" {
-		rightPlain += "  ·  " + t
+		rightPlain += commentSeparator() + t
 	}
 	rightStyled := commentLikesStyled(c, ss.Muted, ss.Error)
 	if t := commentTimeText(c.Time); t != "" {
-		rightStyled += ss.Muted.Render("  ·  " + t)
+		rightStyled += ss.Muted.Render(commentSeparator() + t)
 	}
 
-	avail := max(1, width-6) // 左侧 "├── " 占四格
-	rightWidth := runewidth.StringWidth(rightPlain)
-	leftBudget := max(1, avail-rightWidth-2)
+	connector := commentTreeConnector(symbol.TreeBranch)
+	avail := max(0, width-lipgloss.Width(bar)-lipgloss.Width(connector))
+	rightWidth := lipgloss.Width(ansi.Truncate(rightPlain, avail, ""))
+	leftBudget := max(0, avail-rightWidth-2)
 
 	fixedPlain := author + ctx + " "
-	fixedWidth := runewidth.StringWidth(fixedPlain)
+	fixedWidth := lipgloss.Width(fixedPlain)
 	var (
 		left      string
 		leftWidth int
@@ -1084,30 +1105,30 @@ func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss
 	if fixedWidth <= leftBudget {
 		// 只截断正文，保留作者与“回复 @xxx”的样式。
 		if contentBudget := leftBudget - fixedWidth; contentBudget > 0 {
-			content = runewidth.Truncate(content, contentBudget, "…")
+			content = truncateDisplay(content, contentBudget)
 		} else {
 			content = ""
 		}
-		leftWidth = fixedWidth + runewidth.StringWidth(content)
+		leftWidth = fixedWidth + lipgloss.Width(content)
 		left = themePrimaryStyle().Render(author) +
 			ss.Subtitle.Render(ctx) +
 			ss.MenuItem.Render(" "+content)
 	} else {
 		// 极端情况下作者/回复对象本身就超长：优先保留作者样式。
-		ctxWidth := runewidth.StringWidth(ctx)
+		ctxWidth := lipgloss.Width(ctx)
 		if ctxWidth+1 < leftBudget {
-			author = runewidth.Truncate(author, leftBudget-ctxWidth-1, "…")
-			leftWidth = runewidth.StringWidth(author) + ctxWidth
+			author = truncateDisplay(author, leftBudget-ctxWidth-1)
+			leftWidth = lipgloss.Width(author) + ctxWidth
 			left = themePrimaryStyle().Render(author) + ss.Subtitle.Render(ctx)
 		} else {
-			fixed := runewidth.Truncate(fixedPlain, leftBudget, "…")
-			leftWidth = runewidth.StringWidth(fixed)
+			fixed := truncateDisplay(fixedPlain, leftBudget)
+			leftWidth = lipgloss.Width(fixed)
 			left = ss.MenuItem.Render(fixed)
 		}
 	}
 
-	spaces := max(1, avail-leftWidth-rightWidth)
-	return bar + ss.Subtitle.Render("├── ") + left + strings.Repeat(" ", spaces) + rightStyled
+	spaces := max(0, avail-leftWidth-rightWidth)
+	return ansi.Truncate(bar+ss.Subtitle.Render(connector)+left+strings.Repeat(" ", spaces)+ansi.Truncate(rightStyled, rightWidth, ""), max(0, width), "")
 }
 
 func (p *CommentListPage) commentBody(c structs.Comment, width int) ([]string, bool) {
@@ -1230,9 +1251,7 @@ func renderMarkdownLines(content string, width, maxLines int) ([]string, bool) {
 	if content == "" {
 		return nil, false
 	}
-	if width < 20 {
-		width = 20
-	}
+	width = max(1, width)
 	md := model.NewMarkdown(content,
 		model.WithMarkdownWordWrap(width),
 		model.WithMarkdownDarkStyle(configs.GetCurrentMarkdownTheme(true)),
@@ -1265,10 +1284,10 @@ func normalizeMarkdownLines(lines []string, width int) []string {
 			continue
 		}
 		// Glamour 会把行尾补成带样式的空格，按可见宽度裁掉，避免整块背景铺满。
-		line = ansi.Truncate(line, runewidth.StringWidth(visible), "")
+		line = ansi.Truncate(line, lipgloss.Width(visible), "")
 		// 兜底：超长不可折行 token 不能撑破固定阅读列。
-		if runewidth.StringWidth(visible) > width {
-			line = ansi.Truncate(line, width, "…")
+		if lipgloss.Width(visible) > width {
+			line = truncateDisplay(line, width)
 		}
 		out = append(out, line)
 	}
@@ -1327,11 +1346,7 @@ func commentFlat(content string) string {
 
 func commentOneLine(content string) string {
 	content = commentFlat(content)
-	runes := []rune(content)
-	if len(runes) > commentOneLineLimit {
-		return string(runes[:commentOneLineLimit]) + "…"
-	}
-	return content
+	return truncateDisplay(content, commentOneLineLimit)
 }
 
 func commentTimeText(ms int64) string {
@@ -1393,5 +1408,5 @@ func truncateDisplay(text string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	return runewidth.Truncate(text, width, "…")
+	return ansi.Truncate(text, width, ansi.Truncate(symbol.Get(symbol.Ellipsis), width, ""))
 }

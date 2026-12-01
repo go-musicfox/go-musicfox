@@ -6,12 +6,14 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 func TestStyleSubListMenuMapsParentAndChildren(t *testing.T) {
@@ -263,16 +265,16 @@ func TestStylePreferencePageOverflowArrows(t *testing.T) {
 	})
 
 	view := page.View(app)
-	if !strings.Contains(view, "↓") {
+	if !strings.Contains(view, symbol.Get(symbol.Down)) {
 		t.Fatal("bottom overflow arrow missing")
 	}
-	if strings.Contains(view, "↑") {
+	if strings.Contains(view, symbol.Get(symbol.Up)) {
 		t.Fatal("top overflow arrow should be hidden at the list start")
 	}
 
 	_, _ = page.multi.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 	view = page.View(app)
-	if !strings.Contains(view, "↑") {
+	if !strings.Contains(view, symbol.Get(symbol.Up)) {
 		t.Fatal("top overflow arrow missing after scrolling to the end")
 	}
 }
@@ -398,7 +400,7 @@ func TestStylePreferencePageResizeKeepsCursorVisible(t *testing.T) {
 					t.Fatalf("line %d width = %d, want <= %d: %q", i, width, size.width, line)
 				}
 			}
-			if !strings.Contains(view, "> [x] "+tags[8].Name) {
+			if !strings.Contains(view, stylePreferenceSelector()+stylePreferencePrefix(true)+tags[8].Name) {
 				t.Fatalf("selected cursor is no longer visible after resize:\n%s", view)
 			}
 			if len(page.selected) != 1 || page.selected[0] != tags[8].TagID {
@@ -423,7 +425,7 @@ func TestStylePreferencePageResizeKeepsCursorVisible(t *testing.T) {
 				t.Fatalf("tag hitbox does not match the resized row:\n%s", view)
 			}
 			_, _ = page.Update(tea.MouseClickMsg{X: wantStart, Y: page.multiRowY, Button: tea.MouseLeft}, app)
-			selected := strings.Contains(lines[page.multiRowY], "[x]")
+			selected := strings.Contains(lines[page.multiRowY], stylePreferencePrefix(true))
 			found := false
 			for _, id := range page.selected {
 				found = found || id == tags[first].TagID
@@ -510,4 +512,45 @@ func TestMainMenuHardcodedActionIndexes(t *testing.T) {
 		}
 	}
 	t.Fatal("main menu does not contain 曲风推荐")
+}
+
+func TestStylePreferenceRuntimePrefixesKeepCursorAndSelection(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	tags := make([]ne.StyleRecommendTag, 15)
+	for i := range tags {
+		tags[i] = ne.StyleRecommendTag{TagID: int64(i + 1), Name: fmt.Sprintf("tag%02d", i)}
+	}
+	page := NewStylePreferencePage(n, nil, ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{{ID: 1, Name: "曲风", Tags: tags}},
+		CategoryID: 1, SelectedTagIDs: []int64{15},
+	})
+	page.multi.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+	for _, mark := range []string{"中e\u0301>>", ""} {
+		activatePageTestSymbols(t, map[string]string{"inputPrompt": mark, "checkbox": mark, "genre": "", "up": "UP", "down": "DOWN"})
+		for _, width := range []int{8, 40} {
+			app.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+			view := page.View(app)
+			if hovered, ok := page.multi.Hovered(); !ok || hovered != 15 {
+				t.Fatalf("runtime prefix changed cursor: %d (%v)", hovered, ok)
+			}
+			if len(page.selected) != 1 || page.selected[0] != 15 {
+				t.Fatalf("runtime prefix changed selection: %v", page.selected)
+			}
+			first, last, ok := page.visibleTagBounds(page.multi.View())
+			if !ok || first > 14 || last != 14 {
+				t.Fatalf("width=%d prefix=%q lost cursor row: %d-%d (%v)", width, mark, first, last, ok)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if got := lipgloss.Width(line); got > width {
+					t.Errorf("width=%d prefix=%q rendered %d cells", width, mark, got)
+				}
+			}
+			if width == 40 && !strings.Contains(ansi.Strip(view), "tag14") {
+				t.Fatal("selected tag disappeared after changing symbols")
+			}
+		}
+		if mark == "" && (stylePreferenceSelector() != "" || stylePreferencePrefix(true) != "" || stylePreferencePrefix(false) != "") {
+			t.Fatal("hidden selector/checkbox left a prefix gap")
+		}
+	}
 }

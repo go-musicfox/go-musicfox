@@ -1,0 +1,91 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/anhoder/foxful-cli/model"
+	"github.com/anhoder/foxful-cli/style"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
+
+	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/symbol"
+)
+
+type presetSongInfoState struct {
+	songInfoTestState
+	state types.State
+}
+
+func (s presetSongInfoState) State() types.State { return s.state }
+
+func TestSymbolPresetPlaybarWidthsAndHitRegions(t *testing.T) {
+	previous := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previous); style.SetStyleSet(style.DefaultStyleSet()) })
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		for _, width := range []int{1, 3, 8, 19, 40, 80} {
+			for _, centered := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/width%d/centered%t", preset, width, centered), func(t *testing.T) {
+					symbol.SetPreset(preset)
+					app, n := newFormPageTestApp(t, func(opts *model.Options) { opts.CenterEverything = centered })
+					_, _ = app.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+					main := app.MustMain()
+					for _, state := range []types.State{types.Playing, types.Paused, types.Stopped} {
+						s := presetSongInfoState{songInfoTestState: songInfoTestState{song: structs.Song{Id: 1, Name: "界A界B界C", Artists: []structs.Artist{{Name: "Artist"}}}}, state: state}
+						renderer := NewSongInfoRenderer(n, s)
+						view, _ := renderer.View(app, main)
+						line := strings.Split(ansi.Strip(view), "\n")[0]
+						if got := runewidth.StringWidth(line); got != width {
+							t.Fatalf("rendered width = %d, want %d: %q", got, width, line)
+						}
+						regions := playbarRegions(s, main.MenuStartColumn(), width, centered)
+						for _, region := range regions {
+							if region.end <= region.start {
+								continue
+							}
+							if region.start < 0 || region.end > width {
+								t.Fatalf("out of bounds region %+v", region)
+							}
+							for x := region.start; x < region.end; x++ {
+								if got := playbarElementAt(regions, x); got != region.element {
+									t.Fatalf("hit %d = %v, want %v", x, got, region.element)
+								}
+							}
+						}
+						for _, tc := range []struct {
+							element PlaybarElement
+							text    string
+						}{{PlaybarElementState, playbarStateText(state)}, {PlaybarElementHeart, playbarFavoriteText()}, {PlaybarElementSongName, s.song.Name}, {PlaybarElementArtist, "Artist"}} {
+							index := strings.Index(line, tc.text)
+							if index >= 0 {
+								x := runewidth.StringWidth(line[:index])
+								if got := playbarElementAt(regions, x); got != tc.element {
+									t.Fatalf("visible %q at %d hits %v, want %v: %q regions=%+v", tc.text, x, got, tc.element, line, regions)
+								}
+							}
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSymbolPresetChangeInvalidatesPlaybackCaches(t *testing.T) {
+	previous := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previous) })
+	app, n := newFormPageTestApp(t)
+	s := songInfoTestState{song: structs.Song{Id: 1, Name: "Song"}}
+	r := NewSongInfoRenderer(n, s)
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		symbol.SetPreset(preset)
+		view, _ := r.View(app, app.MustMain())
+		if !strings.Contains(ansi.Strip(view), playbarFavoriteText()) {
+			t.Fatalf("stale %s playback symbols: %q", preset, view)
+		}
+	}
+}

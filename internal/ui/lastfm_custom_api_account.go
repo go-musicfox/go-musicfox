@@ -10,7 +10,9 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 const LastfmCustomApiPageType model.PageType = "lastfm_custom_api"
@@ -70,7 +72,7 @@ func newLastfmCustomApiPage(netease *Netease) *LastfmCustomApiPage {
 	secretInput := textinput.New()
 	secretInput.Placeholder = " Secret"
 	secretInput.EchoMode = textinput.EchoPassword
-	secretInput.EchoCharacter = '•'
+	secretInput.EchoCharacter = symbol.Rune(symbol.Password)
 	secretInput.CharLimit = 32
 	secretInput.SetStyles(pageInputStyles())
 
@@ -110,7 +112,7 @@ func (l *LastfmCustomApiPage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 		oldPointer := l.mousePointer
 
 		breadcrumbChanged, breadcrumbHovered := pageBreadcrumbMotion(a, mainPage, mouse.X, mouse.Y)
-		l.backBtnHovered = mouse.Y == l.backBtnRowY && mouse.X >= l.backBtnStartX && mouse.X < l.backBtnStartX+pageBackButtonWidth
+		l.backBtnHovered = mouse.Y == l.backBtnRowY && pageBackButtonHit(a.WindowWidth(), l.backBtnStartX, mouse.X)
 		l.hoveredInput = -1
 		if mouse.X >= l.inputStartX && mouse.X <= l.inputEndX {
 			switch mouse.Y {
@@ -154,7 +156,7 @@ func (l *LastfmCustomApiPage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 			l.tips = ""
 			return newPage, l.netease.RerenderCmd(true)
 		}
-		if mouse.Y == l.backBtnRowY && mouse.X >= l.backBtnStartX && mouse.X < l.backBtnStartX+pageBackButtonWidth {
+		if mouse.Y == l.backBtnRowY && pageBackButtonHit(a.WindowWidth(), l.backBtnStartX, mouse.X) {
 			l.tips = ""
 			return mainPage, l.netease.RerenderCmd(true)
 		}
@@ -233,6 +235,9 @@ func (l *LastfmCustomApiPage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 }
 
 func (l *LastfmCustomApiPage) View(a *model.App) string {
+	inputStyles := pageInputStyles()
+	refreshPageInput(&l.keyInput, inputStyles)
+	refreshPageInput(&l.secretInput, inputStyles)
 	var (
 		builder  strings.Builder
 		top      int
@@ -254,7 +259,7 @@ func (l *LastfmCustomApiPage) View(a *model.App) string {
 	topBefore := top
 	write(pageMenuTitleViewWithBack(a, mainPage, &top, l.menuTitle, l.backBtnHovered))
 	l.backBtnRowY = pageMenuTitleRow(a, mainPage, topBefore)
-	l.backBtnStartX = max(0, mainPage.MenuStartColumn()-pageBackButtonWidth)
+	l.backBtnStartX = pageBackButtonStart(a.WindowWidth(), mainPage.MenuStartColumn())
 	write("\n\n")
 
 	l.inputStartX = max(0, mainPage.MenuStartColumn())

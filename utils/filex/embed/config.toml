@@ -59,10 +59,10 @@ style = "oscilloscope"
 # 声道模式：dual(左右声道分开显示，默认) / mono(左右声道合并显示)
 channelMode = "mono"
 
-# bar / mirror_bar 样式字符（仅使用首个 Unicode 字符）
-barHalfBlock = "▌"
-barFullBlock = "█"
-barEmptyBlock = " "
+# Character overrides use the first single-column character; empty follows symbolPreset.
+barHalfBlock = ""
+barFullBlock = ""
+barEmptyBlock = ""
 barVerticalGradient = false
 # 启用条间水平渐变（每条独立颜色，默认false）
 barHorizontalGradient = false
@@ -72,36 +72,37 @@ showIdleBarHeads = false
 barOrientation = "bottom"
 
 # mirror_bar 样式字符（留空则沿用 bar 对应项）
-mirrorBarHalfBlock = "▌"
-mirrorBarFullBlock = "█"
+mirrorBarHalfBlock = ""
+mirrorBarFullBlock = ""
 mirrorBarEmptyBlock = ""
 
 # line 样式：braille(盲文，细腻) / block(块字符，醒目)
 lineMode = "braille"
 # 波段交叉点：满格
-lineFullBlock = "•"
-# 插值线段：下半角，纵向填充分层
-lineHalfBlock = "•"
+lineFullBlock = ""
+# Interpolated segments follow the selected symbol preset.
+lineHalfBlock = ""
+# Preserve the existing dotted background in block mode; ASCII falls back to space.
 lineEmptyBlock = "•"
 
 # dot 样式：braille(盲文，细腻) / block(块字符，醒目)
 dotMode = "braille"
-dotFullBlock = "•"
-dotHalfBlock = "•"
-dotEmptyBlock = " "
+dotFullBlock = ""
+dotHalfBlock = ""
+dotEmptyBlock = ""
 
 # oscilloscope 示波器样式：braille(盲文，细腻) / block(块字符，醒目)
 oscilloscopeMode = "braille"
 oscilloscopeScatter = false
-oscilloscopeFullBlock = "█"
-oscilloscopeHalfBlock = "▌"
-oscilloscopeEmptyBlock = " "
+oscilloscopeFullBlock = ""
+oscilloscopeHalfBlock = ""
+oscilloscopeEmptyBlock = ""
 
 # vectorscope 向量示波器样式：braille(盲文，细腻) / block(块字符，醒目)
 vectorscopeMode = "braille"
-vectorscopeFullBlock = "•"
-vectorscopeHalfBlock = "•"
-vectorscopeEmptyBlock = " "
+vectorscopeFullBlock = ""
+vectorscopeHalfBlock = ""
+vectorscopeEmptyBlock = ""
 
 # spectrogram 滚动频谱图设置
 # 滚动速度（1=慢, 10=快，默认4）
@@ -246,10 +247,13 @@ neteaseCookie = ""
 # 活跃主题名称（对应主题文件中的 name 字段，默认 "Default"）
 # 主题文件存放于 embed/themes/（内置）和 ~/.config/go-musicfox/themes/（用户自定义）
 activeTheme = "Default"
+# Semantic symbol set: nerd-font (default, Nerd Font v3), unicode (no special font), ascii.
+# Preset changes apply after restart. Theme files can override keys in [symbols] and [symbols.<preset>].
+symbolPreset = "nerd-font"
 # 是否在界面顶部显示标题
 showTitle = true
-# 菜单加载时显示的提示文字
-loadingText = "[加载中...]"
+# Loading text override; empty uses the symbol preset.
+loadingText = ""
 # 是否使用双列布局（需要等宽字体以获得最佳体验）
 doubleColumn = true
 # 菜单行数是否根据终端高度动态变化
@@ -274,16 +278,16 @@ accessibleMode = false
 # 进度条渲染模式
 # 可选: "smooth"(平滑，默认), "wave"(波浪), "glow"(发光)
 renderMode = "smooth"
-# 进度条已加载字符
-fullChar = "#"
-fullCharWhenFirst = "#"
-fullCharWhenLast = "#"
-lastFullChar = "#"
-# 进度条未加载字符
-emptyChar = "·"
-emptyCharWhenFirst = "·"
-emptyCharWhenLast = "·"
-firstEmptyChar = "·"
+# Character overrides; empty follows symbolPreset.
+fullChar = ""
+fullCharWhenFirst = ""
+fullCharWhenLast = ""
+lastFullChar = ""
+# Empty-track character overrides.
+emptyChar = ""
+emptyCharWhenFirst = ""
+emptyCharWhenLast = ""
+firstEmptyChar = ""
 
 
 # 下载、缓存等文件存储相关配置

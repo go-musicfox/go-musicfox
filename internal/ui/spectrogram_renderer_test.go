@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 func TestSpectrogramAdvanceScrollIsTimeBased(t *testing.T) {
@@ -73,6 +75,82 @@ func TestSpectrogramScrollAndDrawMovesHistory(t *testing.T) {
 			if r.history[row][col] != 0 {
 				t.Fatalf("history[%d][%d] = %d, want 0 after full-width scroll", row, col, r.history[row][col])
 			}
+		}
+	}
+}
+
+func TestSpectrogramPresetsPreserveIntensityAndDimensions(t *testing.T) {
+	previousPreset := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previousPreset) })
+	const width, height = 9, 3
+	renderer := &SpectrogramRenderer{history: make([][]byte, height)}
+	for row := range renderer.history {
+		renderer.history[row] = make([]byte, width)
+	}
+	// Switch presets on the same renderer to cover cached ramps and history.
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		t.Run(string(preset), func(t *testing.T) {
+			symbol.SetPreset(preset)
+			for row := range renderer.history {
+				clear(renderer.history[row])
+			}
+			quiet := renderer.render(width, height)
+			rows := assertVisualizerDimensions(t, strings.TrimPrefix(quiet, strings.Repeat("\n", SpectrumVerticalPadding)), width, height, preset)
+			for _, row := range rows {
+				if row != "         " {
+					t.Fatalf("silent history is not blank: %q", row)
+				}
+			}
+			for row := range renderer.history {
+				copy(renderer.history[row], []byte{0, 32, 64, 96, 128, 160, 192, 224, 255})
+			}
+			active := renderer.render(width, height)
+			rows = assertVisualizerDimensions(t, strings.TrimPrefix(active, strings.Repeat("\n", SpectrumVerticalPadding)), width, height, preset)
+			for _, row := range rows {
+				cells := []rune(row)
+				if cells[0] != ' ' || cells[width-1] == ' ' {
+					t.Fatalf("intensity endpoints lost: %q", row)
+				}
+				distinct := map[rune]bool{}
+				for _, cell := range cells {
+					distinct[cell] = true
+				}
+				if len(distinct) < 5 {
+					t.Fatalf("intensity gradient collapsed: %q", row)
+				}
+			}
+		})
+	}
+}
+
+func TestSpectrogramResolvedRampsUpdateWithinPreset(t *testing.T) {
+	previousSymbols := symbol.Current()
+	t.Cleanup(func() { symbol.Activate(previousSymbols) })
+	renderer := &SpectrogramRenderer{history: [][]byte{{0, 64, 128, 192, 255}}}
+	for _, test := range []struct {
+		preset symbol.Preset
+		ramp   string
+		want   string
+	}{
+		{symbol.Unicode, " ░▒▓█", " ░▒▓█"},
+		{symbol.Unicode, " .oO#", " .oO#"},
+		{symbol.NerdFont, " ░▒▓█", " ░▒▓█"},
+		{symbol.NerdFont, " .oO#", " .oO#"},
+		{symbol.ASCII, " .oO#", " .oO#"},
+		{symbol.ASCII, " -+*X", " -+*X"},
+		{symbol.ASCII, "~", "~~~~~"},
+	} {
+		set, err := symbol.Resolve(test.preset, map[string]string{"spectrogramLevels": " abcZ"}, map[string]string{
+			"spectrogramLevels": test.ramp,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		symbol.Activate(set)
+		view := strings.TrimPrefix(renderer.render(5, 1), strings.Repeat("\n", SpectrumVerticalPadding))
+		rows := assertVisualizerDimensions(t, view, 5, 1, test.preset)
+		if rows[0] != test.want {
+			t.Fatalf("%s ramp %q rendered %q, want %q", test.preset, test.ramp, rows[0], test.want)
 		}
 	}
 }

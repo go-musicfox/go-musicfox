@@ -17,6 +17,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 )
 
@@ -43,11 +45,11 @@ func TestStandaloneFormsUseLocalizedSubmitText(t *testing.T) {
 	}
 }
 
-func TestStandaloneFormFocusedStylesUsePrimaryColor(t *testing.T) {
+func TestStandaloneFormFocusedStylesUseThemeColor(t *testing.T) {
 	_, netease := newFormPageTestApp(t)
 	search := NewSearchPage(netease)
 	login := NewLoginPage(netease)
-	want := util.GetPrimaryColor()
+	want := themePrimaryStyle().GetForeground()
 
 	inputs := map[string]struct {
 		styles focusedInputStyles
@@ -59,16 +61,16 @@ func TestStandaloneFormFocusedStylesUsePrimaryColor(t *testing.T) {
 	}
 	for name, input := range inputs {
 		t.Run(name, func(t *testing.T) {
-			if input.styles.text != want {
+			if !colorsEqual(input.styles.text, want) {
 				t.Errorf("focused text color = %v, want primary %v", input.styles.text, want)
 			}
-			if input.styles.prompt != want {
+			if !colorsEqual(input.styles.prompt, want) {
 				t.Errorf("focused prompt color = %v, want primary %v", input.styles.prompt, want)
 			}
-			if input.styles.placeholder == want {
+			if colorsEqual(input.styles.placeholder, want) {
 				t.Errorf("focused placeholder color = primary %v, want non-highlighted", want)
 			}
-			if input.styles.cursor != want {
+			if !colorsEqual(input.styles.cursor, want) {
 				t.Errorf("cursor color = %v, want primary %v", input.styles.cursor, want)
 			}
 		})
@@ -194,8 +196,8 @@ func TestFocusedFormPromptsContainNoANSI(t *testing.T) {
 			if stripped := ansi.Strip(prompt); prompt != stripped {
 				t.Fatalf("focused prompt contains ANSI control sequences: %q", prompt)
 			}
-			if prompt != "> " {
-				t.Fatalf("focused prompt = %q, want plain > prompt", prompt)
+			if prompt != pageInputPrompt() {
+				t.Fatalf("focused prompt = %q, want plain %q", prompt, pageInputPrompt())
 			}
 		})
 	}
@@ -357,12 +359,12 @@ func TestQRLoginPageMenuTitleHasClickableBackButton(t *testing.T) {
 	from := NewLoginPage(netease)
 	page := NewQRLoginPage(netease, from, nil)
 	view := page.View(app)
-	if row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), app.WindowHeight()); !strings.Contains(ansi.Strip(strings.Split(view, "\n")[row]), "←") {
+	if row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), app.WindowHeight()); !strings.Contains(ansi.Strip(strings.Split(view, "\n")[row]), symbol.Get(symbol.Back)) {
 		t.Fatal("QR login menu title does not contain a back button")
 	}
 
 	backRow := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), app.WindowHeight())
-	backX := max(0, netease.MustMain().MenuStartColumn()-pageBackButtonWidth)
+	backX := max(0, netease.MustMain().MenuStartColumn()-pageBackButtonWidth())
 	next, _ := page.Update(tea.MouseClickMsg(tea.Mouse{X: backX, Y: backRow, Button: tea.MouseLeft}), app)
 	if next != from {
 		t.Fatalf("back button returned %T, want originating login page", next)
@@ -415,7 +417,7 @@ func focusedInputStylesOf(input textinput.Model) focusedInputStyles {
 	}
 }
 
-func newFormPageTestApp(t *testing.T) (*model.App, *Netease) {
+func newFormPageTestApp(t *testing.T, options ...model.WithOption) (*model.App, *Netease) {
 	t.Helper()
 
 	previousConfig := configs.AppConfig
@@ -428,6 +430,9 @@ func newFormPageTestApp(t *testing.T) (*model.App, *Netease) {
 	opts.WhetherDisplayTitle = true
 	opts.MainMenu = &pageLayoutTestMenu{}
 	opts.MainMenuTitle = &model.MenuItem{Title: "Main"}
+	for _, option := range options {
+		option(opts)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	opts.TeaOptions = []tea.ProgramOption{
@@ -443,4 +448,112 @@ func newFormPageTestApp(t *testing.T) (*model.App, *Netease) {
 	}
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	return app, &Netease{App: app}
+}
+
+func activatePageTestSymbols(t *testing.T, overrides map[string]string) {
+	t.Helper()
+	previous := symbol.Current()
+	set, err := symbol.Resolve(symbol.Unicode, overrides, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	symbol.Activate(set)
+	t.Cleanup(func() { symbol.Activate(previous) })
+}
+
+func TestOpenFormsRefreshSymbolsAndStyles(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	previousStyle := style.CurrentStyleSet()
+	t.Cleanup(func() { style.SetStyleSet(previousStyle) })
+	search := NewSearchPage(n)
+	login := NewLoginPage(n)
+	lastfm := NewLastfmAuthPage(n)
+	custom := newLastfmCustomApiPage(n)
+	comment := NewCommentInputPage(n, CommentTarget{}, nil)
+	search.wordsInput.SetValue("Ae\u0301中B")
+	login.passwordInput.SetValue("secret")
+	for _, prompt := range []string{"前e\u0301>>", ""} {
+		activatePageTestSymbols(t, map[string]string{"inputPrompt": prompt, "password": "#"})
+		ss := style.CurrentStyleSet()
+		ss.Symbols = symbol.Current()
+		ss.SelectedItem = lipgloss.NewStyle().Foreground(lipgloss.Color("#12AB34"))
+		style.SetStyleSet(ss)
+		search.View(app)
+		login.View(app)
+		lastfm.View(app)
+		custom.View(app)
+		comment.View(app)
+		want := prompt
+		if prompt != "" {
+			want += " "
+		}
+		for name, input := range map[string]textinput.Model{
+			"search": search.wordsInput, "account": login.accountInput, "password": login.passwordInput,
+			"cookie": login.cookieInput, "lastfm": lastfm.accountInput, "lastfm password": lastfm.passwordInput,
+			"api key": custom.keyInput, "api secret": custom.secretInput, "comment": comment.input,
+		} {
+			if input.Prompt != want {
+				t.Errorf("%s prompt=%q, want %q", name, input.Prompt, want)
+			}
+			if !colorsEqual(input.Styles().Focused.Prompt.GetForeground(), lipgloss.Color("#12AB34")) {
+				t.Errorf("%s prompt retained previous theme", name)
+			}
+		}
+		if login.passwordInput.EchoCharacter != '#' || lastfm.passwordInput.EchoCharacter != '#' || custom.secretInput.EchoCharacter != '#' {
+			t.Fatal("password mask retained previous theme")
+		}
+		x := search.inputStartX + lipgloss.Width(want) + 2
+		search.Update(tea.MouseClickMsg{X: x, Y: search.inputRowY, Button: tea.MouseLeft}, app)
+		if got := search.wordsInput.Position(); got != 3 {
+			t.Errorf("cursor after combining character=%d, want rune offset 3", got)
+		}
+		if got := login.passwordInput.Value(); got != "secret" {
+			t.Fatalf("theme switch changed password: %q", got)
+		}
+	}
+}
+
+func TestBackControlHitboxUsesVisibleCells(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	for _, back := range []string{"返回e\u0301>>", ""} {
+		activatePageTestSymbols(t, map[string]string{"back": back})
+		for _, width := range []int{1, 3, 12} {
+			app.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+			page := NewSearchPage(n)
+			view := page.View(app)
+			line := strings.Split(ansi.Strip(view), "\n")[page.backBtnRowY]
+			if got := lipgloss.Width(line); got > width {
+				t.Fatalf("back=%q width=%d rendered %d cells", back, width, got)
+			}
+			visible := lipgloss.Width(ansi.Truncate(pageSymbolPrefix(symbol.Back), width-page.backBtnStartX, ""))
+			for x := 0; x <= width; x++ {
+				page.Update(tea.MouseMotionMsg{X: x, Y: page.backBtnRowY}, app)
+				want := x >= page.backBtnStartX && x < page.backBtnStartX+visible
+				if page.backBtnHovered != want {
+					t.Errorf("back=%q width=%d x=%d hovered=%v, want %v", back, width, x, page.backBtnHovered, want)
+				}
+			}
+		}
+	}
+}
+
+func TestQRPagesRefreshSymbolsWithoutChangingAuthState(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	login := NewQRLoginPage(n, nil, nil)
+	login.url, login.uniKey, login.statusMsg = "https://example.com/login", "same-key", "waiting"
+	lastfm := NewLastfmQRAuthPage(n, nil, nil)
+	lastfm.url, lastfm.token, lastfm.statusMsg = "https://example.com/auth", "same-token", "waiting"
+	for _, mark := range []string{"X", "Y"} {
+		activatePageTestSymbols(t, map[string]string{"qrFull": mark, "qrBlank": " ", "qrUpper": mark, "qrLower": mark})
+		login.View(app)
+		lastfm.View(app)
+		for name, qr := range map[string]string{"login": login.qrCodeView, "lastfm": lastfm.qrCodeView} {
+			if !strings.Contains(qr, mark) || (mark == "Y" && strings.Contains(qr, "X")) {
+				t.Errorf("%s QR retained stale modules", name)
+			}
+		}
+		if login.uniKey != "same-key" || lastfm.token != "same-token" || login.statusMsg != "waiting" || lastfm.statusMsg != "waiting" {
+			t.Fatal("symbol refresh changed auth state")
+		}
+	}
 }

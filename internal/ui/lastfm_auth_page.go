@@ -14,6 +14,8 @@ import (
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/skratchdot/open-golang/open"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/lastfm"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
@@ -27,16 +29,16 @@ const LastfmAuthPageType model.PageType = "lastfm_auth"
 type LastfmAuthPage struct {
 	netease *Netease
 
-	menuTitle     *model.MenuItem
-	index         int
-	accountInput  textinput.Model
-	passwordInput textinput.Model
-	submitButton  string
-	browserButton string
-	qrAuthButton  string
+	menuTitle       *model.MenuItem
+	index           int
+	accountInput    textinput.Model
+	passwordInput   textinput.Model
+	submitButton    string
+	browserButton   string
+	qrAuthButton    string
 	browserAuthStep int
-	tips          string
-	AfterAction   func()
+	tips            string
+	AfterAction     func()
 
 	submitIndex  int
 	qrAuthIndex  int
@@ -78,7 +80,7 @@ func NewLastfmAuthPage(netease *Netease) *LastfmAuthPage {
 	passwordInput := textinput.New()
 	passwordInput.Placeholder = " 密码"
 	passwordInput.EchoMode = textinput.EchoPassword
-	passwordInput.EchoCharacter = '•'
+	passwordInput.EchoCharacter = symbol.Rune(symbol.Password)
 	passwordInput.CharLimit = 32
 	passwordInput.SetStyles(pageInputStyles())
 
@@ -258,6 +260,9 @@ func (l *LastfmAuthPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd)
 }
 
 func (l *LastfmAuthPage) View(a *model.App) string {
+	inputStyles := pageInputStyles()
+	refreshPageInput(&l.accountInput, inputStyles)
+	refreshPageInput(&l.passwordInput, inputStyles)
 	var (
 		builder  strings.Builder
 		top      int
@@ -282,8 +287,8 @@ func (l *LastfmAuthPage) View(a *model.App) string {
 	topBefore := top
 	write(pageMenuTitleViewWithBack(a, mainPage, &top, l.menuTitle, l.backBtnHovered))
 	l.backBtnRowY = pageMenuTitleRow(a, mainPage, topBefore)
-	l.backBtnStartX = max(0, mainPage.MenuStartColumn()-pageBackButtonWidth)
-	l.backBtnEndX = l.backBtnStartX + pageBackButtonWidth
+	l.backBtnStartX = pageBackButtonStart(a.WindowWidth(), mainPage.MenuStartColumn())
+	l.backBtnEndX = l.backBtnStartX + pageBackButtonVisibleWidth(a.WindowWidth(), l.backBtnStartX)
 	write("\n\n")
 
 	l.inputStartX = max(0, mainPage.MenuStartColumn())

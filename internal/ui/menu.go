@@ -8,6 +8,8 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 )
@@ -99,7 +101,7 @@ func (e *baseMenu) ContextMenuItems(a *model.App, index int) []model.ContextMenu
 	if song, ok := getTargetSong(e.netease, false); ok {
 		playActions := actionItemsForMenu(e.netease, menu.GetMenuKey(), true, -1)
 		if len(playActions) > 0 {
-			title := iconMusicNote + "当前播放：" + songTitleBrief(song.Name)
+			title := actionIconPrefix(symbol.Playing) + "当前播放：" + songTitleBrief(song.Name)
 			items = append(items, buildGroupItems("play", title, playActions, len(items) > 0)...)
 		}
 	}

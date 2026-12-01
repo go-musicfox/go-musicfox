@@ -1,16 +1,20 @@
 package configs
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
+)
 
 func TestVisualizerBarCharactersDefaultAndOverride(t *testing.T) {
 	halfBlock, fullBlock, emptyBlock := (VisualizerConfig{}).BarCharacters()
-	if halfBlock != '▌' || fullBlock != '█' || emptyBlock != ' ' {
+	if halfBlock != symbol.Rune(symbol.BarHalf) || fullBlock != symbol.Rune(symbol.BarFull) || emptyBlock != ' ' {
 		t.Fatalf("default bar characters = %q %q %q", halfBlock, fullBlock, emptyBlock)
 	}
 
 	halfBlock, fullBlock, emptyBlock = (VisualizerConfig{
-		BarHalfBlock: "~",
-		BarFullBlock: "@",
+		BarHalfBlock:  "~",
+		BarFullBlock:  "@",
 		BarEmptyBlock: ".",
 	}).BarCharacters()
 	if halfBlock != '~' || fullBlock != '@' || emptyBlock != '.' {
@@ -21,7 +25,7 @@ func TestVisualizerBarCharactersDefaultAndOverride(t *testing.T) {
 func TestVisualizerMirrorBarCharactersFallback(t *testing.T) {
 	// All empty: falls back to defaults.
 	half, full, empty := (VisualizerConfig{}).MirrorBarCharacters()
-	if half != '▌' || full != '█' || empty != ' ' {
+	if half != symbol.Rune(symbol.BarHalf) || full != symbol.Rune(symbol.BarFull) || empty != ' ' {
 		t.Fatalf("default mirror bar characters = %q %q %q", half, full, empty)
 	}
 

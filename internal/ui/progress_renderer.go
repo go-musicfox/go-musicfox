@@ -12,6 +12,8 @@ import (
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/mattn/go-runewidth"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 )
 
@@ -30,6 +32,7 @@ type ProgressRenderer struct {
 	cachedDuration  int // total seconds
 	cachedWidth     int
 	cachedStyleGen  uint64
+	cachedSymbolGen uint64
 }
 
 // NewProgressRenderer creates a new progress bar renderer component.
@@ -90,7 +93,7 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	// styleGen guards against replaying stale-colored output after a theme switch.
 	styleGen := style.StyleGeneration()
 	if passedDuration == r.cachedPassedSec && allDuration == r.cachedDuration &&
-		width == r.cachedWidth && styleGen == r.cachedStyleGen {
+		width == r.cachedWidth && styleGen == r.cachedStyleGen && r.cachedSymbolGen == symbol.Generation() {
 		return r.cachedView, r.cachedLines
 	}
 
@@ -160,6 +163,7 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	r.cachedDuration = allDuration
 	r.cachedWidth = width
 	r.cachedStyleGen = styleGen
+	r.cachedSymbolGen = symbol.Generation()
 
 	return r.cachedView, r.cachedLines
 }

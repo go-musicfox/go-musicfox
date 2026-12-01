@@ -6,6 +6,8 @@ import (
 
 	"github.com/anhoder/foxful-cli/style"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 )
@@ -13,23 +15,19 @@ import (
 // --- Oscilloscope character helpers ---
 
 func (r *SpectrumRenderer) oscilloscopeFullChar() string {
-	return firstCharOf(configs.AppConfig.Main.Visualizer.OscilloscopeFullBlock)
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.OscilloscopeFullBlock, symbol.BarFull))
 }
 
 func (r *SpectrumRenderer) oscilloscopeHalfChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.OscilloscopeHalfBlock)
+	ch := configs.AppConfig.Main.Visualizer.OscilloscopeHalfBlock
 	if ch == "" {
 		ch = r.oscilloscopeFullChar()
 	}
-	return ch
+	return string(configs.SymbolCharacter(ch, symbol.BarFull))
 }
 
 func (r *SpectrumRenderer) oscilloscopeEmptyChar() string {
-	ch := firstCharOf(configs.AppConfig.Main.Visualizer.OscilloscopeEmptyBlock)
-	if ch == "" {
-		ch = " "
-	}
-	return ch
+	return string(configs.SymbolCharacter(configs.AppConfig.Main.Visualizer.OscilloscopeEmptyBlock, symbol.Empty))
 }
 
 // --- Shared helper ---
@@ -47,7 +45,7 @@ func hasStereoSamples(frame player.RawSampleFrame) bool {
 
 func (r *SpectrumRenderer) renderOscilloscopeBraille(frame player.RawSampleFrame, width, height int) string {
 	if frame.Count < 2 || width < 1 || height < 1 {
-		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", width))+"\n", height)
+		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(symbol.Get(symbol.Empty), width))+"\n", height)
 	}
 	if configs.AppConfig.Main.Visualizer.IsMono() || !hasStereoSamples(frame) {
 		return r.renderOscilloscopeBrailleMono(frame, width, height)
@@ -145,7 +143,7 @@ func (r *SpectrumRenderer) buildOscilloscopeBraille(samples []float64, count, w,
 
 func (r *SpectrumRenderer) renderOscilloscopeBlock(frame player.RawSampleFrame, width, height int) string {
 	if frame.Count < 2 || width < 1 || height < 1 {
-		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", width))+"\n", height)
+		return strings.Repeat(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(symbol.Get(symbol.Empty), width))+"\n", height)
 	}
 	fullChar := r.oscilloscopeFullChar()
 	halfChar := r.oscilloscopeHalfChar()

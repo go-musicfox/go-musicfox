@@ -9,6 +9,8 @@ import (
 	neteaseutil "github.com/go-musicfox/netease-music/util"
 	"github.com/gookit/gcli/v2"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/commands"
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/runtime"
@@ -102,6 +104,7 @@ func loadConfig() {
 		panic(fmt.Sprintf("fatal: failed to load configuration: %v", err))
 	}
 	configs.AppConfig = cfg
+	symbol.SetPreset(cfg.Theme.SymbolPreset)
 
 	// 加载主题文件（内置 + 用户自定义）
 	configs.LoadThemeRegistry(mfoxapp.ConfigDir())

@@ -22,6 +22,8 @@ import (
 	cookiejar "github.com/juju/persistent-cookiejar"
 	"github.com/pkg/errors"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/automator"
 	"github.com/go-musicfox/go-musicfox/internal/composer"
 	"github.com/go-musicfox/go-musicfox/internal/configs"
@@ -482,11 +484,11 @@ func (n *Netease) InitHook(_ *model.App) {
 				signInService := service.DailySigninService{}
 				signInService.Type = "0"
 				signInService.DailySignin()
-				notifyMsg += "手机✅ "
+				notifyMsg += "手机" + symbol.Get(symbol.SuccessBadge) + " "
 				// PC签到
 				signInService.Type = "1"
 				signInService.DailySignin()
-				notifyMsg += "PC✅ "
+				notifyMsg += "PC" + symbol.Get(symbol.SuccessBadge) + " "
 				// 云贝签到
 				yunbeiService := service.YunbeiService{}
 				result, err := yunbeiService.Sign()
@@ -494,16 +496,16 @@ func (n *Netease) InitHook(_ *model.App) {
 				var yunbeiResult string
 				if err != nil {
 					slog.Error("云贝签到网络/接口错误", slogx.Error(err))
-					yunbeiResult = "云贝:异常❌"
+					yunbeiResult = "云贝:异常" + symbol.Get(symbol.ErrorBadge)
 				} else if result.Code != 200 {
 					slog.Warn("云贝签到返回非200", "code", result.Code, "msg", result.Message)
-					yunbeiResult = "云贝:失败❌"
+					yunbeiResult = "云贝:失败" + symbol.Get(symbol.ErrorBadge)
 				} else {
 					if result.Data.YunbeiNum > 0 {
-						yunbeiResult = fmt.Sprintf("云贝:+%d✅", result.Data.YunbeiNum)
+						yunbeiResult = fmt.Sprintf("云贝:+%d%s", result.Data.YunbeiNum, symbol.Get(symbol.SuccessBadge))
 						slog.Info("云贝签到成功", "数量", result.Data.YunbeiNum)
 					} else {
-						yunbeiResult = "云贝:无奖励✅"
+						yunbeiResult = "云贝:无奖励" + symbol.Get(symbol.SuccessBadge)
 					}
 				}
 				notifyMsg += yunbeiResult

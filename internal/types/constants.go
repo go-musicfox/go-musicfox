@@ -19,8 +19,6 @@ const AppGithubUrl = "https://github.com/go-musicfox/go-musicfox"
 const AppLatestReleases = "https://github.com/go-musicfox/go-musicfox/releases/latest"
 const AppCheckUpdateUrl = "https://api.github.com/repos/go-musicfox/go-musicfox/releases/latest"
 const LastfmAuthUrl = "https://www.last.fm/api/auth/?api_key=%s&token=%s"
-const ProgressFullChar = "#"
-const ProgressEmptyChar = "."
 const StartupLoadingSeconds = 2
 const StartupTickDuration = time.Millisecond * 16
 

@@ -8,7 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
@@ -486,14 +485,10 @@ func (h *EventHandler) handlePlayerBarClick(msg tea.MouseMsg, a *model.App, main
 // handlePlayModeClick 播放模式点击
 func (h *EventHandler) handlePlayModeClick(msg tea.MouseMsg, a *model.App, main *model.Main) (bool, model.Page, tea.Cmd) {
 	player := h.netease.player
-	menuStartColumn := main.MenuStartColumn()
-
-	if menuStartColumn > MenuArrowWidth {
-		playModeEndX := menuStartColumn + PlayModeClickWidth
-		if msg.Mouse().X >= menuStartColumn-MenuArrowWidth && msg.Mouse().X <= playModeEndX {
-			player.SwitchMode()
-			return true, main, a.Tick(time.Nanosecond)
-		}
+	regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything())
+	if playbarElementAt(regions, msg.Mouse().X) == PlaybarElementMode {
+		player.SwitchMode()
+		return true, main, a.Tick(time.Nanosecond)
 	}
 	return false, nil, nil
 }
@@ -509,73 +504,18 @@ func (h *EventHandler) handlePlayerBarElementsClick(msg tea.MouseMsg, a *model.A
 		return false, nil, nil
 	}
 
-	menuStartColumn := main.MenuStartColumn()
-	leftPad := 0
-	if !main.CenterEverything() && menuStartColumn-MenuArrowWidth > 0 {
-		leftPad = menuStartColumn - MenuArrowWidth
-	}
-
-	currentX := leftPad
-
-	// Mode & Volume 宽度
-	if menuStartColumn-MenuArrowWidth > 0 {
-		modeStr := fmt.Sprintf("[%s] ", player.Mode().Name())
-		modeWidth := runewidth.StringWidth(modeStr)
-		volStr := fmt.Sprintf("%d%% ", player.Volume())
-		volWidth := runewidth.StringWidth(volStr)
-		currentX += modeWidth + volWidth
-	}
-
-	// 播放状态
-	stateText := "_ z Z Z "
-	if player.State() == types.Playing {
-		stateText = "♫ ♪ ♫ ♪ "
-	}
-	stateWidth := runewidth.StringWidth(stateText)
-
-	if mouse.X >= currentX && mouse.X < currentX+stateWidth {
+	liked := likelist.IsLikeSong(curSong.Id)
+	regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything())
+	switch playbarElementAt(regions, mouse.X) {
+	case PlaybarElementState:
 		h.playOrToggleHandle()
 		return true, main, a.Tick(time.Nanosecond)
-	}
-	currentX += stateWidth
-
-	// 喜欢状态
-	heartWidth := 0
-	if curSong.Id > 0 {
-		_ = likelist.IsLikeSong(curSong.Id)
-		heartWidth = runewidth.StringWidth(iconHeartFilled)
-	}
-	if heartWidth > 0 {
-		if mouse.X >= currentX && mouse.X < currentX+heartWidth {
-			isLiked := likelist.IsLikeSong(curSong.Id)
-			newPage := likeSong(h.netease, !isLiked, false)
-			return true, newPage, a.Tick(time.Nanosecond)
-		}
-		currentX += heartWidth
-	}
-
-	// 歌曲名
-	songName := curSong.Name
-	songShownWidth := runewidth.StringWidth(songName)
-	if !main.CenterEverything() {
-		prefixLen := SongInfoPrefixBaseWidth
-		if main.MenuStartColumn()-MenuArrowWidth > 0 {
-			prefixLen += SongInfoPrefixExtraWidth
-		}
-		maxSongWidth := a.WindowWidth() - main.MenuStartColumn() - prefixLen
-		if songShownWidth > maxSongWidth {
-			songShownWidth = maxSongWidth
-		}
-	}
-
-	if mouse.X >= currentX && mouse.X < currentX+songShownWidth {
+	case PlaybarElementHeart:
+		return true, likeSong(h.netease, !liked, false), a.Tick(time.Nanosecond)
+	case PlaybarElementSongName:
 		action(h.netease, true)
 		return true, main, a.Tick(time.Nanosecond)
-	}
-	currentX += songShownWidth + 1
-
-	// 歌手
-	if mouse.X >= currentX {
+	case PlaybarElementArtist:
 		goToArtistOfSong(h.netease, false)
 		return true, main, a.Tick(time.Nanosecond)
 	}
@@ -598,74 +538,9 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 		newHover = PlaybarElementProgressBar
 		needsPointer = true
 	} else if mouse.Y == playModeRow {
-		curSong := player.CurSong()
-		if curSong.Id == 0 {
-			menuStartColumn := main.MenuStartColumn()
-			if menuStartColumn > MenuArrowWidth {
-				playModeEndX := menuStartColumn + PlayModeClickWidth
-				if mouse.X >= menuStartColumn-MenuArrowWidth && mouse.X <= playModeEndX {
-					newHover = PlaybarElementMode
-					needsPointer = true
-				}
-			}
-		} else {
-			menuStartColumn := main.MenuStartColumn()
-			leftPad := 0
-			if !main.CenterEverything() && menuStartColumn-MenuArrowWidth > 0 {
-				leftPad = menuStartColumn - MenuArrowWidth
-			}
-			currentX := leftPad
-
-			if menuStartColumn-MenuArrowWidth > 0 {
-				modeWidth := runewidth.StringWidth(fmt.Sprintf("[%s] ", player.Mode().Name()))
-				volWidth := runewidth.StringWidth(fmt.Sprintf("%d%% ", player.Volume()))
-				if mouse.X >= currentX && mouse.X < currentX+modeWidth {
-					newHover = PlaybarElementMode
-					needsPointer = true
-				}
-				currentX += modeWidth + volWidth
-			}
-
-			stateText := "_ z Z Z "
-			if player.State() == types.Playing {
-				stateText = "♫ ♪ ♫ ♪ "
-			}
-			stateWidth := runewidth.StringWidth(stateText)
-			if mouse.X >= currentX && mouse.X < currentX+stateWidth {
-				newHover = PlaybarElementState
-				needsPointer = true
-			}
-			currentX += stateWidth
-
-			heartWidth := runewidth.StringWidth(iconHeartFilled)
-			if mouse.X >= currentX && mouse.X < currentX+heartWidth {
-				newHover = PlaybarElementHeart
-				needsPointer = true
-			}
-			currentX += heartWidth
-
-			songShownWidth := runewidth.StringWidth(curSong.Name)
-			if !main.CenterEverything() {
-				prefixLen := SongInfoPrefixBaseWidth
-				if main.MenuStartColumn()-MenuArrowWidth > 0 {
-					prefixLen += SongInfoPrefixExtraWidth
-				}
-				maxSongWidth := a.WindowWidth() - main.MenuStartColumn() - prefixLen
-				if songShownWidth > maxSongWidth {
-					songShownWidth = maxSongWidth
-				}
-			}
-			if mouse.X >= currentX && mouse.X < currentX+songShownWidth {
-				newHover = PlaybarElementSongName
-				needsPointer = true
-			}
-			currentX += songShownWidth + 1
-
-			if mouse.X >= currentX {
-				newHover = PlaybarElementArtist
-				needsPointer = true
-			}
-		}
+		regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything())
+		newHover = playbarElementAt(regions, mouse.X)
+		needsPointer = newHover != PlaybarElementNone
 	}
 
 	if newHover != h.netease.playbarHoveredElement {

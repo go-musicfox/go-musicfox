@@ -11,6 +11,8 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
@@ -21,9 +23,26 @@ const (
 	PageTypeStylePreference model.PageType = "style_preference"
 
 	stylePreferenceContentMaxWidth = 100
-	// "  [ ] " prefix width, so overflow arrows align to the right of brackets.
-	stylePreferenceArrowIndent = 6
 )
+
+func stylePreferenceSelector() string {
+	return pageInputPrompt()
+}
+
+func stylePreferencePrefix(selected bool) string {
+	mark := symbol.Get(symbol.Checkbox)
+	if mark == "" {
+		return ""
+	}
+	if !selected {
+		mark = strings.Repeat(" ", lipgloss.Width(mark))
+	}
+	return "[" + mark + "] "
+}
+
+func stylePreferenceArrowIndent() int {
+	return lipgloss.Width(stylePreferenceSelector()) + lipgloss.Width(stylePreferencePrefix(false))
+}
 
 // contentLayout centers the reading column using its natural content width.
 func (p *StylePreferencePage) contentLayout(a *model.App) (startX, width int) {
@@ -35,11 +54,11 @@ func (p *StylePreferencePage) contentLayout(a *model.App) (startX, width int) {
 	tabsWidth := 0
 	for i, category := range p.categories {
 		if i > 0 {
-			tabsWidth += lipgloss.Width(" │ ")
+			tabsWidth += lipgloss.Width(" " + symbol.Get(symbol.Vertical) + " ")
 		}
-		tabsWidth += lipgloss.Width(stylePreferenceCategoryIcon(category.Name)) + 1 + lipgloss.Width(category.Name)
+		tabsWidth += lipgloss.Width(pageSymbolPrefix(stylePreferenceCategoryKey(category.Name)) + category.Name)
 		for _, tag := range category.Tags {
-			width = max(width, stylePreferenceArrowIndent+lipgloss.Width(tag.Name))
+			width = max(width, stylePreferenceArrowIndent()+lipgloss.Width(tag.Name))
 		}
 	}
 	windowWidth := max(1, a.WindowWidth())
@@ -52,22 +71,26 @@ func stylePreferenceTitleTargetRow(current int) int {
 	return max(current+3, 1)
 }
 
-// stylePreferenceCategoryIcon gives each category a small Nerd Font marker.
-func stylePreferenceCategoryIcon(name string) string {
+// stylePreferenceCategoryKey identifies the category's meaning.
+func stylePreferenceCategoryKey(name string) symbol.Key {
 	switch name {
 	case "曲风":
-		return "󰎈" // md-music_note_2
+		return symbol.Genre
 	case "情绪":
-		return "󰱨" // md-emoticon
+		return symbol.Mood
 	case "场景":
-		return "󰿎" // md-movie_open
+		return symbol.Scene
 	case "语种":
-		return "󰗊" // md-translate
+		return symbol.Language
 	case "主题":
-		return "󰏘" // md-palette
+		return symbol.Style
 	default:
-		return "󰓹" // md-tag
+		return symbol.Tag
 	}
+}
+
+func stylePreferenceCategoryIcon(name string) string {
+	return symbol.Get(stylePreferenceCategoryKey(name))
 }
 
 // stylePreferencePrimaryStyle uses the active StyleSet's selected-item
@@ -84,8 +107,8 @@ func stylePreferenceButton(text string, hovered bool) string {
 	return themeButton(text, false)
 }
 
-func stylePreferenceTheme(dark bool) *huh.Styles {
-	theme := huh.ThemeBase(dark)
+func stylePreferenceTheme(_ bool) *huh.Styles {
+	theme := huh.ThemeBase(style.HasDarkBackground())
 	ss := style.CurrentStyleSet()
 	primary := stylePreferencePrimaryStyle()
 
@@ -93,16 +116,32 @@ func stylePreferenceTheme(dark bool) *huh.Styles {
 	theme.Focused.Title = ss.MenuTitle
 	theme.Focused.Description = ss.Muted
 	theme.Focused.Option = ss.MenuItem
-	theme.Focused.MultiSelectSelector = primary.SetString("> ")
-	theme.Focused.SelectedPrefix = primary.SetString("[x] ")
-	theme.Focused.UnselectedPrefix = ss.Muted.SetString("[ ] ")
+	if indicator := symbol.Get(symbol.Error); indicator != "" {
+		theme.Focused.ErrorIndicator = ss.Error.SetString(" " + indicator)
+	} else {
+		theme.Focused.ErrorIndicator = ss.Error.SetString("")
+	}
+	theme.Focused.NextIndicator = ss.Muted.SetString(pageSymbolPrefix(symbol.Right))
+	theme.Focused.PrevIndicator = ss.Muted.SetString(pageSymbolPrefix(symbol.Left))
+	theme.Focused.MultiSelectSelector = primary.SetString(stylePreferenceSelector())
+	theme.Focused.SelectedPrefix = primary.SetString(stylePreferencePrefix(true))
+	theme.Focused.UnselectedPrefix = ss.Muted.SetString(stylePreferencePrefix(false))
 	theme.Focused.SelectedOption = primary.Bold(true)
 	theme.Focused.UnselectedOption = ss.MenuItem
 
 	theme.Blurred = theme.Focused
 	theme.Blurred.Base = lipgloss.NewStyle().PaddingLeft(1)
-	theme.Blurred.MultiSelectSelector = lipgloss.NewStyle().SetString("  ")
+	theme.Blurred.MultiSelectSelector = lipgloss.NewStyle().SetString(strings.Repeat(" ", lipgloss.Width(stylePreferenceSelector())))
 	return theme
+}
+
+func stylePreferenceKeyMap() *huh.KeyMap {
+	keys := huh.NewDefaultKeyMap()
+	keys.MultiSelect.Up.SetHelp(symbol.Get(symbol.Up), "up")
+	keys.MultiSelect.Down.SetHelp(symbol.Get(symbol.Down), "down")
+	keys.MultiSelect.HalfPageUp.SetHelp("ctrl+u", "half page up")
+	keys.MultiSelect.HalfPageDown.SetHelp("ctrl+d", "half page down")
+	return keys
 }
 
 // StylePreferencePage edits the tags used by the daily style recommendation.
@@ -138,6 +177,8 @@ type StylePreferencePage struct {
 	backHovered         bool
 	saveHovered         bool
 	mousePointer        string
+	symbolGen           uint64
+	styleGen            uint64
 }
 
 func NewStylePreferencePage(n *Netease, origin *DailyStyleRecommendMenu, cfg ne.StyleRecommendConfig) *StylePreferencePage {
@@ -234,7 +275,7 @@ func (p *StylePreferencePage) newMulti(width, height int) {
 		Value(&p.selected).
 		Filterable(false)
 	multi.WithTheme(huh.ThemeFunc(stylePreferenceTheme))
-	multi.WithKeyMap(huh.NewDefaultKeyMap())
+	multi.WithKeyMap(stylePreferenceKeyMap())
 	multi.WithWidth(width)
 	multi.WithHeight(height)
 	multi.Focus()
@@ -284,11 +325,6 @@ func (p *StylePreferencePage) tabsView(startX, maxWidth int) string {
 	primary := stylePreferencePrimaryStyle()
 
 	for i, category := range p.categories {
-		if i > 0 {
-			separator := ss.Muted.Render(" │ ")
-			builder.WriteString(separator)
-			x += lipgloss.Width(separator)
-		}
 
 		titleStyle := ss.MenuItem
 		if i == p.active {
@@ -297,9 +333,13 @@ func (p *StylePreferencePage) tabsView(startX, maxWidth int) string {
 			titleStyle = primary
 		}
 
-		label := stylePreferenceCategoryIcon(category.Name) + " " + category.Name
+		label := pageSymbolPrefix(stylePreferenceCategoryKey(category.Name)) + category.Name
 		width := lipgloss.Width(label)
-		if x-startX+width > maxWidth {
+		separator := ""
+		if i > 0 {
+			separator = ss.Muted.Render(" " + symbol.Get(symbol.Vertical) + " ")
+		}
+		if x-startX+lipgloss.Width(separator)+width > maxWidth {
 			if x == startX && maxWidth > 0 {
 				label = truncateDisplay(label, maxWidth)
 				rendered := titleStyle.Render(label)
@@ -310,6 +350,8 @@ func (p *StylePreferencePage) tabsView(startX, maxWidth int) string {
 			}
 			break
 		}
+		builder.WriteString(separator)
+		x += lipgloss.Width(separator)
 		rendered := titleStyle.Render(label)
 		p.tabStarts = append(p.tabStarts, x)
 		x += lipgloss.Width(rendered)
@@ -378,16 +420,16 @@ func (p *StylePreferencePage) tagRowView(index int, cursorTag int64) string {
 	ss := style.CurrentStyleSet()
 	primary := stylePreferencePrimaryStyle()
 
-	selector := "  "
+	selector := strings.Repeat(" ", lipgloss.Width(stylePreferenceSelector()))
 	selectorStyle := ss.Muted
 	if cursor {
-		selector = "> "
+		selector = stylePreferenceSelector()
 		selectorStyle = primary
 	}
-	prefix := "[ ] "
+	prefix := stylePreferencePrefix(false)
 	prefixStyle := ss.Muted
 	if selected {
-		prefix = "[x] "
+		prefix = stylePreferencePrefix(true)
 		prefixStyle = primary
 	}
 
@@ -448,7 +490,7 @@ func (p *StylePreferencePage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 		oldBack, oldSave, oldTab, oldTag, oldPointer := p.backHovered, p.saveHovered, p.hoveredTab, p.hoveredTag, p.mousePointer
 		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
 
-		p.backHovered = mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth
+		p.backHovered = mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X)
 		p.saveHovered = mouse.Y == p.saveRowY && mouse.X >= p.saveStartX && mouse.X < p.saveEndX
 		p.hoveredTab = p.tabAt(mouse.X, mouse.Y)
 		p.hoveredTag = p.tagIndexAt(mouse.Y)
@@ -470,7 +512,7 @@ func (p *StylePreferencePage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 		if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
 			return newPage, p.netease.RerenderCmd(true)
 		}
-		if mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth {
+		if mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X) {
 			return p.backPage(), p.netease.RerenderCmd(true)
 		}
 		if tab := p.tabAt(mouse.X, mouse.Y); tab >= 0 {
@@ -616,7 +658,7 @@ func (p *StylePreferencePage) View(a *model.App) string {
 	))
 	lineCount = rowTop
 	p.backBtnRowY = rowTop
-	p.backBtnStartX = max(0, startX-pageBackButtonWidth)
+	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), startX)
 	write("\n\n")
 
 	gap := 2
@@ -634,10 +676,21 @@ func (p *StylePreferencePage) View(a *model.App) string {
 		availableHeight = max(1, availableHeight-2)
 	}
 	multiHeight := min(p.multiHeight(), availableHeight)
-	if p.multiWidth != contentWidth || p.multiViewportHeight != multiHeight {
+	if p.multiWidth != contentWidth || p.multiViewportHeight != multiHeight || p.symbolGen != symbol.Generation() || p.styleGen != style.StyleGeneration() {
 		p.multiWidth = contentWidth
 		p.multiViewportHeight = multiHeight
-		p.multi.WithWidth(contentWidth).WithHeight(multiHeight)
+		p.symbolGen = symbol.Generation()
+		p.styleGen = style.StyleGeneration()
+		p.multi.WithKeyMap(stylePreferenceKeyMap())
+		// The huh viewport only tracks rows; render and clip the actual rows below.
+		// Keep tag names intact here so prefix width never hides them from matching.
+		viewportWidth := contentWidth
+		for _, tag := range p.categories[p.active].Tags {
+			viewportWidth = max(viewportWidth, stylePreferenceArrowIndent()+lipgloss.Width(tag.Name)+1)
+		}
+		p.multi.WithWidth(viewportWidth).WithHeight(multiHeight)
+		// Refresh the dependency's content before asking it to reveal the cursor.
+		p.multi.View()
 		// A neutral key update makes huh reveal the cursor after resizing without
 		// moving it or changing the selection.
 		p.multi.Update(tea.KeyPressMsg{})
@@ -650,8 +703,8 @@ func (p *StylePreferencePage) View(a *model.App) string {
 
 	p.multiRowY = lineCount
 	if showTop {
-		writeIndent(startX + stylePreferenceArrowIndent)
-		write(style.CurrentStyleSet().Muted.Render("↑"))
+		writeIndent(startX + min(stylePreferenceArrowIndent(), max(0, contentWidth-lipgloss.Width(symbol.Get(symbol.Up)))))
+		write(style.CurrentStyleSet().Muted.Render(ansi.Truncate(symbol.Get(symbol.Up), contentWidth, "")))
 		write("\n")
 		p.multiRowY = lineCount
 	}
@@ -664,7 +717,7 @@ func (p *StylePreferencePage) View(a *model.App) string {
 				write("\n")
 			}
 			writeIndent(startX)
-			write(p.tagRowView(i, cursorTag))
+			write(ansi.Truncate(p.tagRowView(i, cursorTag), contentWidth, ""))
 			rows++
 		}
 	}
@@ -674,15 +727,15 @@ func (p *StylePreferencePage) View(a *model.App) string {
 	}
 	if showBottom {
 		write("\n")
-		writeIndent(startX + stylePreferenceArrowIndent)
-		write(style.CurrentStyleSet().Muted.Render("↓"))
+		writeIndent(startX + min(stylePreferenceArrowIndent(), max(0, contentWidth-lipgloss.Width(symbol.Get(symbol.Down)))))
+		write(style.CurrentStyleSet().Muted.Render(ansi.Truncate(symbol.Get(symbol.Down), contentWidth, "")))
 	}
 	write(strings.Repeat("\n", gap))
 
 	writeIndent(startX)
 	p.saveRowY = lineCount
 	saveText := model.T(MsgStylePreferenceSave)
-	saveButton := stylePreferenceButton(saveText, p.saveHovered)
+	saveButton := ansi.Truncate(stylePreferenceButton(saveText, p.saveHovered), contentWidth, "")
 	p.saveStartX = startX
 	p.saveEndX = startX + lipgloss.Width(saveButton)
 	write(saveButton)

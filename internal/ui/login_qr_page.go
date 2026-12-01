@@ -16,6 +16,8 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/skratchdot/open-golang/open"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/slogx"
 )
@@ -26,6 +28,7 @@ type qrGeneratedMsg struct {
 	qrView     string
 	uniKey     string
 	qrCodePath string
+	url        string
 }
 type qrStatusMsg struct {
 	code float64
@@ -50,6 +53,8 @@ type QRLoginPage struct {
 	uniKey     string
 	qrCodeView string
 	qrCodePath string
+	url        string
+	symbolGen  uint64
 	isExpired  bool
 	statusMsg  string
 	loading    *model.Loading
@@ -126,6 +131,8 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		p.qrCodeView = msg.qrView
 		p.uniKey = msg.uniKey
 		p.qrCodePath = msg.qrCodePath
+		p.url = msg.url
+		p.symbolGen = 0
 		p.isExpired = false
 		p.statusMsg = model.T(MsgQRLoginScanPrompt)
 		return p, tickPolling(time.Second)
@@ -197,6 +204,11 @@ func (p *QRLoginPage) back() (model.Page, tea.Cmd) {
 }
 
 func (p *QRLoginPage) View(a *model.App) string {
+	if p.url != "" && p.symbolGen != symbol.Generation() {
+		buffer := app.QRCodeView(p.url)
+		p.qrCodeView = buffer.String()
+		p.symbolGen = symbol.Generation()
+	}
 	var builder strings.Builder
 
 	var top int
@@ -205,8 +217,8 @@ func (p *QRLoginPage) View(a *model.App) string {
 	topBefore := top
 	builder.WriteString(pageMenuTitleViewWithBack(a, mainPage, &top, &model.MenuItem{Title: model.T(MsgQRLoginPageTitle)}, p.backBtnHovered))
 	p.backBtnRowY = pageMenuTitleRow(a, mainPage, topBefore)
-	p.backBtnStartX = max(0, mainPage.MenuStartColumn()-pageBackButtonWidth)
-	p.backBtnEndX = p.backBtnStartX + pageBackButtonWidth
+	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), mainPage.MenuStartColumn())
+	p.backBtnEndX = p.backBtnStartX + pageBackButtonVisibleWidth(a.WindowWidth(), p.backBtnStartX)
 	builder.WriteString("\n\n")
 	top += 2
 
@@ -308,6 +320,7 @@ func (p *QRLoginPage) generateQRCodeCmd() tea.Msg {
 		qrView:     buffer.String(),
 		uniKey:     uniKey,
 		qrCodePath: path,
+		url:        url,
 	}
 }
 

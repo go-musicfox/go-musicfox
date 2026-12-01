@@ -190,6 +190,7 @@ type Player interface {
 - **实时频谱**：仅 macOS `osx` 引擎支持；`MTAudioProcessingTap` 经 PureGo 取 PCM，`internal/player/spectrum.go` 异步分析，`harmonica` 弹簧按帧插值。配置项为 `[main].frameRate` 与 `[main.visualizer]`（`enable`、`maxHeight`、三种单元字符）。
 - **终端窗口标题**：`[main.windowTitle]` 控制 OSC 2 标题同步；`enable` 默认开启，`idle` 为启动页与无歌曲时的标题（默认 `musicfox`）。启动页以跑马灯滚动 `idle`，播放时显示「歌名 - 歌手」，退出时清空；更新经 `tea.RawMsg` 汇入渲染输出队列。tmux 需开启 `set-titles on` 才会传递到外层终端。
 - **主题**：`[dark.app]` / `[light.app]` 的显式非透明 `background` 作为应用与自定义页面整窗背景；未设置或 `transparent` 时保持终端透明。语义色、状态栏、播放栏、菜单圆角分隔符（`menuSelectedSepLeft`/`menuSelectedSepRight`）与进度条渐变均可覆写，缺省回落到主题调色板。切换主题时以名称写入 `theme.activeTheme`，系统外观变化只切换当前主题的明暗变体。
+- **符号集**：`[theme].symbolPreset` 选择 `nerd-font`（默认）、`unicode` 或 `ascii`。根目录 `symbol` 包提供 musicfox 与 foxful-cli 自身的语义目录；主题文件 `[symbols]` 与分预设子表覆写内置预设，普通符号支持多字符与隐藏，绘图单元保留网格约束。主题激活时发布不可变符号表并使布局缓存失效；其他依赖内部字符不接入覆写，用户内容保持原样。完整键与约束见 [docs/symbols.md](docs/symbols.md)。
 - **自定义表单页面**：`internal/ui/page_layout.go` 统一提供标题返回按钮、面包屑、输入框焦点/hover 样式与按钮文本；Search、Login、Last.fm API account 页面按其渲染结果记录命中坐标，并用 `pageSubmitButton`/`pageButton` 同步键盘与鼠标状态。
 - **封面图**：Kitty 协议图像渲染在应用背景预留的透明区域，位于文本与单元格背景之下。tmux 内通过 DCS 透传（需 tmux ≥3.3 且 `allow-passthrough on`），启用还要求 `main.lyric.cover.tmuxPassthrough=true`（默认关闭）；开启后强制静态封面、缩图并以 768 KiB 单包 / 1 MiB/s 预算限流，慢写触发退避冷却。herdr pane 使用裸 Kitty 定位序列与静态封面。独立页面清理封面须在 deferred `MenuToPage.BeforeEnterMenuHook` 中调用 `coverRenderer.ClearDisplayed()`。
 - **版本检查**：`utils/version.CheckUpdate` 仅查询 GitHub 最新稳定 Release；nightly 按基础版本检查后续稳定版，不提示安装同基础版本的稳定版。版本比较支持数字版本段及预发布标识，保留本地 `-dev` 构建的优先级。
@@ -236,6 +237,8 @@ foxful-cli 是本项目的核心 UI 框架，位于 `vendor/github.com/anhoder/f
 3. 在 foxful-cli 仓库打 tag（如 `v1.0.5`）
 4. 在本项目 `go.mod` 中注释掉本地 `replace`，将版本升为新 tag
 5. 执行 `make vendor` 同步 vendor 目录
+
+符号集相关的 foxful-cli 适配保存在 `hack/symbol-presets.patch`；补丁只修改 `vendor/github.com/anhoder/foxful-cli/`，其他依赖保持原样。`make vendor` 在同步依赖后应用补丁，Git 命令在 Windows 与 Unix 上相同。补丁冲突会中止命令，更新 foxful-cli 时须同步维护。
 
 ### Nightly 构建
 

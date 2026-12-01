@@ -1,7 +1,11 @@
 package ui
 
 import (
+	"strings"
+
 	"github.com/anhoder/foxful-cli/model"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // go-musicfox 应用级 MessageID。
@@ -152,7 +156,6 @@ const (
 // zhMessages 覆盖 foxful-cli 内置组件（帮助提示、表格、文件选择器、表单、弹窗等）
 // 使用的可翻译文案，使其与 go-musicfox 的中文界面保持一致。
 var zhMessages = map[model.MessageID]string{
-	model.MsgLoading:        "加载中...",
 	model.MsgHintNavigate:   "导航",
 	model.MsgHintConfirm:    "确认",
 	model.MsgHintBack:       "返回",
@@ -192,13 +195,10 @@ var zhMessages = map[model.MessageID]string{
 	MsgLoginVersionTooOld:       "客户端版本过低，请升级到最新版本后重试",
 	MsgLogin2FANotSupported:     "账号需要二阶段验证，目前暂不支持该功能",
 	MsgLoginCookieInvalid:       "Cookie 格式错误: %w",
-	MsgLoginCookieVerifying:     "正在验证 Cookie...",
 	MsgLoginCookieRequired:      "请输入 Cookie",
 
 	MsgLoginWebviewButton:      "网页登录",
 	MsgLoginWebviewPageTitle:   "网页登录",
-	MsgLoginWebviewWaiting:     "请在打开的窗口中完成登录...",
-	MsgLoginWebviewVerifying:   "正在验证登录信息...",
 	MsgLoginWebviewSuccess:     "登录成功！",
 	MsgLoginWebviewCancelled:   "登录已取消",
 	MsgLoginWebviewFailed:      "网页登录失败: ",
@@ -206,12 +206,10 @@ var zhMessages = map[model.MessageID]string{
 	MsgLoginWebviewUnavailable: "网页登录不可用: ",
 
 	MsgQRLoginPageTitle:       "二维码登录",
-	MsgQRLoginGenerating:      "正在生成二维码，请稍候...",
 	MsgQRLoginScanPrompt:      "请使用网易云音乐APP扫码",
 	MsgQRLoginSuccess:         "登录成功！",
 	MsgQRLoginExpired:         "二维码已失效",
 	MsgQRLoginExpiredAction:   "二维码已失效，请按 'b' 或 'esc' 返回",
-	MsgQRLoginWaitingScan:     "等待扫码...",
 	MsgQRLoginWaitingConfirm:  "已扫码，请在手机上确认登录",
 	MsgQRLoginUnknownStatus:   "未知状态: %d，请返回重试",
 	MsgQRLoginError:           "发生错误: ",
@@ -225,7 +223,6 @@ var zhMessages = map[model.MessageID]string{
 	MsgOperationLikeAdded:        "已添加到我喜欢的歌曲",
 	MsgOperationLikeRemoved:      "已从我喜欢的歌曲移除",
 	MsgOperationFMDisliked:       "已标记为不喜欢",
-	MsgOperationDownloading:      "正在下载，请稍候...",
 	MsgOperationDownloadSuccess:  "下载完成",
 	MsgOperationDownloadExists:   "文件已存在",
 	MsgOperationDownloadFailed:   "下载失败",
@@ -247,43 +244,42 @@ var zhMessages = map[model.MessageID]string{
 	MsgPromptConfirm:    "确定",
 	MsgPromptClearCache: "清除缓存",
 
-	MsgCommentOpenSong:         "查看评论",
-	MsgCommentOpenAlbum:        "查看专辑评论",
-	MsgCommentOpenPlaylist:     "查看歌单评论",
-	MsgCommentPostNew:          "发表评论",
-	MsgCommentViewReplies:      "查看 %d 条回复",
-	MsgCommentViewMoreReplies:  "查看更多回复",
-	MsgCommentCollapseReplies:  "收起回复",
-	MsgCommentEmpty:            "暂无评论",
-	MsgCommentLoadFailed:       "评论加载失败",
-	MsgCommentPageTitle:        "评论：%s",
-	MsgCommentReplyPageTitle:   "回复 @%s",
-	MsgCommentInputPlaceholder: " 说点什么…",
-	MsgCommentContentRequired:  "评论内容不能为空",
-	MsgCommentContentTooLong:   "评论不能超过 140 字",
-	MsgCommentPostSuccess:      "评论已发表",
-	MsgCommentReplySuccess:     "回复已发送",
-	MsgCommentLikeFailed:       "点赞失败",
-	MsgCommentDeleteSuccess:    "评论已删除",
-	MsgCommentDeleteFailed:     "删除评论失败",
-	MsgCommentDeleteTitle:      "删除评论",
-	MsgCommentDeleteConfirm:    "确定删除这条评论吗？",
-	MsgCommentCopySuccess:      "评论已复制",
-	MsgCommentCopyFailed:       "复制评论失败",
-	MsgCommentNeedLogin:        "请先登录后再操作",
-	MsgCommentTooManyRequests:  "操作过于频繁，请稍后再试",
-	MsgCommentNetworkError:     "网络异常，请稍后再试",
-	MsgCommentOperationFailed:  "操作失败",
-	MsgCommentLike:             "点赞",
-	MsgCommentUnlike:           "取消点赞",
-	MsgCommentReply:            "回复",
-	MsgCommentCopy:             "复制内容",
-	MsgCommentDelete:           "删除",
-	MsgCommentSortRecommend:    "推荐",
-	MsgCommentSortHot:          "最热",
-	MsgCommentSortNewest:       "最新",
-	MsgCommentRefresh:          "刷新评论",
-	MsgCommentUnknownUser:      "未知用户",
+	MsgCommentOpenSong:        "查看评论",
+	MsgCommentOpenAlbum:       "查看专辑评论",
+	MsgCommentOpenPlaylist:    "查看歌单评论",
+	MsgCommentPostNew:         "发表评论",
+	MsgCommentViewReplies:     "查看 %d 条回复",
+	MsgCommentViewMoreReplies: "查看更多回复",
+	MsgCommentCollapseReplies: "收起回复",
+	MsgCommentEmpty:           "暂无评论",
+	MsgCommentLoadFailed:      "评论加载失败",
+	MsgCommentPageTitle:       "评论：%s",
+	MsgCommentReplyPageTitle:  "回复 @%s",
+	MsgCommentContentRequired: "评论内容不能为空",
+	MsgCommentContentTooLong:  "评论不能超过 140 字",
+	MsgCommentPostSuccess:     "评论已发表",
+	MsgCommentReplySuccess:    "回复已发送",
+	MsgCommentLikeFailed:      "点赞失败",
+	MsgCommentDeleteSuccess:   "评论已删除",
+	MsgCommentDeleteFailed:    "删除评论失败",
+	MsgCommentDeleteTitle:     "删除评论",
+	MsgCommentDeleteConfirm:   "确定删除这条评论吗？",
+	MsgCommentCopySuccess:     "评论已复制",
+	MsgCommentCopyFailed:      "复制评论失败",
+	MsgCommentNeedLogin:       "请先登录后再操作",
+	MsgCommentTooManyRequests: "操作过于频繁，请稍后再试",
+	MsgCommentNetworkError:    "网络异常，请稍后再试",
+	MsgCommentOperationFailed: "操作失败",
+	MsgCommentLike:            "点赞",
+	MsgCommentUnlike:          "取消点赞",
+	MsgCommentReply:           "回复",
+	MsgCommentCopy:            "复制内容",
+	MsgCommentDelete:          "删除",
+	MsgCommentSortRecommend:   "推荐",
+	MsgCommentSortHot:         "最热",
+	MsgCommentSortNewest:      "最新",
+	MsgCommentRefresh:         "刷新评论",
+	MsgCommentUnknownUser:     "未知用户",
 
 	MsgCommentDetailTitle:  "评论详情",
 	MsgCommentDetailEmpty:  "（无内容）",
@@ -291,9 +287,7 @@ var zhMessages = map[model.MessageID]string{
 	MsgCommentListTitle:    "评论",
 	MsgCommentSortSummary:  "排序：%s",
 	MsgCommentTotal:        "共 %d 条",
-	MsgCommentListHint:     "Enter 回复/展开 · v 详情 · l 点赞 · c 复制 · x 删除 · s 排序 · R 刷新 · b 返回",
 	MsgCommentActionsTitle: "评论操作",
-	MsgCommentPreviewMore:  "… 按 v 查看全文",
 
 	MsgStyleAll:                 "全部（%s）",
 	MsgStyleSongs:               "歌曲",
@@ -308,13 +302,32 @@ var zhMessages = map[model.MessageID]string{
 	MsgStylePreferenceFailed:    "曲风偏好保存失败",
 	MsgStylePreferenceNeedLogin: "请先登录后再设置曲风偏好",
 	MsgStyleRecommendHint:       "右键设置曲风",
-	MsgStylePreferenceHint:      "space 切换 · s 使用当前分类 · h/l 切换分类 · esc 返回",
+}
+
+// Resolve interface symbols at lookup time, not when the catalog is registered.
+var zhDynamicMessages = map[model.MessageID]func() string{
+	model.MsgLoading:           func() string { return "加载中" + symbol.Get(symbol.Ellipsis) },
+	MsgLoginCookieVerifying:    func() string { return "正在验证 Cookie" + symbol.Get(symbol.Ellipsis) },
+	MsgLoginWebviewWaiting:     func() string { return "请在打开的窗口中完成登录" + symbol.Get(symbol.Ellipsis) },
+	MsgLoginWebviewVerifying:   func() string { return "正在验证登录信息" + symbol.Get(symbol.Ellipsis) },
+	MsgQRLoginGenerating:       func() string { return "正在生成二维码，请稍候" + symbol.Get(symbol.Ellipsis) },
+	MsgQRLoginWaitingScan:      func() string { return "等待扫码" + symbol.Get(symbol.Ellipsis) },
+	MsgOperationDownloading:    func() string { return "正在下载，请稍候" + symbol.Get(symbol.Ellipsis) },
+	MsgCommentInputPlaceholder: func() string { return " 说点什么" + symbol.Get(symbol.Ellipsis) },
+	MsgCommentPreviewMore:      func() string { return symbol.Get(symbol.Ellipsis) + " 按 v 查看全文" },
+	MsgCommentListHint: func() string {
+		return strings.Join([]string{"Enter 回复/展开", "v 详情", "l 点赞", "c 复制", "x 删除", "s 排序", "R 刷新", "b 返回"}, " "+symbol.Get(symbol.Separator)+" ")
+	},
+	MsgStylePreferenceHint: func() string {
+		return strings.Join([]string{"space 切换", "s 使用当前分类", "h/l 切换分类", "esc 返回"}, " "+symbol.Get(symbol.Separator)+" ")
+	},
 }
 
 // SetupI18n 将中文文案注册到 foxful-cli 的默认 Catalog，并按 locale 选择界面语言。
 // locale 为空时默认使用中文（zh），以匹配 go-musicfox 的中文界面。
 func SetupI18n(locale string) {
 	model.DefaultCatalog().Register("zh", zhMessages)
+	model.DefaultCatalog().RegisterDynamic("zh", zhDynamicMessages)
 	if locale == "" {
 		locale = "zh"
 	}

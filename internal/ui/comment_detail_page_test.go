@@ -21,6 +21,8 @@ func TestWrapCommentText(t *testing.T) {
 		{"newlines", "ab\ncd", 10, []string{"ab", "cd"}},
 		{"ascii wrap", "abcdefgh", 3, []string{"abc", "def", "gh"}},
 		{"cjk wrap", "中文字", 4, []string{"中文", "字"}},
+		{"combining wrap", "e\u0301e\u0301中", 2, []string{"e\u0301e\u0301", "中"}},
+		{"emoji cluster", "👩‍💻x", 2, []string{"👩‍💻", "x"}},
 		{"tab expand", "a\tb", 100, []string{"a    b"}},
 		{"empty", "", 10, []string{""}},
 		{"blank line", "a\n\nb", 10, []string{"a", "", "b"}},

@@ -12,6 +12,8 @@ import (
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/mattn/go-runewidth"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -23,17 +25,18 @@ type SongInfoRenderer struct {
 	netease *Netease
 	state   playerRendererState
 
-	cachedView     string
-	cachedLines    int
-	cachedSongId   int64
-	cachedState    types.State
-	cachedVolume   int
-	cachedMode     types.Mode
-	cachedLike     bool
-	cachedWidth    int
-	cachedCentered bool
-	cachedHover    PlaybarElement
-	cachedStyleGen uint64
+	cachedView      string
+	cachedLines     int
+	cachedSongId    int64
+	cachedState     types.State
+	cachedVolume    int
+	cachedMode      types.Mode
+	cachedLike      bool
+	cachedWidth     int
+	cachedCentered  bool
+	cachedHover     PlaybarElement
+	cachedStyleGen  uint64
+	cachedSymbolGen uint64
 }
 
 // NewSongInfoRenderer creates a new song info renderer component.
@@ -79,7 +82,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 	if song.Id == r.cachedSongId && state == r.cachedState && volume == r.cachedVolume &&
 		mode == r.cachedMode && isLike == r.cachedLike && width == r.cachedWidth &&
 		centered == r.cachedCentered && hoveredElement == r.cachedHover &&
-		styleGen == r.cachedStyleGen {
+		styleGen == r.cachedStyleGen && r.cachedSymbolGen == symbol.Generation() {
 		return r.cachedView, r.cachedLines
 	}
 
@@ -129,13 +132,12 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 			addSegment(strings.Repeat(" ", main.MenuStartColumn()-MenuArrowWidth), artistColor, false, false)
 		}
 		{
-			msg := r.state.Mode().Name()
 			c := modeColor
 			modeBold := hoveredElement == PlaybarElementMode
 			if modeBold {
 				c = hoverColor
 			}
-			addSegment(fmt.Sprintf("[%s] ", msg), c, false, modeBold)
+			addSegment(playbarModeText(mode), c, false, modeBold)
 		}
 		addSegment(fmt.Sprintf("%d%% ", r.state.Volume()), volumeColor, false, false)
 	}
@@ -145,14 +147,14 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		if stateBold {
 			c = hoverColor
 		}
-		addSegment("♫ ♪ ♫ ♪ ", c, false, stateBold)
+		addSegment(playbarStateText(state), c, false, stateBold)
 	} else {
 		c := pausedColor
 		stateBold := hoveredElement == PlaybarElementState
 		if stateBold {
 			c = hoverColor
 		}
-		addSegment("_ z Z Z ", c, false, stateBold)
+		addSegment(playbarStateText(state), c, false, stateBold)
 	}
 
 	if song.Id > 0 {
@@ -166,7 +168,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		if heartBold && !isLike {
 			icolor = hoverColor
 		}
-		addSegment(iconHeartFilled, icolor, false, heartBold)
+		addSegment(playbarFavoriteText(), icolor, false, heartBold)
 	}
 
 	if r.state.CurSongIndex() < len(r.state.Playlist()) {
@@ -199,12 +201,13 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 
 	if main.CenterEverything() {
 		totalWidth := 0
-		widthLimit := r.netease.WindowWidth() - SongInfoHorizontalPadding
+		widthLimit := max(0, r.netease.WindowWidth()-SongInfoHorizontalPadding)
 		for index, segment := range segments {
 			segmentWidth := runewidth.StringWidth(segment.text)
 			if totalWidth+segmentWidth > widthLimit {
 				segmentWidth = max(0, widthLimit-totalWidth)
 				segments[index].text = runewidth.Truncate(segment.text, segmentWidth, "")
+				segmentWidth = runewidth.StringWidth(segments[index].text)
 			}
 			totalWidth += segmentWidth
 		}
@@ -218,8 +221,10 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		// Left-aligned: concatenate segments, then fill trailing space to window width.
 		totalWidth := 0
 		for _, segment := range segments {
+			text := runewidth.Truncate(segment.text, max(0, r.netease.WindowWidth()-totalWidth), "")
+			segment.text = text
 			builder.WriteString(renderSegment(segment))
-			totalWidth += runewidth.StringWidth(segment.text)
+			totalWidth += runewidth.StringWidth(text)
 		}
 		remainingWidth := r.netease.WindowWidth() - totalWidth
 		if remainingWidth > 0 {
@@ -245,6 +250,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 	r.cachedCentered = centered
 	r.cachedHover = hoveredElement
 	r.cachedStyleGen = styleGen
+	r.cachedSymbolGen = symbol.Generation()
 
 	return r.cachedView, r.cachedLines
 }

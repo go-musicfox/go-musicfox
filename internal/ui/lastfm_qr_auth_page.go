@@ -14,6 +14,8 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/skratchdot/open-golang/open"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/lastfm"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -42,6 +44,7 @@ type LastfmQRAuthPage struct {
 	url         string
 	qrCodeView  string
 	qrCodePath  string
+	symbolGen   uint64
 	statusMsg   string
 	loading     *model.Loading
 	AfterAction func()
@@ -60,7 +63,7 @@ func NewLastfmQRAuthPage(netease *Netease, from model.Page, afterAction func()) 
 		netease:     netease,
 		from:        from,
 		AfterAction: afterAction,
-		statusMsg:   "正在生成二维码，请稍候...",
+		statusMsg:   "正在生成二维码，请稍候",
 	}
 	page.loading = model.NewLoading(netease.MustMain(), &model.MenuItem{Title: "Last.fm 二维码授权"})
 	page.loading.DisplayNotOnlyOnMain()
@@ -84,6 +87,7 @@ func (p *LastfmQRAuthPage) Update(msg tea.Msg, _ *model.App) (model.Page, tea.Cm
 		p.qrCodePath = msg.qrCodePath
 		p.token = msg.token
 		p.url = msg.url
+		p.symbolGen = 0
 		p.statusMsg = "请使用可扫码设备扫码并在浏览器授权"
 		return p, nil
 
@@ -116,6 +120,11 @@ func (p *LastfmQRAuthPage) Update(msg tea.Msg, _ *model.App) (model.Page, tea.Cm
 }
 
 func (p *LastfmQRAuthPage) View(a *model.App) string {
+	if p.url != "" && p.symbolGen != symbol.Generation() {
+		buffer := app.QRCodeView(p.url)
+		p.qrCodeView = buffer.String()
+		p.symbolGen = symbol.Generation()
+	}
 	var builder strings.Builder
 
 	var top int
@@ -148,12 +157,16 @@ func (p *LastfmQRAuthPage) View(a *model.App) string {
 	}
 	builder.WriteString("\n")
 
-	padding := (a.WindowWidth() - runewidth.StringWidth(p.statusMsg)) / 2
+	statusMsg := p.statusMsg
+	if p.qrCodeView == "" && statusMsg == "正在生成二维码，请稍候" {
+		statusMsg += symbol.Get(symbol.Ellipsis)
+	}
+	padding := (a.WindowWidth() - lipgloss.Width(statusMsg)) / 2
 	if padding < 0 {
 		padding = 0
 	}
 	builder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", padding)))
-	builder.WriteString(p.statusMsg)
+	builder.WriteString(statusMsg)
 	builder.WriteString("\n\n")
 
 	if p.qrCodeView != "" {

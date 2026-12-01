@@ -9,6 +9,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // ThemeFile represents a TOML-mappable theme definition.
@@ -17,6 +19,7 @@ type ThemeFile struct {
 	Description string       `toml:"description"`
 	Dark        ThemeVariant `toml:"dark"`
 	Light       ThemeVariant `toml:"light"`
+	Symbols     ThemeSymbols `toml:"symbols"`
 }
 
 // ThemeVariant holds palette, highlight, popup, notification, and app-specific colors.
@@ -44,6 +47,8 @@ type ThemeVariant struct {
 
 	MenuSelectedSepLeft  *string `toml:"menuSelectedSepLeft"`
 	MenuSelectedSepRight *string `toml:"menuSelectedSepRight"`
+
+	symbols *symbol.Set
 }
 
 // HighlightsConfig allows overriding specific Highlight fields.
@@ -158,6 +163,7 @@ type AppColorConfig struct {
 // toTheme converts a ThemeVariant to a style.Theme.
 func (v ThemeVariant) toTheme() style.Theme {
 	t := style.DefaultDarkTheme()
+	t.Symbols = v.symbols
 
 	// Palette
 	if v.Primary != "" {
@@ -309,17 +315,21 @@ func (v ThemeVariant) toTheme() style.Theme {
 	}
 	if sb.TimeSepLeft != nil {
 		t.StatusBarTimeSepLeft = *sb.TimeSepLeft
+		t.StatusBarTimeSepLeftOverride = sb.TimeSepLeft
 	}
 	if sb.BreadcrumbSepRight != nil {
 		t.StatusBarBreadcrumbSepRight = *sb.BreadcrumbSepRight
+		t.StatusBarBreadcrumbSepRightOverride = sb.BreadcrumbSepRight
 	}
 
 	// Menu selected item separators (pointer: nil=use default, non-nil=override)
 	if v.MenuSelectedSepLeft != nil {
 		t.MenuSelectedSepLeft = *v.MenuSelectedSepLeft
+		t.MenuSelectedSepLeftOverride = v.MenuSelectedSepLeft
 	}
 	if v.MenuSelectedSepRight != nil {
 		t.MenuSelectedSepRight = *v.MenuSelectedSepRight
+		t.MenuSelectedSepRightOverride = v.MenuSelectedSepRight
 	}
 
 	// App background

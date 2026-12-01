@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/anhoder/foxful-cli/style"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
 	"github.com/go-musicfox/go-musicfox/utils/filex"
 )
 
@@ -122,9 +123,11 @@ func parseThemeFile(content string) (*ThemeFile, error) {
 	if tf.Name == "" {
 		return nil, fmt.Errorf("theme file missing 'name' field")
 	}
+	if err := tf.resolveSymbols(symbol.CurrentPreset()); err != nil {
+		return nil, fmt.Errorf("parse theme: %w", err)
+	}
 	return &tf, nil
 }
-
 
 // builtinThemePriority defines the fixed display order of built-in themes.
 // Themes not in this map (user-defined) sort alphabetically after built-in themes.
@@ -155,6 +158,7 @@ func sortThemeNames(names []string) {
 		return names[i] < names[j]
 	})
 }
+
 // BuildThemeList converts a map of theme files into a flat []style.Theme slice
 // for foxful-cli's ThemeList, and returns the sorted list of names for UI display.
 // Only themes matching the target brightness (dark/light) are included.
@@ -170,6 +174,12 @@ func BuildThemeList(themes map[string]*ThemeFile, darkBackground bool) ([]style.
 
 	for _, name := range names {
 		tf := themes[name]
+		var err error
+		tf, err = tf.forPreset(symbol.CurrentPreset())
+		if err != nil {
+			slog.Warn("failed to resolve theme symbols", "name", name, "err", err)
+			continue
+		}
 		var variant ThemeVariant
 		if darkBackground {
 			variant = tf.Dark

@@ -4,9 +4,13 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
@@ -33,6 +37,8 @@ type CommentDetailPage struct {
 	bodyWidth      int
 	bodyDark       bool
 	bodyTheme      string
+	bodySymbolGen  uint64
+	bodyStyleGen   uint64
 	offset         int
 	maxScroll      int
 	viewportHeight int
@@ -81,7 +87,7 @@ func (p *CommentDetailPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.C
 		mouse := msg.Mouse()
 		oldHovered, oldPointer := p.backHovered, p.mousePointer
 		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
-		p.backHovered = mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth
+		p.backHovered = mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X)
 		p.mousePointer = "default"
 		if p.backHovered || bcOver || p.likeHit(mouse.X, mouse.Y) {
 			p.mousePointer = "pointer"
@@ -97,7 +103,7 @@ func (p *CommentDetailPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.C
 		if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
 			return newPage, p.netease.RerenderCmd(true)
 		}
-		if mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnStartX+pageBackButtonWidth {
+		if mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X) {
 			return p.backPage(), p.netease.RerenderCmd(true)
 		}
 		if p.likeHit(mouse.X, mouse.Y) {
@@ -162,7 +168,7 @@ func (p *CommentDetailPage) View(a *model.App) string {
 	write(pageMenuTitleViewWithBackAtRow(a, main, &rowTop, p.menuTitle, p.backHovered, startX, commentTitleTargetRow(rowTop)))
 	lineCount = rowTop
 	p.backBtnRowY = rowTop
-	p.backBtnStartX = max(0, startX-pageBackButtonWidth)
+	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), startX)
 	write("\n\n")
 
 	pad := ""
@@ -174,17 +180,19 @@ func (p *CommentDetailPage) View(a *model.App) string {
 	p.likeRowY = lineCount
 	write(p.headerText(width))
 	write("\n\n")
-	likesWidth := runewidth.StringWidth(commentLikesPlain(p.comment))
+	likesWidth := lipgloss.Width(ansi.Truncate(commentLikesPlain(p.comment), width, ""))
 	p.likeX0 = startX + width - likesWidth
 	p.likeX1 = p.likeX0 + likesWidth
 
 	dark := style.HasDarkBackground()
 	themeName := configs.GetCurrentMarkdownTheme(dark)
-	if p.bodyWidth != width || p.bodyDark != dark || p.bodyTheme != themeName {
+	if p.bodyWidth != width || p.bodyDark != dark || p.bodyTheme != themeName || p.bodySymbolGen != symbol.Generation() || p.bodyStyleGen != style.StyleGeneration() {
 		p.contentLines, _ = renderMarkdownLines(p.comment.Content, width, 0)
 		p.bodyWidth = width
 		p.bodyDark = dark
 		p.bodyTheme = themeName
+		p.bodySymbolGen = symbol.Generation()
+		p.bodyStyleGen = style.StyleGeneration()
 	}
 	if len(p.contentLines) == 0 {
 		p.contentLines = []string{model.T(MsgCommentDetailEmpty)}
@@ -275,18 +283,17 @@ func wrapCommentText(text string, width int) []string {
 			builder strings.Builder
 			lineW   int
 		)
-		for _, r := range raw {
-			runeW := runewidth.RuneWidth(r)
-			if runeW <= 0 {
-				runeW = 1
-			}
-			if lineW > 0 && lineW+runeW > width {
+		graphemes := uniseg.NewGraphemes(raw)
+		for graphemes.Next() {
+			cluster := graphemes.Str()
+			clusterWidth := lipgloss.Width(cluster)
+			if lineW > 0 && lineW+clusterWidth > width {
 				lines = append(lines, builder.String())
 				builder.Reset()
 				lineW = 0
 			}
-			builder.WriteRune(r)
-			lineW += runeW
+			builder.WriteString(cluster)
+			lineW += clusterWidth
 		}
 		lines = append(lines, builder.String())
 	}

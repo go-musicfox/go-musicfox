@@ -12,7 +12,6 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/go-musicfox/netease-music/service"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -105,7 +104,7 @@ func (s *SearchPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		// Delegate breadcrumb hover to Main when top status bar is rendered
 		bcChanged, bcOver := pageBreadcrumbMotion(a, s.netease.MustMain(), mouse.X, mouse.Y)
 
-		s.backBtnHovered = mouse.Y == s.backBtnRowY && mouse.X >= s.backBtnStartX && mouse.X < s.backBtnStartX+pageBackButtonWidth
+		s.backBtnHovered = mouse.Y == s.backBtnRowY && pageBackButtonHit(a.WindowWidth(), s.backBtnStartX, mouse.X)
 		s.hoveredInput = mouse.Y == s.inputRowY && mouse.X >= s.inputStartX && mouse.X <= s.inputEndX
 		s.hoveredSubmit = mouse.Y == s.submitRowY && mouse.X >= s.submitStartX && mouse.X <= s.submitEndX
 		s.mousePointer = "default"
@@ -129,7 +128,7 @@ func (s *SearchPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 				s.Reset()
 				return newPage, s.netease.RerenderCmd(true)
 			}
-			if mouse.Y == s.backBtnRowY && mouse.X >= s.backBtnStartX && mouse.X < s.backBtnStartX+pageBackButtonWidth {
+			if mouse.Y == s.backBtnRowY && pageBackButtonHit(a.WindowWidth(), s.backBtnStartX, mouse.X) {
 				s.Reset()
 				return s.netease.MustMain(), s.netease.RerenderCmd(true)
 			}
@@ -266,6 +265,7 @@ func (s *SearchPage) enterHandler() (model.Page, tea.Cmd) {
 }
 
 func (s *SearchPage) View(a *model.App) string {
+	refreshPageInput(&s.wordsInput, pageInputStyles())
 	var (
 		builder strings.Builder
 		top     int // 距离顶部的行数
@@ -295,7 +295,7 @@ func (s *SearchPage) View(a *model.App) string {
 	topBefore := top
 	write(pageMenuTitleViewWithBack(a, main, &top, s.menuTitle, s.backBtnHovered))
 	s.backBtnRowY = pageMenuTitleRow(a, main, topBefore)
-	s.backBtnStartX = max(0, main.MenuStartColumn()-pageBackButtonWidth)
+	s.backBtnStartX = pageBackButtonStart(a.WindowWidth(), main.MenuStartColumn())
 	write("\n\n")
 
 	if main.MenuStartColumn() > 0 {
@@ -304,7 +304,7 @@ func (s *SearchPage) View(a *model.App) string {
 	s.inputRowY = lineCount
 	s.inputStartX = max(0, main.MenuStartColumn())
 	s.inputEndX = max(s.inputStartX, a.WindowWidth()-1)
-	s.wordsInput.SetWidth(max(1, a.WindowWidth()-s.inputStartX-runewidth.StringWidth(s.wordsInput.Prompt)))
+	s.wordsInput.SetWidth(max(1, a.WindowWidth()-s.inputStartX-lipgloss.Width(s.wordsInput.Prompt)))
 	write(pageInputView(s.wordsInput, s.hoveredInput))
 
 	write("\n\n")

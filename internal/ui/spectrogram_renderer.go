@@ -10,24 +10,15 @@ import (
 	foxfulStyle "github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 )
 
-// spectrogramChars is a character ramp from empty (space) to full block,
-// with 8 intermediate levels for smooth gradient display.
-var spectrogramChars = []rune(" ▁▂▃▄▅▆▇█")
-
 // spectrogramChar maps a byte level [0,255] to a display character.
-func spectrogramChar(level byte) rune {
-	idx := int(level) * (len(spectrogramChars) - 1) / 255
-	if idx < 0 {
-		idx = 0
-	}
-	if idx >= len(spectrogramChars) {
-		idx = len(spectrogramChars) - 1
-	}
-	return spectrogramChars[idx]
+func spectrogramChar(level byte, chars []rune) rune {
+	return chars[int(level)*(len(chars)-1)/255]
 }
 
 // SpectrogramRenderer draws a scrolling spectrogram (cava-inspired).
@@ -43,6 +34,8 @@ type SpectrogramRenderer struct {
 	rampLastW    int
 	rampStyleGen uint64
 	rampCache    []color.Color
+	charGen      uint64
+	charRamp     []rune
 }
 
 func NewSpectrogramRenderer(state *Player) *SpectrogramRenderer {
@@ -180,7 +173,10 @@ func (r *SpectrogramRenderer) View(a *model.App, main *model.Main) (view string,
 
 	scrollCols := r.advanceScroll(elapsed, configs.AppConfig.Main.FrameRate.Interval(), speed, width)
 	r.scrollAndDraw(frame, height, width, scrollCols)
+	return r.render(width, height), h
+}
 
+func (r *SpectrogramRenderer) render(width, height int) string {
 	// Render to string with color ramp.
 	// The ramp depends only on width and theme colors, so cache it per
 	// (width, style generation) instead of rebuilding it every frame.
@@ -192,6 +188,12 @@ func (r *SpectrogramRenderer) View(a *model.App, main *model.Main) (view string,
 		r.rampStyleGen = gen
 	}
 	ramp := r.rampCache
+	charGen := symbol.Generation()
+	if r.charGen != charGen || len(r.charRamp) == 0 {
+		r.charRamp = []rune(symbol.Get(symbol.SpectrogramLevels))
+		r.charGen = charGen
+	}
+	chars := r.charRamp
 
 	var builder strings.Builder
 	builder.WriteString(strings.Repeat("\n", SpectrumVerticalPadding))
@@ -200,13 +202,13 @@ func (r *SpectrogramRenderer) View(a *model.App, main *model.Main) (view string,
 		for col := 0; col < width; col++ {
 			lvl := r.history[row][col]
 			if lvl == 0 {
-				builder.WriteByte(' ')
+				builder.WriteRune(chars[0])
 			} else {
-				ch := spectrogramChar(lvl)
+				ch := spectrogramChar(lvl, chars)
 				builder.WriteString(util.SetFgStyle(string(ch), ramp[col*2]))
 			}
 		}
 		builder.WriteByte('\n')
 	}
-	return builder.String(), h
+	return builder.String()
 }

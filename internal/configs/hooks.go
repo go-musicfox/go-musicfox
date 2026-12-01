@@ -3,15 +3,19 @@ package configs
 import (
 	"reflect"
 
-	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/symbol"
+
 	"github.com/go-musicfox/netease-music/service"
 	"github.com/go-viper/mapstructure/v2"
+
+	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
 // newDecodeHooks 返回一个为koanf配置的复合解码钩子。
 // 它包含了所有自定义类型的转换逻辑。
 func newDecodeHooks() mapstructure.DecodeHookFunc {
 	return mapstructure.ComposeDecodeHookFunc(
+		stringToSymbolPresetHook(),
 		stringToAutoPlayerPlaylistHook(),
 		stringToPlayerModeHook(),
 		stringToSongQualityLevelHook(),
@@ -50,5 +54,14 @@ func stringToSongQualityLevelHook() mapstructure.DecodeHookFunc {
 			return service.Higher, nil
 		}
 		return level, nil
+	}
+}
+
+func stringToSymbolPresetHook() mapstructure.DecodeHookFunc {
+	return func(f reflect.Type, t reflect.Type, data any) (any, error) {
+		if f.Kind() != reflect.String || t != reflect.TypeOf(symbol.Preset("")) {
+			return data, nil
+		}
+		return symbol.ParsePreset(data.(string))
 	}
 }

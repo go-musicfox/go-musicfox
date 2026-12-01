@@ -7,10 +7,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
@@ -161,7 +164,7 @@ func TestCommentListPageViewRendersTwoLineRows(t *testing.T) {
 	page.selected = 1
 
 	view := ansi.Strip(page.View(app))
-	for _, want := range []string{"评论", "晴天", "排序：推荐", "共 1 条", "▌", "从前从前有个人爱你很久", "阿明", "上海", "Enter 回复/展开"} {
+	for _, want := range []string{"评论", "晴天", "排序：推荐", "共 1 条", symbol.Get(symbol.SelectionBar), "从前从前有个人爱你很久", "阿明", "上海", "Enter 回复/展开"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view missing %q:\n%s", want, view)
 		}
@@ -207,8 +210,11 @@ func TestCommentLikesStyledRedWhenLiked(t *testing.T) {
 	if unliked == liked {
 		t.Error("liked heart style did not change")
 	}
-	if ansi.Strip(unliked) != ansi.Strip(liked) {
-		t.Errorf("styled text differs: %q vs %q", ansi.Strip(unliked), ansi.Strip(liked))
+	if got, want := ansi.Strip(unliked), symbol.Get(symbol.Favorite)+" 12"; got != want {
+		t.Errorf("unliked text = %q, want %q", got, want)
+	}
+	if got, want := ansi.Strip(liked), symbol.Get(symbol.Favorite)+" 12"; got != want {
+		t.Errorf("liked text = %q, want %q", got, want)
 	}
 }
 
@@ -240,7 +246,7 @@ func TestCommentListSelectionDoesNotCoverSpacer(t *testing.T) {
 	if ansi.Strip(lines[len(lines)-1]) != "" {
 		t.Errorf("selected row spacer = %q, want empty", ansi.Strip(lines[len(lines)-1]))
 	}
-	if !strings.Contains(ansi.Strip(lines[0]), "▌") {
+	if !strings.Contains(ansi.Strip(lines[0]), symbol.Get(symbol.SelectionBar)) {
 		t.Errorf("selected header missing bar: %q", ansi.Strip(lines[0]))
 	}
 }
@@ -570,7 +576,7 @@ func TestReplyLineLongTextKeepsAuthorStyle(t *testing.T) {
 		t.Errorf("long reply lost author style: %q", raw)
 	}
 	plain := ansi.Strip(raw)
-	for _, want := range []string{"…", "回复 @Ssstephanie__", "52"} {
+	for _, want := range []string{symbol.Get(symbol.Ellipsis), "回复 @Ssstephanie__", "52"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("long reply missing %q: %q", want, plain)
 		}
@@ -661,20 +667,147 @@ func TestCommentListTreeConnectors(t *testing.T) {
 
 	for _, i := range []int{2, 3} {
 		plain := ansi.Strip(page.buildRowLines(i, 100)[0])
-		if !strings.Contains(plain, "├── ") {
-			t.Errorf("reply row %d = %q, want ├── connector", i, plain)
+		if !strings.Contains(plain, commentTreeConnector(symbol.TreeBranch)) {
+			t.Errorf("reply row %d = %q, missing branch connector", i, plain)
 		}
 	}
 	plain := ansi.Strip(page.buildRowLines(4, 100)[0])
-	if !strings.Contains(plain, "└── ") {
-		t.Errorf("control row = %q, want └── connector", plain)
+	if !strings.Contains(plain, commentTreeConnector(symbol.TreeLast)) {
+		t.Errorf("control row = %q, missing last connector", plain)
 	}
 
 	collapsed := NewCommentListPage(nil, ne.CommentResourceSong, 1, "晴天")
 	collapsed.comments = []structs.Comment{{Id: 1, Content: "root", ReplyCount: 2, User: structs.User{Nickname: "阿明"}}}
 	collapsed.rebuildRows()
 	plain = ansi.Strip(collapsed.buildRowLines(2, 100)[0])
-	if !strings.Contains(plain, "└── ") {
-		t.Errorf("collapsed control row = %q, want └── connector", plain)
+	if !strings.Contains(plain, commentTreeConnector(symbol.TreeLast)) {
+		t.Errorf("collapsed control row = %q, missing last connector", plain)
+	}
+}
+
+func TestCommentRowsFitPresetWidths(t *testing.T) {
+	setupCommentI18n(t)
+	previous := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previous) })
+	comment := structs.Comment{Id: 1, Content: strings.Repeat("中🙂e\u0301", 10), ReplyCount: 1,
+		LikedCount: 123, Time: 1700000000000, User: structs.User{Nickname: "中🙂e\u0301 author"}}
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		t.Run(string(preset), func(t *testing.T) {
+			symbol.SetPreset(preset)
+			page := NewCommentListPage(nil, ne.CommentResourceSong, 1, "title")
+			page.comments = []structs.Comment{comment}
+			page.expanded[1] = true
+			page.replies[1] = []structs.Comment{comment}
+			page.rebuildRows()
+			for _, width := range []int{8, 16, 40, 80} {
+				for row := range page.rows {
+					for _, line := range page.buildRowLines(row, width) {
+						if got := lipgloss.Width(line); got > width {
+							t.Errorf("width=%d row=%d rendered width=%d: %q", width, row, got, ansi.Strip(line))
+						}
+					}
+				}
+			}
+			for _, liked := range []bool{false, true} {
+				comment.Liked = liked
+				page.rows[1].comment = comment
+				page.listWidth = 40
+				page.likeX0, page.likeX1 = make([]int, len(page.rows)), make([]int, len(page.rows))
+				page.setLikeHit(1, 5)
+				header := ansi.Strip(page.buildRowLines(1, 40)[0])
+				likes := commentLikesPlain(comment)
+				if !strings.HasSuffix(header, likes) {
+					t.Fatalf("header lost likes: %q", header)
+				}
+				if got, want := page.likeX0[1], 5+lipgloss.Width(strings.TrimSuffix(header, likes)); got != want {
+					t.Errorf("like start=%d, rendered start=%d", got, want)
+				}
+				if got, want := page.likeX1[1]-page.likeX0[1], lipgloss.Width(likes); got != want {
+					t.Errorf("like hit width=%d, rendered width=%d", got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestLocalizedSymbolsFollowPresetAfterRegistration(t *testing.T) {
+	setupCommentI18n(t)
+	previous := symbol.CurrentPreset()
+	t.Cleanup(func() { symbol.SetPreset(previous) })
+	for _, preset := range []symbol.Preset{symbol.Unicode, symbol.NerdFont, symbol.ASCII} {
+		symbol.SetPreset(preset)
+		if got, want := model.T(MsgCommentInputPlaceholder), " 说点什么"+symbol.Get(symbol.Ellipsis); got != want {
+			t.Errorf("%s placeholder=%q, want %q", preset, got, want)
+		}
+		if got, want := model.T(MsgCommentListHint), strings.Join([]string{"Enter 回复/展开", "v 详情", "l 点赞", "c 复制", "x 删除", "s 排序", "R 刷新", "b 返回"}, " "+symbol.Get(symbol.Separator)+" "); got != want {
+			t.Errorf("%s hint=%q, want %q", preset, got, want)
+		}
+		if got := commentOneLine("用户内容 ♥ …"); got != "用户内容 ♥ …" {
+			t.Errorf("%s changed user content: %q", preset, got)
+		}
+	}
+}
+
+func TestCommentOverridesKeepRowsAndLikesAligned(t *testing.T) {
+	setupCommentI18n(t)
+	for _, glyph := range []string{"中e\u0301>>", ""} {
+		activatePageTestSymbols(t, map[string]string{"favorite": glyph, "selectionBar": glyph, "separator": glyph, "comment": glyph})
+		page := NewCommentListPage(nil, ne.CommentResourceSong, 1, "title")
+		c := structs.Comment{Id: 1, Content: "user ♥ → stays", LikedCount: 12, ReplyCount: 1, User: structs.User{Nickname: "author"}}
+		page.comments = []structs.Comment{c}
+		page.expanded[1] = true
+		page.replies[1] = []structs.Comment{{Id: 2, Content: "reply", LikedCount: 12, User: structs.User{Nickname: "reply author"}}}
+		page.rebuildRows()
+		wantLikes := "12"
+		if glyph != "" {
+			wantLikes = glyph + " 12"
+		}
+		if got := ansi.Strip(commentLikesStyled(c, style.CurrentStyleSet().Muted, style.CurrentStyleSet().Error)); got != wantLikes {
+			t.Fatalf("likes=%q, want %q", got, wantLikes)
+		}
+		for _, width := range []int{1, 3, 8, 40} {
+			page.listWidth = width
+			page.likeX0, page.likeX1 = make([]int, len(page.rows)), make([]int, len(page.rows))
+			for row := range page.rows {
+				lines := page.buildRowLines(row, width)
+				for _, line := range lines {
+					if got := lipgloss.Width(line); got > width {
+						t.Errorf("glyph=%q width=%d row=%d rendered %d cells", glyph, width, row, got)
+					}
+				}
+				if row != 1 && row != 2 {
+					continue
+				}
+				page.setLikeHit(row, 0)
+				if width == 40 {
+					prefix, found := strings.CutSuffix(ansi.Strip(lines[0]), wantLikes)
+					if !found {
+						t.Fatalf("likes missing from row %q", ansi.Strip(lines[0]))
+					}
+					if page.likeX0[row] != lipgloss.Width(prefix) || page.likeX1[row]-page.likeX0[row] != lipgloss.Width(wantLikes) {
+						t.Errorf("glyph=%q row=%d hitbox=%d-%d does not match rendered likes", glyph, row, page.likeX0[row], page.likeX1[row])
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestCommentMarkdownKeepsDependencyMarkersAcrossSymbolChanges(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	list := NewCommentListPage(n, ne.CommentResourceSong, 1, "title")
+	c := structs.Comment{Id: 1, Content: "Term\n: definition\n\nuser ♥ → stays", User: structs.User{Nickname: "author"}}
+	list.comments = []structs.Comment{c}
+	list.rebuildRows()
+	detail := NewCommentDetailPage(n, c, ne.CommentResourceSong, 1, "title", list)
+	for _, right := range []string{"CUSTOM_RIGHT", "OTHER_RIGHT"} {
+		activatePageTestSymbols(t, map[string]string{"right": right})
+		for name, view := range map[string]string{"list": list.View(app), "detail": detail.View(app)} {
+			plain := ansi.Strip(view)
+			if strings.Contains(plain, right) || !strings.Contains(plain, "user ♥ → stays") {
+				t.Errorf("%s changed dependency markers or user text: %q", name, plain)
+			}
+		}
 	}
 }

@@ -10,6 +10,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 func TestLastfmCustomAPIPageUsesLocalizedSubmitAndBackButton(t *testing.T) {
@@ -25,10 +27,10 @@ func TestLastfmCustomAPIPageUsesLocalizedSubmitAndBackButton(t *testing.T) {
 	}
 
 	backRow := visibleRowContaining(t, view, page.menuTitle.Title, app.WindowHeight())
-	if line := ansi.Strip(strings.Split(view, "\n")[backRow]); !strings.Contains(line, "←") {
+	if line := ansi.Strip(strings.Split(view, "\n")[backRow]); !strings.Contains(line, symbol.Get(symbol.Back)) {
 		t.Fatal("Lastfm API account menu title does not contain a back button")
 	}
-	backX := max(0, netease.MustMain().MenuStartColumn()-pageBackButtonWidth)
+	backX := max(0, netease.MustMain().MenuStartColumn()-pageBackButtonWidth())
 	_, _ = page.Update(tea.MouseMotionMsg(tea.Mouse{X: backX, Y: backRow}), app)
 	if page.mousePointer != "pointer" {
 		t.Fatalf("back button mouse pointer = %q, want pointer", page.mousePointer)
@@ -98,11 +100,11 @@ func newLastfmCustomAPIPageForStyles(t *testing.T, netease *Netease) *LastfmCust
 
 func assertLastfmInputUsesActivePageStyles(t *testing.T, styles focusedInputStyles) {
 	t.Helper()
-	want := util.GetPrimaryColor()
-	if styles.text != want || styles.prompt != want || styles.cursor != want {
+	want := themePrimaryStyle().GetForeground()
+	if !colorsEqual(styles.text, want) || !colorsEqual(styles.prompt, want) || !colorsEqual(styles.cursor, want) {
 		t.Fatalf("active input styles = %#v, want text, prompt, and cursor in primary %v", styles, want)
 	}
-	if styles.placeholder == want {
+	if colorsEqual(styles.placeholder, want) {
 		t.Fatalf("active placeholder color = primary %v, want non-highlighted", want)
 	}
 }
