@@ -790,11 +790,18 @@ func addResizeIndicator(framed string, surface color.Color) string {
 }
 
 func paintPopupText(line uv.Line, start int, text string, fg, bg color.Color) {
-	lines := uv.NewStyledString(text).Lines(ansi.GraphemeWidth)
-	if len(lines) == 0 {
+	// StyledString.Lines cannot be used here: with the pinned ultraviolet
+	// version it only yields the first cell for unbounded content, so only the
+	// first grapheme was painted. Draw into a one-row buffer instead, which
+	// also advances columns by display width for wide (CJK) glyphs.
+	width := ansi.StringWidth(text)
+	if width <= 0 {
 		return
 	}
-	for x, cell := range lines[0] {
+	buf := uv.NewScreenBuffer(width, 1)
+	buf.Method = ansi.GraphemeWidth
+	uv.NewStyledString(text).Draw(buf, buf.Bounds())
+	for x, cell := range buf.Line(0) {
 		if cell.Width == 0 {
 			continue
 		}
