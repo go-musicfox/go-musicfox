@@ -4,57 +4,36 @@ import (
 	"fmt"
 
 	"github.com/anhoder/foxful-cli/style"
-)
 
-var (
-	focusedPrompt,
-	blurredPrompt,
-	focusedSubmitButton,
-	blurredSubmitButton string
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 const SubmitText = "Submit"
 
 func GetFocusedPrompt() string {
-	if focusedPrompt != "" {
-		return focusedPrompt
-	}
-
-	focusedPrompt = style.DefaultStyleSet().Prompt.Render("> ")
-
-	return focusedPrompt
+	return style.CurrentStyleSet().Prompt.Render(GetBlurredPrompt())
 }
 
 func GetBlurredPrompt() string {
-	if blurredPrompt != "" {
-		return blurredPrompt
+	prompt := symbol.Get(symbol.InputPrompt)
+	if prompt == "" {
+		return ""
 	}
-
-	blurredPrompt = "> "
-
-	return blurredPrompt
+	return prompt + " "
 }
 
 func GetFocusedButton(text string) string {
-	return fmt.Sprintf("[ %s ]", style.DefaultStyleSet().Button.Render(text))
+	return fmt.Sprintf("[ %s ]", style.CurrentStyleSet().Button.Render(text))
 }
 
 func GetBlurredButton(text string) string {
-	return fmt.Sprintf("[ %s ]", style.DefaultStyleSet().ButtonBlurred.Render(text))
+	return fmt.Sprintf("[ %s ]", style.CurrentStyleSet().ButtonBlurred.Render(text))
 }
 
 func GetFocusedSubmitButton() string {
-	if focusedSubmitButton != "" {
-		return focusedSubmitButton
-	}
-	focusedSubmitButton = GetFocusedButton(SubmitText)
-	return focusedSubmitButton
+	return GetFocusedButton(SubmitText)
 }
 
 func GetBlurredSubmitButton() string {
-	if blurredSubmitButton != "" {
-		return blurredSubmitButton
-	}
-	blurredSubmitButton = GetBlurredButton(SubmitText)
-	return blurredSubmitButton
+	return GetBlurredButton(SubmitText)
 }

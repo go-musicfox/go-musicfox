@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
+	"github.com/anhoder/foxful-cli/util"
 )
 
 // FormField defines a single input field in a form.
@@ -40,6 +41,7 @@ func NewForm(fields []FormField) *Form {
 
 	for i, field := range fields {
 		ti := textinput.New()
+		ti.Prompt = util.GetFocusedPrompt()
 		ti.Placeholder = field.Placeholder
 		ti.CharLimit = 256
 		inputs[i] = ti

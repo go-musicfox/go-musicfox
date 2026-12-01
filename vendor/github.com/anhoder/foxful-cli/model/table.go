@@ -7,6 +7,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // Column defines a table column with title and width.
@@ -240,7 +242,11 @@ func (t *Table) computeColumnWidths() []int {
 	if flexCount > 0 && t.width > 0 {
 		// Account for spacing between columns (1 space each)
 		spacing := max(len(t.columns)-1, 0)
-		available := t.width - totalFixed - spacing - 2 // -2 for potential scroll indicator
+		indicatorWidth := 0
+		if t.needsScrollIndicator() {
+			indicatorWidth = max(lipgloss.Width(symbolPrefix(symbol.Get(symbol.ScrollUp))), lipgloss.Width(symbolPrefix(symbol.Get(symbol.ScrollDown))))
+		}
+		available := t.width - totalFixed - spacing - indicatorWidth
 
 		if available > 0 {
 			flexWidth := available / flexCount
@@ -266,7 +272,7 @@ func (t *Table) renderHeader(widths []int, styles style.StyleSet) string {
 	for i, col := range t.columns {
 		title := col.Title
 		if widths[i] < lipgloss.Width(title) {
-			title = ansi.Truncate(title, widths[i], "…")
+			title = ansi.Truncate(title, widths[i], symbol.Get(symbol.Ellipsis))
 		}
 		// Pad to column width
 		cell := lipgloss.NewStyle().Width(widths[i]).Render(title)
@@ -279,7 +285,7 @@ func (t *Table) renderHeader(widths []int, styles style.StyleSet) string {
 func (t *Table) renderSeparator(widths []int, styles style.StyleSet) string {
 	var segments []string
 	for _, w := range widths {
-		segments = append(segments, strings.Repeat("─", w))
+		segments = append(segments, strings.Repeat(symbol.Get(symbol.Horizontal), w))
 	}
 	return styles.Border.Render(styles.AppBackground.Render(strings.Join(segments, styles.AppBackground.Render(" "))))
 }
@@ -298,7 +304,7 @@ func (t *Table) renderRow(rowIdx int, widths []int, styles style.StyleSet) strin
 
 		// Truncate if needed
 		if lipgloss.Width(cellContent) > width {
-			cellContent = ansi.Truncate(cellContent, width, "…")
+			cellContent = ansi.Truncate(cellContent, width, symbol.Get(symbol.Ellipsis))
 		}
 
 		// Pad to column width
@@ -338,13 +344,25 @@ func (t *Table) addScrollIndicator(content string, styles style.StyleSet) string
 
 	// Top indicator (if not at top)
 	if t.scrollOffset > 0 && len(lines) > 0 {
-		lines[0] = lines[0] + styles.AppBackground.Render(" ") + styles.Muted.Render("▲")
+		indicator := symbolPrefix(symbol.Get(symbol.ScrollUp))
+		line := lines[0]
+		if t.width > 0 {
+			indicator = ansi.Truncate(indicator, t.width, "")
+			line = ansi.Truncate(line, max(t.width-lipgloss.Width(indicator), 0), "")
+		}
+		lines[0] = line + styles.Muted.Render(indicator)
 	}
 
 	// Bottom indicator (if not at bottom)
 	if t.scrollOffset < maxOffset && len(lines) > 0 {
 		lastIdx := len(lines) - 1
-		lines[lastIdx] = lines[lastIdx] + styles.AppBackground.Render(" ") + styles.Muted.Render("▾")
+		indicator := symbolPrefix(symbol.Get(symbol.ScrollDown))
+		line := lines[lastIdx]
+		if t.width > 0 {
+			indicator = ansi.Truncate(indicator, t.width, "")
+			line = ansi.Truncate(line, max(t.width-lipgloss.Width(indicator), 0), "")
+		}
+		lines[lastIdx] = line + styles.Muted.Render(indicator)
 	}
 
 	return strings.Join(lines, "\n")

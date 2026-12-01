@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/anhoder/foxful-cli/style"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // ProgressOptions configures the characters used to render a progress bar.
@@ -28,6 +30,20 @@ type ProgressOptions struct {
 // styled with the active StyleSet's ProgressEmpty style. Returns the rendered,
 // ANSI-styled string.
 func Progress(options *ProgressOptions, width, fullSize int, progressRamp []color.Color) string {
+	if symbol.CurrentPreset() == symbol.ASCII {
+		resolved := *options
+		for _, char := range []*rune{&resolved.EmptyCharWhenFirst, &resolved.EmptyChar, &resolved.EmptyCharWhenLast, &resolved.FirstEmptyChar} {
+			if *char < ' ' || *char > '~' {
+				*char = symbol.Rune(symbol.ProgressEmpty)
+			}
+		}
+		for _, char := range []*rune{&resolved.FullCharWhenFirst, &resolved.FullChar, &resolved.FullCharWhenLast, &resolved.LastFullChar} {
+			if *char < ' ' || *char > '~' {
+				*char = symbol.Rune(symbol.ProgressFull)
+			}
+		}
+		options = &resolved
+	}
 	// Resolve the app background once. Both filled and empty cells are painted
 	// over it (component→app→transparent chain) so progress-bar cells never stay
 	// transparent and reveal content drawn beneath the TUI.

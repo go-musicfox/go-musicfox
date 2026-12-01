@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // Tabs renders a horizontal tab bar with keyboard navigation and optional content area.
@@ -35,7 +37,7 @@ func NewTabs(titles []string) *Tabs {
 		width:       80,
 		height:      1,
 		showBorder:  true,
-		borderStyle: lipgloss.RoundedBorder(),
+		borderStyle: style.SymbolBorder(symbol.Current()),
 	}
 }
 
@@ -188,28 +190,15 @@ func (t *Tabs) renderTabBar(ss style.StyleSet, hoveredIdx int) string {
 
 	// Border definitions matching lipgloss layout example
 	// Active tab has space at bottom to create notch/opening
-	activeTabBorder := lipgloss.Border{
-		Top:         "─",
-		Bottom:      " ", // Space creates opening beneath active tab
-		Left:        "│",
-		Right:       "│",
-		TopLeft:     "╭",
-		TopRight:    "╮",
-		BottomLeft:  "┘", // Notch corners
-		BottomRight: "└",
-	}
+	activeTabBorder := style.SymbolBorder(ss.Symbols)
+	activeTabBorder.Bottom = " "
+	activeTabBorder.BottomLeft = symbol.Get(symbol.TabNotchLeft)
+	activeTabBorder.BottomRight = symbol.Get(symbol.TabNotchRight)
 
 	// Inactive tabs have T-junction at bottom to connect to bar
-	tabBorder := lipgloss.Border{
-		Top:         "─",
-		Bottom:      "─",
-		Left:        "│",
-		Right:       "│",
-		TopLeft:     "╭",
-		TopRight:    "╮",
-		BottomLeft:  "┴", // T-junction into bar
-		BottomRight: "┴",
-	}
+	tabBorder := style.SymbolBorder(ss.Symbols)
+	tabBorder.BottomLeft = symbol.Get(symbol.JunctionBottom)
+	tabBorder.BottomRight = symbol.Get(symbol.JunctionBottom)
 
 	// 只有获得键盘焦点的活动 Tab 使用主色边框；其他边框不指定颜色。
 	inactiveBorderColor := color.Color(lipgloss.NoColor{})
@@ -290,7 +279,7 @@ func (t *Tabs) renderWithContent(ss style.StyleSet, tabBar string) string {
 	// Content box with full borders - top border aligns with tab bar bottom
 	borderColor := t.getBorderColor(ss)
 	contentBox := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
+		Border(style.SymbolBorder(ss.Symbols)).
 		BorderForeground(borderColor).
 		Padding(1, 2).
 		Width(t.width - 4).

@@ -10,6 +10,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // FilePicker is a composable file and directory browser widget. It renders
@@ -311,7 +313,7 @@ func (fp *FilePicker) View() string {
 func (fp *FilePicker) renderHeader(styles style.StyleSet) string {
 	displayPath := fp.currentDir
 	if fp.width > 0 {
-		displayPath = ansi.Truncate(displayPath, fp.width, "…")
+		displayPath = ansi.Truncate(displayPath, fp.width, symbol.Get(symbol.Ellipsis))
 	}
 	return styles.Subtitle.Render(displayPath)
 }
@@ -326,7 +328,7 @@ func (fp *FilePicker) renderEntry(entry fileEntry, isSelected bool, styles style
 
 	// Truncate to fit width
 	if fp.width > 0 {
-		displayName = ansi.Truncate(displayName, fp.width, "…")
+		displayName = ansi.Truncate(displayName, fp.width, symbol.Get(symbol.Ellipsis))
 	}
 
 	// Style based on type and selection

@@ -8,6 +8,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // StatusBarPosition defines where the status bar is rendered.
@@ -117,7 +119,7 @@ func (d *DefaultStatusBar) View(a *App, m *Main) string {
 	ss := style.CurrentStyleSet()
 
 	// Left: "PATH" label nugget
-	pathLabel := ss.StatusBarNuggetLabel.Render(" » ")
+	pathLabel := ss.StatusBarNuggetLabel.Render(symbolSurround(symbol.Get(symbol.PathLabel)))
 	labelW := lipgloss.Width(pathLabel)
 
 	// Breadcrumb right-end separator
@@ -131,36 +133,16 @@ func (d *DefaultStatusBar) View(a *App, m *Main) string {
 		Foreground(ss.StatusBarTime.GetForeground()).
 		Background(timeBg)
 	sepStyle := lipgloss.NewStyle().Foreground(timeBg).Background(ss.StatusBar.GetBackground())
-	// Fall back to space if no Powerline character configured (e.g., Transparent theme).
 	timeSepLeft := ss.StatusBarTimeSepLeft
-	if timeSepLeft == "" {
-		timeSepLeft = " "
-	}
-	timeNugget := sepStyle.Render(timeSepLeft) + timeStyle.Render(" "+now+" ")
+	timeNugget := sepStyle.Render(timeSepLeft) + timeStyle.Render(symbolSuffix(symbol.Get(symbol.Clock))+now+" ")
 	timeW := lipgloss.Width(timeNugget)
 
-	// Breadcrumb: constrain to available width so bar stays single-line.
-	// Calculate max width optimistically (without time) in case time gets hidden.
-	breadcrumbPadding := 1 // PaddingLeft(1)
-	maxBreadcrumbW := w - labelW - breadcrumbPadding
-	if len(d.Components) > 0 {
-		// Breadcrumb must leave room for centered components to sit roughly
-		// in the middle. Limit breadcrumb to the left half of the terminal
-		// (minus label, padding) so components fit in the right half.
-		centerHalfWidth := w / 2
-		maxBreadcrumbW = centerHalfWidth - labelW - breadcrumbPadding
-	}
-	if maxBreadcrumbW < 10 {
-		maxBreadcrumbW = 10
-	}
+	maxBreadcrumbW := breadcrumbWidth(w, labelW, len(d.Components) > 0)
 	path := buildBreadcrumbPath(m, ss, maxBreadcrumbW)
 
 	var breadcrumbBlock string
 	if path != "" {
 		bcSepRight := ss.StatusBarBreadcrumbSepRight
-		if bcSepRight == "" {
-			bcSepRight = " "
-		}
 		breadcrumbBlock = lipgloss.NewStyle().
 			Inherit(ss.StatusBarBreadcrumbBg).
 			PaddingLeft(1).
@@ -250,7 +232,7 @@ func (d *DefaultStatusBar) View(a *App, m *Main) string {
 		Render("")
 
 	bar := lipgloss.JoinHorizontal(lipgloss.Top, pathLabel, breadcrumbBlock, leftFiller, centerBlock, rightFiller, timeNugget)
-	view := ss.StatusBar.Width(w).Render(bar)
+	view := ss.StatusBar.Width(w).Render(ansi.Truncate(bar, w, ""))
 
 	// Store the rendered bar (go-musicfox 定制), including the component
 	// bounds used for mouse hit-testing.
@@ -335,7 +317,7 @@ func computeBreadcrumbSegments(m *Main) []breadcrumbSegmentInfo {
 	// Limit to last 3 levels
 	var display []string
 	if len(fullPath) > 3 {
-		display = append(display, "...")
+		display = append(display, symbol.Get(symbol.Ellipsis))
 		display = append(display, fullPath[len(fullPath)-3:]...)
 	} else {
 		display = fullPath
@@ -346,7 +328,7 @@ func computeBreadcrumbSegments(m *Main) []breadcrumbSegmentInfo {
 	segments := make([]breadcrumbSegmentInfo, 0, len(display))
 	for i, title := range display {
 		isLast := i == len(display)-1
-		isDots := title == "..."
+		isDots := truncated && i == 0
 
 		var displayTitle string
 		if isDots {
@@ -354,7 +336,7 @@ func computeBreadcrumbSegments(m *Main) []breadcrumbSegmentInfo {
 		} else {
 			displayTitle = title
 			if lipgloss.Width(displayTitle) > maxBreadcrumbSegmentWidth {
-				displayTitle = ansi.Truncate(displayTitle, maxBreadcrumbSegmentWidth, "…")
+				displayTitle = ansi.Truncate(displayTitle, maxBreadcrumbSegmentWidth, symbol.Get(symbol.Ellipsis))
 			}
 		}
 
@@ -387,7 +369,7 @@ func computeBreadcrumbSegments(m *Main) []breadcrumbSegmentInfo {
 // When constrained, leftmost segments are dropped and replaced with "..." to keep
 // the rightmost (current) segment visible.
 func buildBreadcrumbPath(m *Main, ss style.StyleSet, maxWidth int) string {
-	segments := computeBreadcrumbSegments(m)
+	segments := fittedBreadcrumbSegments(m, maxWidth)
 	if len(segments) == 0 {
 		return ""
 	}
@@ -395,40 +377,8 @@ func buildBreadcrumbPath(m *Main, ss style.StyleSet, maxWidth int) string {
 	separator := lipgloss.NewStyle().
 		Inherit(ss.StatusBarBreadcrumbSep).
 		Foreground(ss.StatusBarBreadcrumbSep.GetForeground()).
-		Render(" / ")
+		Render(symbolSurround(symbol.Get(symbol.BreadcrumbSeparator)))
 	breadcrumbBase := ss.StatusBarBreadcrumb
-
-	if maxWidth > 0 {
-		// Compute total width and trim left segments if needed
-		sepW := lipgloss.Width(separator)
-		for len(segments) > 1 {
-			totalW := 0
-			for i, seg := range segments {
-				if i > 0 {
-					totalW += sepW
-				}
-				totalW += seg.DisplayWidth
-			}
-			if totalW <= maxWidth {
-				break
-			}
-			// Drop leftmost non-ellipsis segment
-			if segments[0].IsEllipsis && len(segments) > 1 {
-				// drop the segment after the ellipsis, keep ellipsis
-				segments = append(segments[:1], segments[2:]...)
-			} else {
-				segments = segments[1:]
-			}
-			// Ensure "..." is at the front
-			if !segments[0].IsEllipsis {
-				segments = append([]breadcrumbSegmentInfo{{
-					DisplayTitle: "...",
-					DisplayWidth: 3,
-					IsEllipsis:   true,
-				}}, segments...)
-			}
-		}
-	}
 
 	parts := make([]string, 0, len(segments))
 	for i, seg := range segments {
@@ -449,4 +399,46 @@ func buildBreadcrumbPath(m *Main, ss style.StyleSet, maxWidth int) string {
 	}
 
 	return strings.Join(parts, separator)
+}
+
+func breadcrumbWidth(windowWidth, labelWidth int, hasComponents bool) int {
+	if hasComponents {
+		windowWidth /= 2
+	}
+	return max(windowWidth-labelWidth-1, 1)
+}
+
+func fittedBreadcrumbSegments(m *Main, maxWidth int) []breadcrumbSegmentInfo {
+	segments := computeBreadcrumbSegments(m)
+	if maxWidth <= 0 {
+		return segments
+	}
+	sepWidth := lipgloss.Width(symbolSurround(symbol.Get(symbol.BreadcrumbSeparator)))
+	for len(segments) > 1 {
+		width := (len(segments) - 1) * sepWidth
+		for _, seg := range segments {
+			width += seg.DisplayWidth
+		}
+		if width <= maxWidth {
+			return segments
+		}
+		if segments[0].IsEllipsis {
+			if len(segments) == 2 {
+				segments = segments[1:]
+				break
+			}
+			segments = append(segments[:1], segments[2:]...)
+		} else {
+			segments[0] = breadcrumbSegmentInfo{
+				DisplayTitle: symbol.Get(symbol.Ellipsis),
+				DisplayWidth: lipgloss.Width(symbol.Get(symbol.Ellipsis)),
+				IsEllipsis:   true,
+			}
+		}
+	}
+	if len(segments) == 1 {
+		segments[0].DisplayTitle = ansi.Truncate(segments[0].DisplayTitle, maxWidth, symbol.Get(symbol.Ellipsis))
+		segments[0].DisplayWidth = lipgloss.Width(segments[0].DisplayTitle)
+	}
+	return segments
 }

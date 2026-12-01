@@ -31,6 +31,7 @@ const (
 type Catalog struct {
 	mu             sync.RWMutex
 	messages       map[string]map[MessageID]string
+	dynamic        map[string]map[MessageID]func() string
 	locale         string
 	fallbackLocale string
 }
@@ -39,6 +40,7 @@ type Catalog struct {
 func NewCatalog() *Catalog {
 	return &Catalog{
 		messages:       make(map[string]map[MessageID]string),
+		dynamic:        make(map[string]map[MessageID]func() string),
 		locale:         "en",
 		fallbackLocale: "en",
 	}
@@ -54,6 +56,19 @@ func (c *Catalog) Register(locale string, messages map[MessageID]string) {
 	}
 	for id, message := range messages {
 		c.messages[locale][id] = message
+	}
+}
+
+// RegisterDynamic registers messages resolved at lookup time. Callbacks must be
+// pure and must not call back into this catalog while its read lock is held.
+func (c *Catalog) RegisterDynamic(locale string, messages map[MessageID]func() string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.dynamic[locale] == nil {
+		c.dynamic[locale] = make(map[MessageID]func() string)
+	}
+	for id, message := range messages {
+		c.dynamic[locale][id] = message
 	}
 }
 
@@ -105,6 +120,9 @@ func (c *Catalog) Tf(id MessageID, args ...any) string {
 }
 
 func (c *Catalog) lookup(locale string, id MessageID) (string, bool) {
+	if message, ok := c.dynamic[locale][id]; ok {
+		return message(), true
+	}
 	message, ok := c.messages[locale][id]
 	return message, ok
 }

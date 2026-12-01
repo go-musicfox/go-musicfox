@@ -35,13 +35,14 @@ func WithMarkdownWordWrap(width int) MarkdownOption {
 
 // MarkdownComponent renders markdown content in the terminal using Glamour v2.
 type MarkdownComponent struct {
-	content    string
-	darkStyle  string // style for dark terminal; empty = "dark"
-	lightStyle string // style for light terminal; empty = "light"
-	emoji      bool
-	wrapWidth  int // 0 = auto (use window width), >0 = fixed
-	renderer   *glamour.TermRenderer
-	lastWidth  int // last window width used to build renderer
+	content      string
+	darkStyle    string // style for dark terminal; empty = "dark"
+	lightStyle   string // style for light terminal; empty = "light"
+	emoji        bool
+	wrapWidth    int // 0 = auto (use window width), >0 = fixed
+	renderer     *glamour.TermRenderer
+	lastWidth    int // last window width used to build renderer
+	lastStyleGen uint64
 }
 
 // NewMarkdown creates a new MarkdownComponent with the given content and options.
@@ -148,7 +149,7 @@ func (m *MarkdownComponent) View(a *App, main *Main) (string, int) {
 	}
 
 	// Rebuild renderer when width changes or on first use
-	if m.renderer == nil || (m.wrapWidth == 0 && w != m.lastWidth) {
+	if m.renderer == nil || (m.wrapWidth == 0 && w != m.lastWidth) || m.lastStyleGen != style.StyleGeneration() {
 		var opts []glamour.TermRendererOption
 		opts = append(opts, glamour.WithStylePath(m.resolveStyle()))
 		opts = append(opts, glamour.WithWordWrap(renderWidth))
@@ -164,6 +165,7 @@ func (m *MarkdownComponent) View(a *App, main *Main) (string, int) {
 		}
 		m.renderer = r
 		m.lastWidth = w
+		m.lastStyleGen = style.StyleGeneration()
 	}
 
 	out, err := m.renderer.Render(m.content)

@@ -6,6 +6,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // TabConfig defines a single tab in multi-tab main menu mode.
@@ -127,14 +129,14 @@ func DefaultOptions() *Options {
 			Animation:         StartupAnimationSequence,
 		},
 		ProgressOptions: ProgressOptions{
-			EmptyCharWhenFirst: '.',
-			EmptyChar:          '.',
-			EmptyCharWhenLast:  '.',
-			FirstEmptyChar:     '.',
-			FullCharWhenFirst:  '#',
-			FullChar:           '#',
-			FullCharWhenLast:   '#',
-			LastFullChar:       '#',
+			EmptyCharWhenFirst: symbol.Rune(symbol.ProgressEmpty),
+			EmptyChar:          symbol.Rune(symbol.ProgressEmpty),
+			EmptyCharWhenLast:  symbol.Rune(symbol.ProgressEmpty),
+			FirstEmptyChar:     symbol.Rune(symbol.ProgressEmpty),
+			FullCharWhenFirst:  symbol.Rune(symbol.ProgressFull),
+			FullChar:           symbol.Rune(symbol.ProgressFull),
+			FullCharWhenLast:   symbol.Rune(symbol.ProgressFull),
+			LastFullChar:       symbol.Rune(symbol.ProgressFull),
 		},
 		NotificationOptions: NotificationOptions{
 			Anchor:         AnchorTopRight,

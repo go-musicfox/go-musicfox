@@ -4,6 +4,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // NotificationLevel defines the semantic level of a notification.
@@ -121,26 +122,26 @@ func (n *Notification) setContentGeometry(contentLines []string, cw, th int, tit
 }
 
 // pointInTitle returns true if (x, y) — screen absolute coords — falls on the title area,
-// excluding the close button area (last 2 chars).
+// excluding the rendered close button area.
 func (n *Notification) pointInTitle(x, y int) bool {
 	if n.titleHeight == 0 {
 		return false
 	}
 	relX := x - n.bounds.x
 	relY := y - n.bounds.y
-	// Title text area excludes the last 2 chars (close button)
-	return relY == 1 && relX >= 2 && relX < 2+n.contentWidth-2
+	// Match the clipped close control used by renderNotification.
+	return relY == 1 && relX >= 2 && relX < 2+n.contentWidth-ansi.StringWidth(notificationCloseText(n.contentWidth))
 }
 
-// pointInCloseButton returns true if (x, y) falls on the close button (✕).
+// pointInCloseButton returns true if (x, y) falls on the close button.
 func (n *Notification) pointInCloseButton(x, y int) bool {
 	if n.titleHeight == 0 {
 		return false
 	}
 	relX := x - n.bounds.x
 	relY := y - n.bounds.y
-	// Close button is at the rightmost 2 chars of the title line
-	return relY == 1 && relX >= 2+n.contentWidth-2 && relX < 2+n.contentWidth
+	// Hidden controls have an empty hit area.
+	return relY == 1 && relX >= 2+n.contentWidth-ansi.StringWidth(notificationCloseText(n.contentWidth)) && relX < 2+n.contentWidth
 }
 
 // pointInContent returns true if (x, y) — screen absolute coords — falls on the message body area.

@@ -13,6 +13,8 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // ResizeHandle identifies which edge or corner of the popup is being resized.
@@ -144,7 +146,8 @@ type Popup struct {
 	// markdownMeta stores markdown rendering metadata for popups created via
 	// NewMarkdownPopup. When non-nil, the popup can re-render its content when
 	// the terminal background changes (light/dark mode switch).
-	markdownMeta *markdownPopupMeta
+	markdownMeta    *markdownPopupMeta
+	contentStyleGen uint64
 
 	focusedAction int
 	hoveredAction int
@@ -562,6 +565,11 @@ type popupRender struct {
 }
 
 func (p *Popup) render(styles style.PopupStyleSet) popupRender {
+	if p.contentStyleGen != style.StyleGeneration() {
+		p.rerenderMarkdown()
+		p.contentLines = nil
+		p.contentStyleGen = style.StyleGeneration()
+	}
 	maxContentWidth := p.maxContentWidth()
 
 	actions := p.renderActions(styles, maxContentWidth)
@@ -736,58 +744,14 @@ func embedTitleInTopBorder(framed, title string, styles style.PopupStyleSet) str
 		return framed
 	}
 
-	titleRunes := []rune(title)
 	frameWidth := len(screen.Lines[0])
 	availableWidth := frameWidth - 4
-	if availableWidth < 1 || len(titleRunes) == 0 {
+	if availableWidth < 1 || title == "" {
 		return framed
 	}
-
-	// Truncate by display width, not rune count: CJK glyphs occupy two columns,
-	// so a rune-count budget would let a wide title overrun the top border.
-	displayTitle := titleRunes
-	titleWidth := ansi.StringWidth(string(displayTitle))
-	if titleWidth > availableWidth {
-		truncated := make([]rune, 0, len(displayTitle))
-		used := 0
-		for _, r := range displayTitle {
-			rw := ansi.StringWidth(string(r))
-			if used+rw > availableWidth-1 { // reserve 1 column for the ellipsis
-				break
-			}
-			truncated = append(truncated, r)
-			used += rw
-		}
-		displayTitle = append(truncated, '…')
-		titleWidth = used + 1
-	}
-
-	// Center by display width and advance x by each rune's display width so wide
-	// glyphs land on their own two columns (Line.Set fills the placeholder cell).
-	// Setting Width per rune keeps the top border exactly frameWidth columns wide;
-	// hardcoding Width:1 previously pushed the top-right corner out by the sum of
-	// the title's extra CJK columns, producing a detached corner / right-edge ghost.
-	titleStart := (frameWidth - titleWidth) / 2
-	titleStyle := styles.Title.GetForeground()
-	x := titleStart
-	for _, r := range displayTitle {
-		rw := ansi.StringWidth(string(r))
-		if rw < 1 {
-			rw = 1
-		}
-		if x >= 1 && x+rw <= frameWidth-1 {
-			cell := &uv.Cell{
-				Content: string(r),
-				Width:   rw,
-				Style: uv.Style{
-					Fg: titleStyle,
-					Bg: popupBackground(styles.Surface),
-				},
-			}
-			screen.Lines[0].Set(x, cell)
-		}
-		x += rw
-	}
+	title = ansi.Truncate(title, availableWidth, symbol.Get(symbol.Ellipsis))
+	titleStart := (frameWidth - ansi.StringWidth(title)) / 2
+	paintPopupText(screen.Lines[0], titleStart, title, styles.Title.GetForeground(), popupBackground(styles.Surface))
 
 	return screen.Render()
 }
@@ -795,6 +759,10 @@ func embedTitleInTopBorder(framed, title string, styles style.PopupStyleSet) str
 // addResizeIndicator places a resize indicator near the bottom-right corner.
 // It places the indicator inside the popup, not on the border itself.
 func addResizeIndicator(framed string, surface color.Color) string {
+	indicator := symbol.Get(symbol.Resize)
+	if indicator == "" {
+		return framed
+	}
 	// The indicator is drawn in the popup surface color — deliberately subtle
 	// (effectively invisible against the surface). A transparent surface has
 	// nothing to paint against, and NoColor's black RGBA() would leave a
@@ -812,26 +780,27 @@ func addResizeIndicator(framed string, surface color.Color) string {
 		return framed
 	}
 
-	// Place indicator on the second-to-last column of the second-to-last line
-	// This puts it inside the popup, next to the border
 	targetLine := lastLine - 1
-	targetCol := len(screen.Lines[targetLine]) - 2
-
-	if targetCol >= 0 && targetLine >= 0 {
-		// Use ◢ (lower right triangle) as resize indicator
-		// Place it inside the popup with subtle styling
-		cell := &uv.Cell{
-			Content: "◢",
-			Width:   1,
-			Style: uv.Style{
-				Fg: surface, // Subtle color
-				Bg: surface,
-			},
-		}
-		screen.Lines[targetLine].Set(targetCol, cell)
-	}
+	availableWidth := len(screen.Lines[targetLine]) - 2
+	indicator = ansi.Truncate(indicator, max(availableWidth, 0), "")
+	targetCol := len(screen.Lines[targetLine]) - 1 - ansi.StringWidth(indicator)
+	paintPopupText(screen.Lines[targetLine], targetCol, indicator, surface, surface)
 
 	return screen.Render()
+}
+
+func paintPopupText(line uv.Line, start int, text string, fg, bg color.Color) {
+	lines := uv.NewStyledString(text).Lines(ansi.GraphemeWidth)
+	if len(lines) == 0 {
+		return
+	}
+	for x, cell := range lines[0] {
+		if cell.Width == 0 {
+			continue
+		}
+		cell.Style.Fg, cell.Style.Bg = fg, bg
+		line.Set(start+x, &cell)
+	}
 }
 
 func (p *Popup) maxContentWidth() int {
@@ -939,8 +908,8 @@ func renderPopupBody(lines []string, scrolling bool, offset, maxOffset, maxWidth
 	}
 
 	lineStyle := lipgloss.NewStyle().MaxWidth(bodyWidth).Width(bodyWidth)
-	trackChar := styles.ScrollTrack.Render("│")
-	thumbChar := styles.ScrollThumb.Render("█")
+	trackChar := styles.ScrollTrack.Render(symbol.Get(symbol.ScrollTrack))
+	thumbChar := styles.ScrollThumb.Render(symbol.Get(symbol.ScrollThumb))
 	output := make([]string, len(lines))
 	for i, line := range lines {
 		output[i] = lineStyle.Render(line)

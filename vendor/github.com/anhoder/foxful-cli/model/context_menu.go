@@ -7,6 +7,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 const (
@@ -28,16 +30,16 @@ type ContextMenuItem struct {
 // ContextMenu is a vertical list modal anchored at mouse coordinates.
 // It appears on right-click and executes Menu.ContextMenuAction when an item is selected.
 type ContextMenu struct {
-	menu         Menu
-	itemIndex    int // the menu list item that was right-clicked
-	items        []ContextMenuItem
-	mouseX       int
-	mouseY       int
-	maxWidth     int
-	maxHeight    int
+	menu               Menu
+	itemIndex          int // the menu list item that was right-clicked
+	items              []ContextMenuItem
+	mouseX             int
+	mouseY             int
+	maxWidth           int
+	maxHeight          int
 	effectiveMaxHeight int // auto-constrained from terminal height when maxHeight==0
 	effectiveMaxWidth  int // auto-constrained from terminal width when maxWidth==0
-	scrollOffset int
+	scrollOffset       int
 
 	focused     int // keyboard-focused item index (-1 = none)
 	hovered     int // mouse-hovered item index (-1 = none)
@@ -349,9 +351,9 @@ func (cm *ContextMenu) renderModal(styles style.StyleSet, termW, termH int) moda
 		if item.Separator {
 			row = styles.Popup.ContextMenuSeparator.
 				Width(itemWidth).
-				Render(strings.Repeat("─", itemWidth))
+				Render(strings.Repeat(symbol.Get(symbol.Horizontal), itemWidth))
 		} else {
-			label := ansi.Truncate(item.Label, labelWidth, "…")
+			label := ansi.Truncate(item.Label, labelWidth, symbol.Get(symbol.Ellipsis))
 			if item.Header {
 				row = styles.Popup.ContextMenuHeader.
 					Width(itemWidth).
@@ -366,9 +368,9 @@ func (cm *ContextMenu) renderModal(styles style.StyleSet, termW, termH int) moda
 		}
 
 		if scrolling {
-			scrollbar := styles.Popup.ScrollTrack.Render("│")
+			scrollbar := styles.Popup.ScrollTrack.Render(symbol.Get(symbol.ScrollTrack))
 			if visibleRow == thumbRow {
-				scrollbar = styles.Popup.ScrollThumb.Render("█")
+				scrollbar = styles.Popup.ScrollThumb.Render(symbol.Get(symbol.ScrollThumb))
 			}
 			row += scrollbar
 		}

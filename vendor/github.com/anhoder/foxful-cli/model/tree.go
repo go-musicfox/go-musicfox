@@ -5,6 +5,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/style"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // TreeNode represents a node in the tree structure.
@@ -182,15 +185,18 @@ func (t *Tree) View() string {
 		var prefix string
 		if len(fn.node.Children) > 0 {
 			if fn.node.Expanded {
-				prefix = "▾ "
+				prefix = symbolSuffix(symbol.Get(symbol.Collapse))
 			} else {
-				prefix = "▸ "
+				prefix = symbolSuffix(symbol.Get(symbol.Expand))
 			}
 		} else {
-			prefix = "• "
+			prefix = symbolSuffix(symbol.Get(symbol.Dot))
 		}
 
 		line := indent + prefix + fn.node.Label
+		if t.width > 0 {
+			line = ansi.Truncate(line, t.width, symbol.Get(symbol.Ellipsis))
+		}
 
 		if i == t.selectedIndex {
 			line = ss.SelectedItem.Render(line)

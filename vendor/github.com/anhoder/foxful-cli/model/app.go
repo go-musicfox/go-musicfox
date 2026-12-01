@@ -14,6 +14,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 type backgroundRect struct {
@@ -1114,7 +1116,7 @@ func (a *App) renderNotification(n *Notification, styles style.NotificationStyle
 		if len(bodyLines) > bodyLimit {
 			bodyLines = bodyLines[:bodyLimit]
 			last := len(bodyLines) - 1
-			bodyLines[last] = ansi.Truncate(bodyLines[last], contentWidth-1, "…")
+			bodyLines[last] = ansi.Truncate(bodyLines[last], contentWidth, symbol.Get(symbol.Ellipsis))
 		}
 	}
 	if titleHeight == 0 && len(bodyLines) == 0 {
@@ -1136,13 +1138,11 @@ func (a *App) renderNotification(n *Notification, styles style.NotificationStyle
 	var blocks []string
 	remainingLines := displayLines
 	if titleHeight > 0 && len(displayLines) > 0 {
-		titleRunes := []rune(displayLines[0])
-		effectiveWidth := max(contentWidth-2, 1)
-		if len(titleRunes) > effectiveWidth {
-			titleRunes = append(titleRunes[:effectiveWidth-1], '…')
-		}
-		titleRendered := styles.Title.Width(contentWidth - 2).Render(string(titleRunes))
-		blocks = append(blocks, titleRendered+styles.Close.Render(" ✕"))
+		closeText := notificationCloseText(contentWidth)
+		effectiveWidth := contentWidth - ansi.StringWidth(closeText)
+		title := ansi.Truncate(displayLines[0], effectiveWidth, symbol.Get(symbol.Ellipsis))
+		titleRendered := styles.Title.Width(effectiveWidth).Render(title)
+		blocks = append(blocks, titleRendered+styles.Close.Render(closeText))
 		remainingLines = displayLines[1:]
 	}
 	if len(remainingLines) > 0 {

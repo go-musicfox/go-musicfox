@@ -2,6 +2,8 @@ package util
 
 import (
 	"strings"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 var alphaAscii = map[rune]string{
@@ -543,6 +545,9 @@ const AsciiHeight = 7
 
 // GetAlphaAscii get ascii string
 func GetAlphaAscii(str string) string {
+	if symbol.CurrentPreset() == symbol.ASCII {
+		return str
+	}
 
 	upperStr := strings.ToUpper(str)
 

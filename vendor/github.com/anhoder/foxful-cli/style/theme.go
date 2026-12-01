@@ -13,6 +13,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/lucasb-eyer/go-colorful"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // Highlight defines a complete text style for a UI element, following Neovim's
@@ -108,10 +110,14 @@ type NotificationTheme struct {
 	ActionHover Highlight
 
 	// Per-level icon prefixes (optional; falls back to defaults).
-	InfoIcon    string
-	SuccessIcon string
-	WarningIcon string
-	ErrorIcon   string
+	InfoIcon            string
+	SuccessIcon         string
+	WarningIcon         string
+	ErrorIcon           string
+	InfoIconOverride    *string
+	SuccessIconOverride *string
+	WarningIconOverride *string
+	ErrorIconOverride   *string
 }
 
 // NotificationStyleSet is the resolved, render-ready notification visual surface.
@@ -150,6 +156,9 @@ var BuiltinHighlightPresets = map[string]Highlight{
 // All fields use the standard image/color.Color interface for lipgloss v2 compatibility.
 // Any field left as nil falls back to a sensible default (documented per field).
 type Theme struct {
+	// Symbols supplies immutable visual tokens for this theme.
+	Symbols *symbol.Set
+
 	// ---- Base palette (semantic colors used as fallbacks for Highlights) ----
 
 	Primary                color.Color // Main accent: selections, highlights, active elements
@@ -204,8 +213,12 @@ type Theme struct {
 	// Menu selected item Powerline separator characters.
 	// Default: "\uE0B6" (left arc), "\uE0B4" (right arc).
 	// Set to empty string to disable for themes with transparent backgrounds.
-	MenuSelectedSepLeft  string
-	MenuSelectedSepRight string
+	MenuSelectedSepLeft                 string
+	MenuSelectedSepRight                string
+	StatusBarTimeSepLeftOverride        *string
+	StatusBarBreadcrumbSepRightOverride *string
+	MenuSelectedSepLeftOverride         *string
+	MenuSelectedSepRightOverride        *string
 
 	AppBackground  Highlight // Bg→transparent (terminal shows through)
 	SelectedItemBg Highlight // Bg→transparent (falls back to AppBackground.Bg)
@@ -242,14 +255,6 @@ type Theme struct {
 // Used for setting Bold/Italic/Underline on Highlight structs.
 func BoolPtr(b bool) *bool { return &b }
 
-// orString returns a if it is non-empty, otherwise b.
-func orString(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
 // ---- terminal background detection (runtime-updatable) ----
 
 // detectedDarkBg caches whether the terminal has a dark background.
@@ -283,14 +288,10 @@ func DefaultDarkTheme() Theme {
 		HintKey:                lipgloss.Color("#6E6E6E"),
 		StatusBarBreadcrumbSep: lipgloss.Color("#757575"),
 
-		StatusBarTimeSepLeft:        "",
-		StatusBarBreadcrumbSepRight: "",
-		MenuSelectedSepLeft:         "",
-		MenuSelectedSepRight:        "",
-		Background:                  lipgloss.Color("#1A1A1A"),
-		Foreground:                  lipgloss.Color("#FFFFFF"),
-		Border:                      lipgloss.Color("#333333"),
-		Surface:                     lipgloss.Color("#242424"),
+		Background: lipgloss.Color("#1A1A1A"),
+		Foreground: lipgloss.Color("#FFFFFF"),
+		Border:     lipgloss.Color("#333333"),
+		Surface:    lipgloss.Color("#242424"),
 
 		StatusBarBreadcrumb: Highlight{},
 	}
@@ -312,14 +313,10 @@ func DefaultLightTheme() Theme {
 		HintKey:                lipgloss.Color("#BDBDBD"), // Gray 400
 		StatusBarBreadcrumbSep: lipgloss.Color("#BDBDBD"),
 
-		StatusBarTimeSepLeft:        "",
-		StatusBarBreadcrumbSepRight: "",
-		MenuSelectedSepLeft:         "",
-		MenuSelectedSepRight:        "",
-		Background:                  lipgloss.Color("#FFFFFF"),
-		Foreground:                  lipgloss.Color("#212121"), // Gray 900
-		Border:                      lipgloss.Color("#E0E0E0"), // Gray 300
-		Surface:                     lipgloss.Color("#F5F5F5"), // Gray 100
+		Background: lipgloss.Color("#FFFFFF"),
+		Foreground: lipgloss.Color("#212121"), // Gray 900
+		Border:     lipgloss.Color("#E0E0E0"), // Gray 300
+		Surface:    lipgloss.Color("#F5F5F5"), // Gray 100
 
 		StatusBarBreadcrumb: Highlight{},
 	}
@@ -444,6 +441,8 @@ func AdaptiveTheme(light, dark Theme) func(isDark bool) Theme {
 // StyleSet holds pre-built lipgloss styles for common UI elements.
 // These are designed to be composed and extended by callers.
 type StyleSet struct {
+	Symbols *symbol.Set
+
 	// Title is the base style for the application title bar.
 	Title lipgloss.Style
 
@@ -594,7 +593,10 @@ func (ss StyleSet) BlankStyle() lipgloss.Style {
 // NewStyleSet creates a pre-configured set of styles from a Theme.
 // Use this as the base and customize individual styles as needed.
 func NewStyleSet(theme Theme) StyleSet {
-	base := StyleSet{theme: theme}
+	if theme.Symbols == nil {
+		theme.Symbols = symbol.Default(symbol.CurrentPreset())
+	}
+	base := StyleSet{theme: theme, Symbols: theme.Symbols}
 
 	or := func(v, d color.Color) color.Color {
 		if v != nil {
@@ -957,14 +959,14 @@ func NewStyleSet(theme Theme) StyleSet {
 	base.ProgressEmpty = applyHL(lipgloss.NewStyle(), Highlight{Fg: progressEmptyHL.Fg})
 
 	base.Border = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
+		Border(SymbolBorder(theme.Symbols)).
 		BorderForeground(borderColor).
 		Padding(0, 1)
 
 	base.Popup = PopupStyleSet{
 		Surface: popupSurface,
 		Frame: lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
+			Border(SymbolBorder(theme.Symbols)).
 			BorderForeground(popupBorder).
 			BorderBackground(popupSurface).
 			Background(popupSurface).
@@ -979,7 +981,7 @@ func NewStyleSet(theme Theme) StyleSet {
 		ActionHover: applyHL(lipgloss.NewStyle(), popupActionHoverHL).
 			Padding(0, 2),
 		ContextMenuFrame: lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
+			Border(SymbolBorder(theme.Symbols)).
 			BorderForeground(contextMenuBorderColor).
 			BorderBackground(popupSurface).
 			Background(popupSurface),
@@ -1028,7 +1030,7 @@ func NewStyleSet(theme Theme) StyleSet {
 
 	notifFrame := func(border color.Color) lipgloss.Style {
 		return lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
+			Border(SymbolBorder(theme.Symbols)).
 			BorderForeground(border).
 			BorderBackground(notifSurface).
 			Background(notifSurface).
@@ -1048,10 +1050,10 @@ func NewStyleSet(theme Theme) StyleSet {
 			Padding(0, 1),
 		ActionHover: applyHL(lipgloss.NewStyle(), notifActionHoverHL).
 			Padding(0, 1),
-		InfoIcon:    orString(theme.Notification.InfoIcon, "ℹ "),
-		SuccessIcon: orString(theme.Notification.SuccessIcon, "✓ "),
-		WarningIcon: orString(theme.Notification.WarningIcon, "⚠ "),
-		ErrorIcon:   orString(theme.Notification.ErrorIcon, "✗ "),
+		InfoIcon:    symbolSuffix(symbolOverride(theme.Symbols, theme.Notification.InfoIconOverride, theme.Notification.InfoIcon, symbol.Info)),
+		SuccessIcon: symbolSuffix(symbolOverride(theme.Symbols, theme.Notification.SuccessIconOverride, theme.Notification.SuccessIcon, symbol.Success)),
+		WarningIcon: symbolSuffix(symbolOverride(theme.Symbols, theme.Notification.WarningIconOverride, theme.Notification.WarningIcon, symbol.Warning)),
+		ErrorIcon:   symbolSuffix(symbolOverride(theme.Symbols, theme.Notification.ErrorIconOverride, theme.Notification.ErrorIcon, symbol.Error)),
 	}
 
 	// Semantic colors
@@ -1098,10 +1100,10 @@ func NewStyleSet(theme Theme) StyleSet {
 	base.StatusBarBreadcrumbClick = applyHL(lipgloss.NewStyle(), breadcrumbClickHL)
 	base.StatusBarBreadcrumbSep = lipgloss.NewStyle().Inherit(base.StatusBarBreadcrumb).Foreground(breadcrumbSepColor)
 
-	base.StatusBarTimeSepLeft = theme.StatusBarTimeSepLeft
-	base.StatusBarBreadcrumbSepRight = theme.StatusBarBreadcrumbSepRight
-	base.MenuSelectedSepLeft = theme.MenuSelectedSepLeft
-	base.MenuSelectedSepRight = theme.MenuSelectedSepRight
+	base.StatusBarTimeSepLeft = symbolOverride(theme.Symbols, theme.StatusBarTimeSepLeftOverride, theme.StatusBarTimeSepLeft, symbol.SegmentLeft)
+	base.StatusBarBreadcrumbSepRight = symbolOverride(theme.Symbols, theme.StatusBarBreadcrumbSepRightOverride, theme.StatusBarBreadcrumbSepRight, symbol.SegmentRight)
+	base.MenuSelectedSepLeft = symbolOverride(theme.Symbols, theme.MenuSelectedSepLeftOverride, theme.MenuSelectedSepLeft, symbol.SegmentLeft)
+	base.MenuSelectedSepRight = symbolOverride(theme.Symbols, theme.MenuSelectedSepRightOverride, theme.MenuSelectedSepRight, symbol.SegmentRight)
 
 	// App background
 	base.AppBackground = lipgloss.NewStyle().Background(appBg)
@@ -1177,16 +1179,20 @@ func CurrentStyleSet() StyleSet {
 	return currentStyleSet
 }
 
-// StyleGeneration returns a counter that increments on every SetStyleSet call.
-// Cache keys keyed on this value are invalidated whenever the theme changes.
+// StyleGeneration invalidates cached rendering after style or symbol changes.
 func StyleGeneration() uint64 {
-	return styleGeneration
+	return styleGeneration + symbol.Generation()
 }
 
 // SetStyleSet sets the global StyleSet. Call during application startup
 // before any UI rendering. The framework's internal View methods all read
 // from this global StyleSet, so setting it once at init is sufficient.
 func SetStyleSet(s StyleSet) {
+	if s.Symbols == nil {
+		s.Symbols = symbol.Default(symbol.CurrentPreset())
+	}
+	s.theme.Symbols = s.Symbols
+	symbol.Activate(s.Symbols)
 	currentStyleSet = s
 	styleGeneration++
 }

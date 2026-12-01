@@ -14,6 +14,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/fogleman/ease"
 	"github.com/lucasb-eyer/go-colorful"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // StartupAnimation selects the visual treatment for StartupPage.
@@ -47,11 +49,6 @@ const (
 	StartupAnimationParticleBurst StartupAnimation = "particle-burst"
 )
 
-const (
-	startupSpinnerFrames = "◐◓◑◒"
-	asciiSpinnerFrames   = "|/-\\"
-)
-
 type startupLogoEffect uint8
 
 const (
@@ -82,6 +79,9 @@ func (s *StartupPage) animationFrame() int {
 }
 
 func (s *StartupPage) startupLogoSource(a *App) string {
+	if symbol.CurrentPreset() == symbol.ASCII {
+		return s.options.Welcome
+	}
 	logo := util.GetAlphaAscii(s.options.Welcome)
 	if strings.TrimSpace(logo) == "" {
 		logo = s.options.Welcome
@@ -157,6 +157,10 @@ func (s *StartupPage) positionAnimatedLogo(a *App, rendered string, slide bool, 
 }
 
 func renderStartupLogo(logo string, effect startupLogoEffect, progress float64, frame int) string {
+	var glitchFrames []rune
+	if effect == logoGlitch {
+		glitchFrames = []rune(symbol.Get(symbol.GlitchFrames))
+	}
 	lines := strings.Split(logo, "\n")
 	total := 0
 	for _, line := range lines {
@@ -198,7 +202,7 @@ func renderStartupLogo(logo string, effect startupLogoEffect, progress float64, 
 					// the rest of that scan line for a frame, producing a text-safe
 					// horizontal displacement instead of relying on cursor controls.
 					b.WriteRune(' ')
-					glyph = []rune("@#$%&*+-")[startupHash(y, x, frame)%8]
+					glyph = glitchFrames[startupHash(y, x, frame)%len(glitchFrames)]
 				}
 			}
 
@@ -233,13 +237,13 @@ func (s *StartupPage) startupStatusView(a *App) string {
 
 	spinner := ""
 	if s.options.Animation == StartupAnimationSpinner || s.options.Animation == StartupAnimationSequence || s.options.Animation == "" {
-		frames := []rune(startupSpinnerFrames)
+		frames := []rune(symbol.Get(symbol.SpinnerFrames))
 		if util.TermProfile <= colorprofile.ASCII {
-			frames = []rune(asciiSpinnerFrames)
+			frames = []rune(symbol.For(symbol.ASCII, symbol.SpinnerFrames))
 		}
 		spinner = string(frames[s.animationFrame()%len(frames)]) + " "
 	}
-	text := spinner + stage + " · " + formatStartupPercent(p)
+	text := spinner + stage + symbolSurround(symbol.Get(symbol.Separator)) + formatStartupPercent(p)
 	text = ansi.TruncateWc(text, max(0, a.WindowWidth()), "")
 	return style.CurrentStyleSet().Subtitle.Copy().
 		Align(lipgloss.Center).
@@ -335,7 +339,7 @@ func (s *StartupPage) matrixRainView(a *App) string {
 	cells := make([][]string, height)
 	// Keep rain glyphs one terminal cell wide so the cell grid remains aligned
 	// even in terminals with different East Asian-width settings.
-	glyphs := []rune("01ABCDEFGHIJKLMNOPQRSTUVWXYZ<>[]{}#%")
+	glyphs := []rune(symbol.Get(symbol.MatrixFrames))
 	frame := s.animationFrame()
 	for y := 0; y < height; y++ {
 		cells[y] = make([]string, width)
@@ -379,7 +383,7 @@ func (s *StartupPage) particleBurstView(a *App) string {
 		x := cx + int(math.Round(math.Cos(angle)*radius+float64(targetX)*p))
 		y := cy + int(math.Round(math.Sin(angle)*radius+float64(targetY)*p))
 		if x >= 0 && x < width && y >= 0 && y < height {
-			cells[y][x] = startupPaint("·", rainbowColor(float64(i*9+frame*8)))
+			cells[y][x] = startupPaint(symbol.Get(symbol.Particle), rainbowColor(float64(i*9+frame*8)))
 		}
 	}
 	logoProgress := min(1, max(0, (s.animationProgress()-.3)/.5))

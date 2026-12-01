@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/style"
+
+	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 type Hook func(main *Main) (bool, Page)
@@ -139,8 +141,12 @@ func (e *DefaultMenu) Action(_ *App, _ int) (Page, tea.Cmd) {
 // HelpHints returns a default set of keyboard shortcuts.
 // Individual menus can override this to provide context-specific hints.
 func (e *DefaultMenu) HelpHints() []HelpHint {
+	navigation := symbol.Get(symbol.Up) + symbol.Get(symbol.Down)
+	if navigation != "" {
+		navigation += "/"
+	}
 	return []HelpHint{
-		{Key: "↑↓/jk", Desc: "navigate"},
+		{Key: navigation + "jk", Desc: "navigate"},
 		{Key: "n/enter", Desc: "confirm"},
 		{Key: "/", Desc: "search"},
 		{Key: "b/esc", Desc: "back"},
