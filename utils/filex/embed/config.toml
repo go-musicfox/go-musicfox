@@ -248,7 +248,8 @@ neteaseCookie = ""
 # 主题文件存放于 embed/themes/（内置）和 ~/.config/go-musicfox/themes/（用户自定义）
 activeTheme = "Default"
 # Semantic symbol set: nerd-font (default, Nerd Font v3), unicode (no special font), ascii.
-# Preset changes apply after restart. Theme files can override keys in [symbols] and [symbols.<preset>].
+# Preset changes apply after restart. The first-run symbol hint can switch to unicode immediately.
+# Theme files can override keys in [symbols] and [symbols.<preset>].
 symbolPreset = "nerd-font"
 # 是否在界面顶部显示标题
 showTitle = true

@@ -336,6 +336,11 @@ func (n *Netease) InitHook(_ *model.App) {
 	errorx.Go(func() {
 		table := storage.NewTable()
 
+		// PUA glyphs have no terminal-side coverage query; ask the user once.
+		if config.Theme.SymbolPreset == symbol.NerdFont {
+			n.maybeNotifyNerdFontHint(table, config.Startup.ToModel().LoadingDuration)
+		}
+
 		// 获取用户信息
 		if jsonStr, err := table.GetByKVModel(storage.User{}); err == nil {
 			if user, err := structs.NewUserFromLocalJson(jsonStr); err == nil {
