@@ -1,29 +1,63 @@
 # Default - Classic Go-Musicfox Default Theme
+#
+# 标准主题配置模板：列出主题加载器支持的全部配置项。
+# 注释行给出默认值或说明，按需取消注释即可覆盖对应项。
+# 颜色支持 "#RRGGBB"、ANSI 颜色名（如 "Red"、"BrightBlue"）与 "transparent"。
+# 省略某项时使用内置回退值；显式空字符串的语义见各项说明。
+#
+# 主题文件放在用户配置目录的 themes/ 子目录，name 字段必须唯一。
+# 系统外观变化时自动在 [dark] 与 [light] 变体之间切换。
+
+# 主题显示名称，同时用于主题切换列表
 name = "Default"
+# 主题描述
 description = "Classic NetEase Music red theme — the original go-musicfox look"
 
 # ── Dark Variant ───────────────────────────────────────────
+# 深色变体：终端/系统使用深色背景时生效
 [dark]
+# 主色：选中项、强调元素
 primary = "#EA403F"
+# 次要色：副标题、非活动元素
 secondary = "#808080"
+# 强调色：焦点边框、装饰
 accent = "#0000FF"
+# 成功状态
 success = "#00FF00"
+# 警告状态
 warning = "#FFFF00"
+# 错误状态
 error = "#FF0000"
+# 信息提示
 info = "#00FFFF"
+# 弱化/禁用文本
 muted = "#808080"
+# 快捷键提示文字
 hintKey = "#6E6E6E"
+# 终端背景色，用于反色与对比度计算
 background = "#1A1A1A"
+# 终端前景色/默认文字
 foreground = "#FFFFFF"
+# 默认边框色
 border = "#333333"
+# 浮层表面背景（弹窗、面板）
 surface = "#242424"
 
+# 菜单选中项两侧的 Powerline 分隔符。
+# 省略时继承符号集的 segmentLeft / segmentRight；显式 "" 表示隐藏。
+# menuSelectedSepLeft = ""
+# menuSelectedSepRight = ""
+
+# ── 高亮样式覆写 ─────────────────────────────────────────
 [dark.highlights]
+# 菜单标题颜色
 menuTitle = "BrightGreen"
 # 菜单项文字颜色
 # menuItem = ""
 # 选中项前景色
 # selectedItem = ""
+# 选中项背景色（旧键，仅覆盖背景）
+# selectedItemBg = ""
 # 鼠标悬停颜色
 # menuItemHover = ""
 # 选中+悬停颜色
@@ -49,8 +83,11 @@ menuTitle = "BrightGreen"
 # 按钮失焦颜色
 # buttonBlurred = ""
 
+# ── 弹窗配色 ─────────────────────────────────────────────
 [dark.popup]
+# 弹窗表面背景色
 surface = "#383838"
+# 弹窗边框色
 border = "#5C5C5C"
 
 # ── 通知组件配色 ─────────────────────────────────────────
@@ -74,7 +111,7 @@ border = "#5C5C5C"
 # text = ""
 # 面包屑路径颜色
 # breadcrumb = ""
-# 面包屑分隔符颜色 ">"
+# 面包屑分隔符颜色（分隔符字符由符号集决定）
 # breadcrumbSep = ""
 # 面包屑悬停颜色
 # breadcrumbHover = ""
@@ -82,56 +119,80 @@ border = "#5C5C5C"
 # breadcrumbClick = ""
 # 时间显示颜色
 # time = ""
-# 标签块文字颜色
+# 状态栏块文字颜色
 # nugget = ""
-# 面包屑角标前景色
+# 面包屑角标文字颜色（旧键，与 nuggetLabelFg 等价）
+# nuggetLabel = ""
+# 面包屑角标文字颜色
 # nuggetLabelFg = ""
-# 面包屑角标背景色
+# 面包屑角标背景色（默认继承主色）
 # nuggetLabelBg = ""
+# 时间块左侧分隔符。省略时继承符号集的 segmentLeft；显式 "" 隐藏
+# timeSepLeft = ""
+# 面包屑块右侧分隔符。省略时继承符号集的 segmentRight；显式 "" 隐藏
+# breadcrumbSepRight = ""
 
 # ── Markdown 渲染主题 ────────────────────────────────────
 # 支持 glamour 内置主题名（dark/light/dracula/tokyo-night/notion/pink）
 # 或自定义 JSON 主题文件路径
 [dark.markdown]
+# 深色终端使用的 glamour 主题
 dark = "dark"
+# 浅色终端使用的 glamour 主题
 light = "light"
 
+# ── 应用专属配色 ─────────────────────────────────────────
 [dark.app]
-# Lyric colors
+# 歌词：当前行
 lyricActive = "#7EC8E3"
+# 歌词：过渡行
 lyricTransition = "#C9B1D4"
+# 歌词：非当前行
 lyricInactive = "#6B6B6B"
+# 歌词：高亮强调
 lyricHighlight = "#E8E8E8"
 
-# Playbar colors (ANSI terminal colors — adapt to terminal theme)
+# 播放栏配色使用 ANSI 颜色名，跟随终端配色方案
+# 播放模式图标
 playbarMode = "BrightMagenta"
+# 音量图标
 playbarVolume = "BrightBlue"
+# 播放中图标
 playbarPlaying = "BrightYellow"
+# 暂停图标
 playbarPaused = "Yellow"
+# 已喜欢的心形
 playbarHeartLiked = "Red"
+# 未喜欢的心形
 playbarHeartUnliked = "White"
+# 歌手名
 playbarArtist = "BrightBlack"
 
-# 播放栏歌名、进度时间、悬停高亮、状态栏 musicfox 标识
+# 歌名颜色
 playbarSong = "#EA403F"
+# 进度时间颜色
 playbarTime = "#EA403F"
+# 悬停高亮颜色
 playbarHover = "#EA403F"
+# 状态栏 musicfox 标识颜色
 statusBarLogo = "#EA403F"
-# 进度条已填充渐变
+# 进度条已填充渐变起点色
 playbarProgressStart = "#EA403F"
+# 进度条已填充渐变终点色
 playbarProgressEnd = "#0000FF"
 
-# Visualizer colors: "random" or hex
+# 可视化起始颜色："random" 或 "#RRGGBB"
 visualizerColorStart = "random"
+# 可视化结束颜色："random" 或 "#RRGGBB"
 visualizerColorEnd = "random"
 
-# 整个应用背景色（默认透明不设置）
+# 应用整窗背景色；省略或 "transparent" 保持终端背景
 # background = ""
 # 右键菜单背景色
 # contextMenuBg = ""
 # 右键菜单边框色
 # contextMenuBorder = ""
-# 频谱纵向渐变色
+# 频谱纵向渐变混合背景色
 # spectrumVerticalBg = ""
 # 桌面歌词背景色
 # desktopLyricsBg = ""
@@ -139,33 +200,56 @@ visualizerColorEnd = "random"
 # loginError = ""
 # loginSuccess = ""
 # authStatus = ""
-# CLI 配置表颜色
+# CLI 配置表：边框色、选中项前景色、选中项背景色
 # configTableBorder = ""
 # configTableSelectedFg = ""
 # configTableSelectedBg = ""
 
-# ── Light Variant ──────────────────────────────────────────
+# ── Light Variant ─────────────────────────────────────────
+# 浅色变体：终端/系统使用浅色背景时生效
 [light]
+# 主色：选中项、强调元素
 primary = "#EA403F"
+# 次要色：副标题、非活动元素
 secondary = "#808080"
+# 强调色：焦点边框、装饰
 accent = "#0000FF"
+# 成功状态
 success = "#008000"
+# 警告状态
 warning = "#CC8800"
+# 错误状态
 error = "#CC0000"
+# 信息提示
 info = "#008080"
+# 弱化/禁用文本
 muted = "#808080"
+# 快捷键提示文字
 hintKey = "#8E8E8E"
+# 终端背景色，用于反色与对比度计算
 background = "#FAFAFA"
+# 终端前景色/默认文字
 foreground = "#1A1A1A"
+# 默认边框色
 border = "#CCCCCC"
+# 浮层表面背景（弹窗、面板）
 surface = "#E8E8E8"
 
+# 菜单选中项两侧的 Powerline 分隔符。
+# 省略时继承符号集的 segmentLeft / segmentRight；显式 "" 表示隐藏。
+# menuSelectedSepLeft = ""
+# menuSelectedSepRight = ""
+
+# ── 高亮样式覆写 ─────────────────────────────────────────
 [light.highlights]
+# 菜单标题颜色
 menuTitle = "BrightGreen"
 # 菜单项文字颜色
 # menuItem = ""
 # 选中项前景色
 # selectedItem = ""
+# 选中项背景色（旧键，仅覆盖背景）
+# selectedItemBg = ""
 # 鼠标悬停颜色
 # menuItemHover = ""
 # 选中+悬停颜色
@@ -191,8 +275,11 @@ menuTitle = "BrightGreen"
 # 按钮失焦颜色
 # buttonBlurred = ""
 
+# ── 弹窗配色 ─────────────────────────────────────────────
 [light.popup]
+# 弹窗表面背景色
 surface = "#E8E8E8"
+# 弹窗边框色
 border = "#A8A8A8"
 
 # ── 通知组件配色 ─────────────────────────────────────────
@@ -216,7 +303,7 @@ border = "#A8A8A8"
 # text = ""
 # 面包屑路径颜色
 # breadcrumb = ""
-# 面包屑分隔符颜色 ">"
+# 面包屑分隔符颜色（分隔符字符由符号集决定）
 # breadcrumbSep = ""
 # 面包屑悬停颜色
 # breadcrumbHover = ""
@@ -224,51 +311,80 @@ border = "#A8A8A8"
 # breadcrumbClick = ""
 # 时间显示颜色
 # time = ""
-# 标签块文字颜色
+# 状态栏块文字颜色
 # nugget = ""
-# 面包屑角标前景色
+# 面包屑角标文字颜色（旧键，与 nuggetLabelFg 等价）
+# nuggetLabel = ""
+# 面包屑角标文字颜色
 # nuggetLabelFg = ""
-# 面包屑角标背景色
+# 面包屑角标背景色（默认继承主色）
 # nuggetLabelBg = ""
+# 时间块左侧分隔符。省略时继承符号集的 segmentLeft；显式 "" 隐藏
+# timeSepLeft = ""
+# 面包屑块右侧分隔符。省略时继承符号集的 segmentRight；显式 "" 隐藏
+# breadcrumbSepRight = ""
 
 # ── Markdown 渲染主题 ────────────────────────────────────
 # 支持 glamour 内置主题名（dark/light/dracula/tokyo-night/notion/pink）
 # 或自定义 JSON 主题文件路径
 [light.markdown]
+# 深色终端使用的 glamour 主题
 dark = "dark"
+# 浅色终端使用的 glamour 主题
 light = "light"
 
+# ── 应用专属配色 ─────────────────────────────────────────
 [light.app]
+# 歌词：当前行
 lyricActive = "#3A8FB7"
+# 歌词：过渡行
 lyricTransition = "#8B5E9E"
+# 歌词：非当前行
 lyricInactive = "#808080"
+# 歌词：高亮强调
 lyricHighlight = "#E8E8E8"
+
+# 播放栏配色使用 ANSI 颜色名，跟随终端配色方案
+# 播放模式图标
 playbarMode = "BrightMagenta"
+# 音量图标
 playbarVolume = "BrightBlue"
+# 播放中图标
 playbarPlaying = "BrightYellow"
+# 暂停图标
 playbarPaused = "Yellow"
+# 已喜欢的心形
 playbarHeartLiked = "Red"
+# 未喜欢的心形
 playbarHeartUnliked = "White"
+# 歌手名
 playbarArtist = "BrightBlack"
 
-# 以下播放栏/状态栏颜色与当前主题调色板一致，可按需覆盖
+# 歌名颜色
 playbarSong = "#EA403F"
+# 进度时间颜色
 playbarTime = "#EA403F"
+# 悬停高亮颜色
 playbarHover = "#EA403F"
+# 状态栏 musicfox 标识颜色
 statusBarLogo = "#EA403F"
+# 进度条已填充渐变起点色
 playbarProgressStart = "#EA403F"
+# 进度条已填充渐变终点色
 playbarProgressEnd = "#0000FF"
 
+# 可视化起始颜色："random" 或 "#RRGGBB"
 visualizerColorStart = "random"
+# 可视化结束颜色："random" 或 "#RRGGBB"
 visualizerColorEnd = "random"
 
-# 整个应用背景色（默认透明不设置）
+# 应用整窗背景色；省略或 "transparent" 保持终端背景
 # background = ""
 # 右键菜单背景色
 # contextMenuBg = ""
 # 右键菜单边框色
 # contextMenuBorder = ""
-# 频谱纵向渐变色
+# 频谱纵向渐变混合背景色
 # spectrumVerticalBg = ""
 # 桌面歌词背景色
 # desktopLyricsBg = ""
@@ -276,14 +392,16 @@ visualizerColorEnd = "random"
 # loginError = ""
 # loginSuccess = ""
 # authStatus = ""
-# CLI 配置表颜色
+# CLI 配置表：边框色、选中项前景色、选中项背景色
 # configTableBorder = ""
 # configTableSelectedFg = ""
 # configTableSelectedBg = ""
 
-# Symbol overrides: uncomment only the keys you want to change.
-# Ordinary text values support multiple characters; an empty string hides them.
-# Cell and sequence constraints are documented in docs/symbols.md.
+# ── 符号集覆写 ───────────────────────────────────────────
+# 仅取消需要修改的键。普通文本支持多字符，显式 "" 表示隐藏；
+# 单元格与序列类符号的约束见 docs/symbols.md。
+# 优先级：内置预设 → [symbols] 公共覆写 → [symbols.<当前预设>] 预设覆写。
+# 以下三张预设表分别列出对应预设的内置默认值，可直接对照修改。
 [symbols]
 # menuSelection = "=>"
 # back = "<<"

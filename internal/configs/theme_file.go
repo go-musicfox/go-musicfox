@@ -56,6 +56,7 @@ type HighlightsConfig struct {
 	MenuTitle         string `toml:"menuTitle"`
 	MenuItem          string `toml:"menuItem"`
 	SelectedItem      string `toml:"selectedItem"`
+	SelectedItemBg    string `toml:"selectedItemBg"`
 	MenuItemHover     string `toml:"menuItemHover"`
 	SelectedItemHover string `toml:"selectedItemHover"`
 	Title             string `toml:"title"`
@@ -219,6 +220,11 @@ func (v ThemeVariant) toTheme() style.Theme {
 	if h.SelectedItem != "" {
 		t.SelectedItem = fgPtr(h.SelectedItem)
 	}
+	// SelectedItemBg predates the Highlight-based theme model; keep it as a
+	// background-only override so existing theme files keep working.
+	if h.SelectedItemBg != "" {
+		t.SelectedItemBg = style.Highlight{Bg: parseColor(h.SelectedItemBg)}
+	}
 	if h.MenuItemHover != "" {
 		t.MenuItemHover = fgPtr(h.MenuItemHover)
 	}
@@ -306,6 +312,11 @@ func (v ThemeVariant) toTheme() style.Theme {
 	}
 	if sb.Nugget != "" {
 		t.StatusBarNugget = fgPtr(sb.Nugget)
+	}
+	// NuggetLabel is the legacy foreground key; the split Fg/Bg keys below
+	// override it when present.
+	if sb.NuggetLabel != "" {
+		t.StatusBarNuggetLabel.Fg = parseColor(sb.NuggetLabel)
 	}
 	if sb.NuggetLabelFg != "" {
 		t.StatusBarNuggetLabel.Fg = parseColor(sb.NuggetLabelFg)

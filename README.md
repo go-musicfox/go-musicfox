@@ -452,6 +452,7 @@ DLNA 引擎允许你将音乐投送到兼容 DLNA 的设备（如智能电视、
      `playbarSong`、`playbarTime`、`playbarHover`、`statusBarLogo`、`playbarProgressStart`、`playbarProgressEnd`；
      未设置时继承主题调色板（`primary`、`accent`、`info`、`success`、`warning`、`error`、`muted`），
      不再回落到固定的 ANSI 颜色；所有内置主题均已显式配置这些颜色，可直接参考
+   - `default.toml` 是完整注释模板，列出全部主题配置项、默认值与回退规则
    - 详细配置参见 [内置主题示例](./utils/filex/embed/themes/)
 
 #### 符号集（Symbol Preset）

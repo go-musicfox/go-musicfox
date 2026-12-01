@@ -12,9 +12,6 @@ func TestThemeMenuItemsUseAppBackground(t *testing.T) {
 	theme, err := parseThemeFile(`
 name = "menu-background"
 
-[dark.highlights]
-selectedItemBg = "#121212"
-
 [dark.app]
 background = "#E1E2E3"
 `)
@@ -25,6 +22,29 @@ background = "#E1E2E3"
 	styles := style.NewStyleSet(theme.Dark.toTheme())
 	if !sameColor(styles.MenuItem.GetBackground(), styles.AppBackground.GetBackground()) {
 		t.Fatalf("menu item background = %v, want app background %v", styles.MenuItem.GetBackground(), styles.AppBackground.GetBackground())
+	}
+}
+
+func TestThemeLegacyBackgroundAndLabelKeys(t *testing.T) {
+	theme, err := parseThemeFile(`
+name = "legacy-keys"
+
+[dark.highlights]
+selectedItemBg = "#121212"
+
+[dark.statusBar]
+nuggetLabel = "#ABCDEF"
+`)
+	if err != nil {
+		t.Fatalf("parse theme: %v", err)
+	}
+
+	styles := style.NewStyleSet(theme.Dark.toTheme())
+	if got, want := styles.MenuItem.GetBackground(), lipgloss.Color("#121212"); !sameColor(got, want) {
+		t.Fatalf("menu item background = %v, want %v", got, want)
+	}
+	if got, want := styles.StatusBarNuggetLabel.GetForeground(), lipgloss.Color("#ABCDEF"); !sameColor(got, want) {
+		t.Fatalf("breadcrumb label foreground = %v, want %v", got, want)
 	}
 }
 
