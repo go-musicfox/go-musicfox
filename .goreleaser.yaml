@@ -250,6 +250,7 @@ changelog:
 # NOTE: deprecated by goreleaser, kept until v3 removes it so the formula keeps updating.
 brews:
   - name: "{{ .Env.HOMEBREW_NAME }}"
+    skip_upload: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}true{{ else }}false{{ end }}'
     repository:
       owner: go-musicfox
       name: homebrew-go-musicfox
@@ -279,9 +280,30 @@ brews:
       else
         bin.install 'musicfox'
       end
+  - name: go-musicfox-nightly
+    skip_upload: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}false{{ else }}true{{ end }}'
+    repository:
+      owner: go-musicfox
+      name: homebrew-go-musicfox
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: .
+    ids:
+      - musicfox
+    url_template: "https://github.com/go-musicfox/go-musicfox/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
+    homepage: "https://github.com/go-musicfox/go-musicfox"
+    description: "Nightly build of the go-musicfox terminal music player"
+    conflicts:
+      - go-musicfox
+    commit_author:
+      name: anhoder
+      email: anhoder@88.com
+    commit_msg_template: "Brew nightly formula update for {{ .ProjectName }} version {{ .Tag }}"
+    install: |
+      bin.install "musicfox"
 
 homebrew_casks:
   - name: "{{ .Env.HOMEBREW_NAME }}"
+    skip_upload: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}true{{ else }}false{{ end }}'
     repository:
       owner: go-musicfox
       name: homebrew-go-musicfox
@@ -303,6 +325,7 @@ homebrew_casks:
       给个star✨吧~
       https://github.com/go-musicfox/go-musicfox
   - name: "{{ .Env.HOMEBREW_NAME }}-macapp"
+    skip_upload: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}true{{ else }}false{{ end }}'
     repository:
       owner: go-musicfox
       name: homebrew-go-musicfox
@@ -329,6 +352,58 @@ homebrew_casks:
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/musicfox.app"]
           end
+  - name: go-musicfox-nightly
+    skip_upload: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}false{{ else }}true{{ end }}'
+    repository:
+      owner: go-musicfox
+      name: homebrew-go-musicfox
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    ids:
+      - musicfox
+    binaries:
+      - musicfox
+    url:
+      template: "https://github.com/go-musicfox/go-musicfox/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
+    homepage: "https://github.com/go-musicfox/go-musicfox"
+    description: "Nightly build of the go-musicfox terminal music player"
+    commit_author:
+      name: anhoder
+      email: anhoder@88.com
+    commit_msg_template: "Brew nightly cask update for {{ .ProjectName }} version {{ .Tag }}"
+    directory: Casks
+    conflicts:
+      - cask: go-musicfox
+      - cask: go-musicfox-macapp
+      - cask: go-musicfox-macapp-nightly
+  - name: go-musicfox-macapp-nightly
+    skip_upload: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}false{{ else }}true{{ end }}'
+    repository:
+      owner: go-musicfox
+      name: homebrew-go-musicfox
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    ids:
+      - musicfox-darwin-app
+    binaries:
+      - musicfox.app/Contents/MacOS/musicfox
+    url:
+      template: "https://github.com/go-musicfox/go-musicfox/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
+    homepage: "https://github.com/go-musicfox/go-musicfox"
+    description: "Nightly MacApp build of the go-musicfox terminal music player"
+    commit_author:
+      name: anhoder
+      email: anhoder@88.com
+    commit_msg_template: "Brew nightly cask update for {{ .ProjectName }} version {{ .Tag }}"
+    directory: Casks
+    conflicts:
+      - cask: go-musicfox
+      - cask: go-musicfox-macapp
+      - cask: go-musicfox-nightly
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/musicfox.app"]
+          end
 
 winget:
   - name: go-musicfox
@@ -345,7 +420,7 @@ winget:
     commit_msg_template: "{{ .PackageIdentifier }}: {{ .Tag }}"
     homepage: "https://github.com/go-musicfox/go-musicfox"
     description: "A netease music player in terminal."
-    skip_upload: auto
+    skip_upload: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}true{{ else }}auto{{ end }}'
     release_notes: "{{.Changelog}}"
     tags:
       - golang
@@ -390,5 +465,7 @@ release:
     name: go-musicfox
   discussion_category_name: General
   prerelease: auto
+  make_latest: '{{ if eq (index .Env "MUSICFOX_NIGHTLY") "true" }}false{{ else }}true{{ end }}'
+  target_commitish: "{{ .Commit }}"
   mode: replace
   draft: false

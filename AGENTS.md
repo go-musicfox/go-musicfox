@@ -236,6 +236,10 @@ foxful-cli 是本项目的核心 UI 框架，位于 `vendor/github.com/anhoder/f
 4. 在本项目 `go.mod` 中注释掉本地 `replace`，将版本升为新 tag
 5. 执行 `make vendor` 同步 vendor 目录
 
+### Nightly 构建
+
+`.github/workflows/nightly.yaml` 每天北京时间 02:23 构建默认分支，并支持 `workflow_dispatch` 手动触发。工作流创建带日期与提交标识的本地预发布 tag，以 `MUSICFOX_NIGHTLY=true` 调用 `make release`；`.goreleaser.yaml` 统一负责跨平台构建、非 latest 预发布 Release、`go-musicfox-nightly` Formula，以及 macOS 的 `go-musicfox-nightly` / `go-musicfox-macapp-nightly` Cask。Homebrew 配置通过现有 `ACCESS_TOKEN`（需具备 tap 的 contents 写权限）更新到 `go-musicfox/homebrew-go-musicfox`；nightly 不更新稳定版 Formula/Cask 或 WinGet，Actions artifacts 保留 14 天。
+
 ### 跨平台构建兼容性
 
 **修改 `Makefile` 或 `hack/` 目录下的构建脚本时，必须确保 Windows 系统兼容。**
