@@ -3,7 +3,7 @@ package configs
 import (
 	"testing"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 func TestVisualizerBarCharactersDefaultAndOverride(t *testing.T) {

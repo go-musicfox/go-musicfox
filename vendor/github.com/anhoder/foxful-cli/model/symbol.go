@@ -3,7 +3,7 @@ package model
 import (
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 func symbolSuffix(value string) string {

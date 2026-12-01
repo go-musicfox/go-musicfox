@@ -11,7 +11,7 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 // FilePicker is a composable file and directory browser widget. It renders

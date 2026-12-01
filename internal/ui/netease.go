@@ -22,7 +22,7 @@ import (
 	cookiejar "github.com/juju/persistent-cookiejar"
 	"github.com/pkg/errors"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/automator"
 	"github.com/go-musicfox/go-musicfox/internal/composer"

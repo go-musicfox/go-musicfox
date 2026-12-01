@@ -5,8 +5,8 @@ import (
 
 	"github.com/mattn/go-runewidth"
 
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
-	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 func playbarStateText(state types.State) string {

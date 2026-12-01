@@ -12,7 +12,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"

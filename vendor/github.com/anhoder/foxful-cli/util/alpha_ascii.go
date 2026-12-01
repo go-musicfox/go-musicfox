@@ -3,7 +3,7 @@ package util
 import (
 	"strings"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 var alphaAscii = map[rune]string{

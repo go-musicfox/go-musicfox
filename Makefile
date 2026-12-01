@@ -127,7 +127,6 @@ vendor: modvendor-tool
 	go mod vendor
 	@echo "Copying C/C++ header files for CGo dependencies..."
 	modvendor -copy="**/*.h **/*.c" -v
-	git apply --whitespace=nowarn hack/symbol-presets.patch
 
 .PHONY: sysroot-pack
 sysroot-pack:

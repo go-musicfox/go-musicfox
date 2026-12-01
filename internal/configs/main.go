@@ -3,7 +3,7 @@ package configs
 import (
 	"github.com/go-musicfox/netease-music/service"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 type MainOptions struct {

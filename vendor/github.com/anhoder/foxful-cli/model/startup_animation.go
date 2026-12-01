@@ -15,7 +15,7 @@ import (
 	"github.com/fogleman/ease"
 	"github.com/lucasb-eyer/go-colorful"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 // StartupAnimation selects the visual treatment for StartupPage.

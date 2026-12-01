@@ -9,8 +9,8 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
-	"github.com/go-musicfox/go-musicfox/symbol"
 )
 
 // Config 是所有应用配置的根结构体

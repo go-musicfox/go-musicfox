@@ -3,7 +3,7 @@ package style
 import (
 	"charm.land/lipgloss/v2"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 // SymbolBorder resolves frame cells from the supplied immutable symbol set.

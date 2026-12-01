@@ -6,7 +6,7 @@ import (
 
 	"github.com/anhoder/foxful-cli/style"
 
-	"github.com/go-musicfox/go-musicfox/symbol"
+	"github.com/anhoder/foxful-cli/symbol"
 )
 
 // ProgressOptions configures the characters used to render a progress bar.
