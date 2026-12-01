@@ -543,7 +543,7 @@ func (h *EventHandler) handlePlayerBarElementsClick(msg tea.MouseMsg, a *model.A
 	heartWidth := 0
 	if curSong.Id > 0 {
 		_ = likelist.IsLikeSong(curSong.Id)
-		heartWidth = runewidth.StringWidth("♥ ")
+		heartWidth = runewidth.StringWidth(iconHeartFilled)
 	}
 	if heartWidth > 0 {
 		if mouse.X >= currentX && mouse.X < currentX+heartWidth {
@@ -637,7 +637,7 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 			}
 			currentX += stateWidth
 
-			heartWidth := runewidth.StringWidth("♥ ")
+			heartWidth := runewidth.StringWidth(iconHeartFilled)
 			if mouse.X >= currentX && mouse.X < currentX+heartWidth {
 				newHover = PlaybarElementHeart
 				needsPointer = true

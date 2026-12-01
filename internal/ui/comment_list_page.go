@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
@@ -871,7 +872,16 @@ func (p *CommentListPage) View(a *model.App) string {
 
 	// 输出行数必须严格等于终端高度：foxful renderer 在内容超出行数时会裁掉首行，
 	// 并与上一帧的行号缓存错位，导致切页后残留旧内容、鼠标命中偏移一行。
-	return finishCustomPageView(&builder, a)
+	// Keep all list text at normal weight, including theme and Markdown styles.
+	screen := uv.NewScreenBuffer(a.WindowWidth(), a.WindowHeight())
+	screen.Method = ansi.GraphemeWidth
+	uv.NewStyledString(finishCustomPageView(&builder, a)).Draw(screen, screen.Bounds())
+	for _, line := range screen.Lines {
+		for i := range line {
+			line[i].Style.Attrs &^= uv.AttrBold
+		}
+	}
+	return ansi.ResetStyle + screen.Render()
 }
 
 func (p *CommentListPage) summaryText() string {
@@ -893,10 +903,12 @@ func (p *CommentListPage) buildRowLines(i, width int) []string {
 	bar := "  "
 	switch {
 	case selected:
-		bar = ss.SelectedItem.Render("▌ ")
+		bar = ss.SelectedItem.UnsetBackground().Render("▌ ")
 	case hovered:
 		bar = ss.Muted.Render("▌ ")
 	}
+	// Partial redraws must not inherit text attributes from terminal output.
+	bar = ansi.ResetStyle + bar
 	spacer := ""
 
 	switch row.kind {
@@ -915,8 +927,8 @@ func (p *CommentListPage) buildRowLines(i, width int) []string {
 		return []string{p.replyLine(row.comment, bar, width, ss)}
 	case rowMoreReplies, rowCollapse:
 		textStyle := ss.Subtitle
-		if selected {
-			textStyle = ss.SelectedItem
+		if i == p.selected {
+			textStyle = ss.SelectedItem.UnsetBackground()
 		}
 		lines := []string{p.controlLine(row, bar, width, textStyle), spacer}
 		return lines

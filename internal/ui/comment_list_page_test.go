@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
@@ -242,6 +245,56 @@ func TestCommentListSelectionDoesNotCoverSpacer(t *testing.T) {
 	}
 }
 
+func TestCommentListSelectionDoesNotPaintBackground(t *testing.T) {
+	setupCommentI18n(t)
+	for _, opaque := range []bool{false, true} {
+		t.Run(fmt.Sprintf("opaque=%t", opaque), func(t *testing.T) {
+			app, n := newFormPageTestApp(t)
+			theme := style.DefaultDarkTheme()
+			theme.SelectedItem = style.Highlight{Fg: lipgloss.Color("#FF0000"), Bg: lipgloss.Color("#665544")}
+			var wantBackground lipgloss.Style
+			if opaque {
+				wantBackground = lipgloss.NewStyle().Background(lipgloss.Color("#123456"))
+				theme.AppBackground = style.Highlight{Bg: wantBackground.GetBackground()}
+			}
+			style.SetStyleSet(style.NewStyleSet(theme))
+			t.Cleanup(func() { style.SetStyleSet(style.DefaultStyleSet()) })
+			page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+			page.comments = []structs.Comment{{Id: 1, Content: "正文", ReplyCount: 1, User: structs.User{Nickname: "作者"}}}
+			for _, expanded := range []bool{false, true} {
+				page.expanded[1] = expanded
+				page.replies[1] = []structs.Comment{{Id: 2, Content: "回复", User: structs.User{Nickname: "回复者"}}}
+				page.rebuildRows()
+				for selected := range page.rows {
+					page.selected = selected
+					screen := formStyledScreen(page.View(app))
+					startX, _ := commentContentLayout(app)
+					for i := range page.rows {
+						if page.rowH[i] == 0 {
+							continue
+						}
+						for dy := range page.rowH[i] {
+							for x := range page.listWidth {
+								cell := screen.CellAt(startX+x, page.rowY[i]+dy)
+								if cell == nil || cell.IsZero() {
+									continue
+								}
+								if opaque {
+									if !colorsEqual(cell.Style.Bg, wantBackground.GetBackground()) {
+										t.Fatalf("expanded=%t selected=%d row=%d: cell %q has selection background", expanded, selected, i, cell.Content)
+									}
+								} else if cell.Style.Bg != nil {
+									t.Fatalf("expanded=%t selected=%d row=%d: cell %q has background %v", expanded, selected, i, cell.Content, cell.Style.Bg)
+								}
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestCommentPagesMatchWindowHeight(t *testing.T) {
 	setupCommentI18n(t)
 	app, n := newFormPageTestApp(t)
@@ -284,6 +337,91 @@ func TestCommentListMouseHoverAndClick(t *testing.T) {
 	_, _ = page.Update(tea.MouseMotionMsg(tea.Mouse{X: 10, Y: page.rowY[0] - 1}), app)
 	if page.hovered != -1 {
 		t.Errorf("hovered outside list = %d, want -1", page.hovered)
+	}
+}
+
+func TestCommentListHoverUsesNormalTextWeight(t *testing.T) {
+	setupCommentI18n(t)
+	for _, opaque := range []bool{false, true} {
+		t.Run(fmt.Sprintf("opaque=%t", opaque), func(t *testing.T) {
+			app, n := newFormPageTestApp(t)
+			theme := style.DefaultDarkTheme()
+			theme.Title.Bold = style.BoolPtr(true)
+			theme.BackButtonHover.Bold = style.BoolPtr(true)
+			if opaque {
+				theme.AppBackground = style.Highlight{Bg: lipgloss.Color("#123456")}
+			}
+			style.SetStyleSet(style.NewStyleSet(theme))
+			t.Cleanup(func() { style.SetStyleSet(style.DefaultStyleSet()) })
+			page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+			page.comments = []structs.Comment{{
+				Id: 1, Content: "# heading\n**bold** *italic* [link](https://example.com)", User: structs.User{Nickname: "author"}, ReplyCount: 1,
+			}}
+			page.expanded[1] = true
+			page.replies[1] = []structs.Comment{{Id: 2, Content: "reply", User: structs.User{Nickname: "reply author"}}}
+			page.rebuildRows()
+			page.View(app)
+			for _, row := range []int{1, 2, -1, 1, 3, -2} {
+				y := 0
+				if row >= 0 {
+					y = page.rowY[row]
+				}
+				x := 10
+				if row == -2 {
+					x, y = page.backBtnStartX, page.backBtnRowY
+				}
+				page.Update(tea.MouseMotionMsg(tea.Mouse{X: x, Y: y}), app)
+				page.View(app)
+				for selected := range page.rows {
+					page.selected = selected
+					view := page.View(app)
+					screen := formStyledScreen("\x1b[1m" + view)
+					for y := range app.WindowHeight() {
+						for x := range app.WindowWidth() {
+							cell := screen.CellAt(x, y)
+							if cell != nil && cell.Style.Attrs&uv.AttrBold != 0 {
+								t.Fatalf("hover=%d selected=%d: cell (%d,%d) %q is bold", row, selected, x, y, cell.Content)
+							}
+						}
+					}
+					if !strings.Contains(ansi.Strip(view), "heading") || !strings.Contains(ansi.Strip(view), "bold") {
+						t.Fatal("removing bold lost Markdown text")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestCommentReplyControlHighlightsOnlyOwnSelection(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+	page.comments = []structs.Comment{{Id: 1, Content: "正文", ReplyCount: 2, User: structs.User{Nickname: "作者"}}}
+	page.replies[1] = []structs.Comment{{Id: 2, Content: "回复"}}
+	page.floorMore[1] = true
+	for _, expanded := range []bool{false, true} {
+		page.expanded[1] = expanded
+		page.rebuildRows()
+		for i, row := range page.rows {
+			if row.kind != rowMoreReplies && row.kind != rowCollapse {
+				continue
+			}
+			for _, selected := range []int{1, i} {
+				page.selected = selected
+				for _, hovered := range []int{-1, i} {
+					page.hovered = hovered
+					view := page.View(app)
+					screen := formStyledScreen(view)
+					startX, _ := commentContentLayout(app)
+					want := style.CurrentStyleSet().Subtitle.GetForeground()
+					if selected == i {
+						want = style.CurrentStyleSet().SelectedItem.GetForeground()
+					}
+					assertCellForeground(t, screen.CellAt(startX+6, page.rowY[i]), want)
+				}
+			}
+		}
 	}
 }
 

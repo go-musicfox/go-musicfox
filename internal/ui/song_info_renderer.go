@@ -166,7 +166,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		if heartBold && !isLike {
 			icolor = hoverColor
 		}
-		addSegment("♥ ", icolor, false, heartBold)
+		addSegment(iconHeartFilled, icolor, false, heartBold)
 	}
 
 	if r.state.CurSongIndex() < len(r.state.Playlist()) {
