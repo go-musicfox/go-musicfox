@@ -24,7 +24,9 @@ go-musicfox 是用 Go 写的又一款网易云音乐命令行客户端，支持�
 
 ### Nightly 构建
 
-每天北京时间 02:23（UTC 前一天 18:23）构建默认分支，覆盖与正式版相同的平台。前往 [Nightly Actions](https://github.com/go-musicfox/go-musicfox/actions/workflows/nightly.yaml)，选择最近一次成功运行，在 **Artifacts** 中下载带日期与提交标识的 `musicfox-0.0.0-nightly.*`；产物保留 14 天，下载需要登录 GitHub。也可通过 **Run workflow** 手动触发。
+每天北京时间 02:23（UTC 前一天 18:23）构建默认分支，覆盖与正式版相同的平台。前往 [Nightly Actions](https://github.com/go-musicfox/go-musicfox/actions/workflows/nightly.yaml)，选择最近一次成功运行，在 **Artifacts** 中下载带日期与提交标识的 `musicfox-<基础版本>-nightly.*`；基础版本取版本号最高的稳定 tag（如 `v5.2.1`），排除 nightly、RC 等预发布 tag。产物保留 14 天，下载需要登录 GitHub。也可通过 **Run workflow** 手动触发。
+
+版本格式为 `v<基础版本>-nightly.<UTC日期YYYYMMDD>.<短提交号>`，例如 `v5.2.1-nightly.20261201.91f7f34`。构建前检查完整 tag，已存在则跳过构建、发布和产物上传；同一天不同提交仍可生成新版本。
 
 Nightly 同时发布为独立的预发布 [Release](https://github.com/go-musicfox/go-musicfox/releases)，不替换最新稳定版，也不更新稳定版 Homebrew/Scoop 配置。Homebrew 安装方式如下，三选一：
 
@@ -40,6 +42,8 @@ brew install --formula go-musicfox/go-musicfox/go-musicfox-nightly
 ```
 
 升级时先执行 `brew update`，再将对应安装命令中的 `install` 替换为 `upgrade`，保留 `--cask` 或 `--formula`。
+
+应用内「检查更新」只检查最新稳定版，不检查新 nightly。对于 `v5.2.1-nightly.*`，不会提示安装同基础版本的 `v5.2.1`，发布 `v5.2.2` 等更高稳定版时才提示更新。
 
 Nightly 可能不稳定。若已安装稳定版 Formula，先运行 `brew unlink go-musicfox`；若已安装其他 CLI/MacApp Cask，先卸载对应 Cask。各变体均提供 `musicfox` 命令，不能同时链接。
 

@@ -32,8 +32,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Determine nightly version
+        id: version
+        run: |
+          stable_tag="$(git tag --list --sort=-version:refname | awk '/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && !found { print; found = 1 }')"
+          if [[ -z "$stable_tag" ]]; then
+            echo "::error::No stable vMAJOR.MINOR.PATCH tag found"
+            exit 1
+          fi
+          version="${stable_tag#v}-nightly.$(date -u +%Y%m%d).$(git rev-parse --short=7 HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo "Nightly v$version already exists; skipping build and publish."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
       - name: Check Homebrew publishing token
-        if: github.repository == 'go-musicfox/go-musicfox'
+        if: steps.version.outputs.build == 'true' && github.repository == 'go-musicfox/go-musicfox'
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.ACCESS_TOKEN }}
         run: |
@@ -43,6 +60,7 @@ jobs:
           fi
 
       - name: Login to GitHub Container Registry
+        if: steps.version.outputs.build == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -50,24 +68,24 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Go
+        if: steps.version.outputs.build == 'true'
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
       - name: Set up nightly environment
-        id: version
+        if: steps.version.outputs.build == 'true'
         env:
+          NIGHTLY_VERSION: ${{ steps.version.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.ACCESS_TOKEN }}
           LASTFM_KEY: ${{ secrets.LASTFM_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: |
-          version="0.0.0-nightly.$(date -u +%Y%m%d%H%M%S).${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.$(git rev-parse --short HEAD)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          git tag "v$version"
+          git tag "v$NIGHTLY_VERSION"
           umask 077
           printf '%s\n' \
-            "GORELEASER_CURRENT_TAG=v$version" \
+            "GORELEASER_CURRENT_TAG=v$NIGHTLY_VERSION" \
             "MUSICFOX_NIGHTLY=true" \
             "GITHUB_TOKEN=$GITHUB_TOKEN" \
             "HOMEBREW_TAP_TOKEN=$HOMEBREW_TAP_TOKEN" \
@@ -75,14 +93,15 @@ jobs:
             "LASTFM_SECRET=$LASTFM_SECRET" > .release-env
 
       - name: Build and publish nightly with GoReleaser
-        if: github.repository == 'go-musicfox/go-musicfox'
+        if: steps.version.outputs.build == 'true' && github.repository == 'go-musicfox/go-musicfox'
         run: make release
 
       - name: Build nightly without publishing on forks
-        if: github.repository != 'go-musicfox/go-musicfox'
+        if: steps.version.outputs.build == 'true' && github.repository != 'go-musicfox/go-musicfox'
         run: make release-dry-run
 
       - name: Upload nightly packages
+        if: steps.version.outputs.build == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: musicfox-${{ steps.version.outputs.version }}

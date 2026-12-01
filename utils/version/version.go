@@ -1,6 +1,7 @@
 package version
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"strings"
@@ -28,7 +29,13 @@ func CheckUpdate() (bool, string) {
 		return false, ""
 	}
 
-	return CompareVersion(tag, types.AppVersion, false), tag
+	// Nightlies are built after their base release; do not offer that release
+	// as an update. The update endpoint continues to track stable releases only.
+	current := types.AppVersion
+	if !strings.HasSuffix(current, "-dev") {
+		current, _, _ = strings.Cut(current, "-nightly.")
+	}
+	return CompareVersion(tag, current, false), tag
 }
 
 func CompareVersion(v1, v2 string, equal bool) bool {
@@ -43,42 +50,51 @@ func CompareVersion(v1, v2 string, equal bool) bool {
 		return false
 	}
 
-	v1 = strings.Trim(v1, "v")
-	v2 = strings.Trim(v2, "v")
-	if equal && v1 == v2 {
-		return true
+	v1, _, _ = strings.Cut(strings.TrimPrefix(v1, "v"), "+")
+	v2, _, _ = strings.Cut(strings.TrimPrefix(v2, "v"), "+")
+	base1, pre1, _ := strings.Cut(v1, "-")
+	base2, pre2, _ := strings.Cut(v2, "-")
+	order := compareIdentifiers(base1, base2)
+	if order == 0 {
+		switch {
+		case pre1 == "" && pre2 != "":
+			order = 1
+		case pre1 != "" && pre2 == "":
+			order = -1
+		default:
+			order = compareIdentifiers(pre1, pre2)
+		}
 	}
-	if v1 != "" && v2 == "" {
-		return true
-	}
+	return order > 0 || equal && order == 0
+}
 
-	v1Arr := strings.Split(v1, ".")
-	v2Arr := strings.Split(v2, ".")
-	if len(v1Arr) >= 1 && len(v2Arr) >= 1 {
-		if v1Arr[0] > v2Arr[0] {
-			return true
+// compareIdentifiers compares dot-separated identifiers without integer limits.
+func compareIdentifiers(v1, v2 string) int {
+	for v1 != "" && v2 != "" {
+		var part1, part2 string
+		part1, v1, _ = strings.Cut(v1, ".")
+		part2, v2, _ = strings.Cut(v2, ".")
+		numeric1 := part1 != "" && strings.Trim(part1, "0123456789") == ""
+		numeric2 := part2 != "" && strings.Trim(part2, "0123456789") == ""
+		if numeric1 && numeric2 {
+			if order := cmp.Compare(len(part1), len(part2)); order != 0 {
+				return order
+			}
+		} else if numeric1 != numeric2 {
+			if numeric1 {
+				return -1
+			}
+			return 1
 		}
-		if v1Arr[0] < v2Arr[0] {
-			return false
-		}
-	}
-
-	if len(v1Arr) >= 2 && len(v2Arr) >= 2 {
-		if v1Arr[1] > v2Arr[1] {
-			return true
-		}
-		if v1Arr[1] < v2Arr[1] {
-			return false
-		}
-	}
-
-	if len(v1Arr) >= 3 && len(v2Arr) >= 3 {
-		if v1Arr[2] > v2Arr[2] {
-			return true
-		}
-		if v1Arr[2] < v2Arr[2] {
-			return false
+		if order := strings.Compare(part1, part2); order != 0 {
+			return order
 		}
 	}
-	return false
+	if v1 != "" {
+		return 1
+	}
+	if v2 != "" {
+		return -1
+	}
+	return 0
 }

@@ -192,6 +192,7 @@ type Player interface {
 - **主题**：`[dark.app]` / `[light.app]` 的显式非透明 `background` 作为应用与自定义页面整窗背景；未设置或 `transparent` 时保持终端透明。语义色、状态栏、播放栏、菜单圆角分隔符（`menuSelectedSepLeft`/`menuSelectedSepRight`）与进度条渐变均可覆写，缺省回落到主题调色板。切换主题时以名称写入 `theme.activeTheme`，系统外观变化只切换当前主题的明暗变体。
 - **自定义表单页面**：`internal/ui/page_layout.go` 统一提供标题返回按钮、面包屑、输入框焦点/hover 样式与按钮文本；Search、Login、Last.fm API account 页面按其渲染结果记录命中坐标，并用 `pageSubmitButton`/`pageButton` 同步键盘与鼠标状态。
 - **封面图**：Kitty 协议图像渲染在应用背景预留的透明区域，位于文本与单元格背景之下。tmux 内通过 DCS 透传（需 tmux ≥3.3 且 `allow-passthrough on`），启用还要求 `main.lyric.cover.tmuxPassthrough=true`（默认关闭）；开启后强制静态封面、缩图并以 768 KiB 单包 / 1 MiB/s 预算限流，慢写触发退避冷却。herdr pane 使用裸 Kitty 定位序列与静态封面。独立页面清理封面须在 deferred `MenuToPage.BeforeEnterMenuHook` 中调用 `coverRenderer.ClearDisplayed()`。
+- **版本检查**：`utils/version.CheckUpdate` 仅查询 GitHub 最新稳定 Release；nightly 按基础版本检查后续稳定版，不提示安装同基础版本的稳定版。版本比较支持数字版本段及预发布标识，保留本地 `-dev` 构建的优先级。
 
 ## 开发指南
 
@@ -238,7 +239,9 @@ foxful-cli 是本项目的核心 UI 框架，位于 `vendor/github.com/anhoder/f
 
 ### Nightly 构建
 
-`.github/workflows/nightly.yaml` 每天北京时间 02:23 构建默认分支，并支持 `workflow_dispatch` 手动触发。工作流创建带日期与提交标识的本地预发布 tag，以 `MUSICFOX_NIGHTLY=true` 调用 `make release`；`.goreleaser.yaml` 统一负责跨平台构建、非 latest 预发布 Release、`go-musicfox-nightly` Formula，以及 macOS 的 `go-musicfox-nightly` / `go-musicfox-macapp-nightly` Cask。Homebrew 配置通过现有 `ACCESS_TOKEN`（需具备 tap 的 contents 写权限）更新到 `go-musicfox/homebrew-go-musicfox`；nightly 不更新稳定版 Formula/Cask 或 WinGet，Actions artifacts 保留 14 天。
+`.github/workflows/nightly.yaml` 每天北京时间 02:23 构建默认分支，并支持 `workflow_dispatch` 手动触发。工作流以版本号最高的稳定 `vMAJOR.MINOR.PATCH` tag 为基础，创建带日期与提交标识的本地预发布 tag，以 `MUSICFOX_NIGHTLY=true` 调用 `make release`；无稳定 tag 时终止发布。`.goreleaser.yaml` 统一负责跨平台构建、非 latest 预发布 Release、`go-musicfox-nightly` Formula，以及 macOS 的 `go-musicfox-nightly` / `go-musicfox-macapp-nightly` Cask。Homebrew 配置通过现有 `ACCESS_TOKEN`（需具备 tap 的 contents 写权限）更新到 `go-musicfox/homebrew-go-musicfox`；nightly 不更新稳定版 Formula/Cask 或 WinGet，Actions artifacts 保留 14 天。
+
+Nightly 版本格式为 `v<基础版本>-nightly.<UTC日期YYYYMMDD>.<短提交号>`；短提交号至少 7 位，必要时由 Git 延长以消除歧义。工作流在准备构建环境前检查完整 tag，已存在则跳过构建、发布和产物上传。
 
 ### 跨平台构建兼容性
 
