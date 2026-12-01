@@ -403,357 +403,705 @@ visualizerColorEnd = "random"
 # 优先级：内置预设 → [symbols] 公共覆写 → [symbols.<当前预设>] 预设覆写。
 # 以下三张预设表分别列出对应预设的内置默认值，可直接对照修改。
 [symbols]
+# 菜单选中前缀
 # menuSelection = "=>"
+# 返回
 # back = "<<"
+# 已喜欢
 # favorite = "**"
 
 [symbols.nerd-font]
+# 播放
 # play = "󰐊"
+# 暂停
 # pause = "󰏤"
+# 停止
 # stop = "󰓛"
+# 播放/暂停切换
 # playPause = "󰏦"
+# 上一首
 # previous = "󰒮"
+# 下一首
 # next = "󰒭"
+# 列表循环
 # repeat = "󰑖"
+# 单曲循环
 # repeatOne = "󰑘"
+# 顺序播放
 # sequential = "󰉹"
+# 随机播放
 # shuffle = "󰒟"
+# 无限随机播放
 # infiniteShuffle = "󰒟∞"
+# 心动模式
 # intelligent = "󰋑"
+# 音量
 # volume = "󰕾"
+# 静音
 # muted = "󰖁"
+# 歌曲
 # song = "󰎈"
+# 专辑
 # album = "󰀥"
+# 歌手
 # artist = "󰠃"
+# 歌单
 # playlist = "󰲹"
+# 已喜欢
 # favorite = "󰋑"
+# 未喜欢
 # unfavorite = "󰋕"
+# 点赞
 # like = "󰋍"
+# 取消点赞
 # unlike = "󰋓"
+# 不喜欢
 # dislike = "󰋙"
+# 下载
 # download = "󰇚"
+# 歌词
 # lyrics = "󰈙"
+# 添加到歌单
 # addToPlaylist = "󰐕"
+# 从歌单移除
 # removeFromPlaylist = "󰝚"
+# 删除
 # delete = "󰆴"
+# 搜索
 # search = "󰍉"
+# 相似歌曲
 # similar = "󰒟"
+# 分享
 # share = "󰒖"
+# 外部链接
 # externalLink = "󰖟"
+# 刷新
 # refresh = "󰑐"
+# 选中标记
 # selected = "✓"
+# 正在播放标记
 # playing = "󰝚"
+# 控制菜单
 # controls = "󰘳"
+# 评论
 # comment = "󰅺"
+# 回复
 # reply = "󰒊"
+# 复制
 # copy = "󰆏"
+# 详情
 # detail = "󰈈"
+# 曲风
 # genre = "󰎈"
+# 心情
 # mood = "󰱨"
+# 场景
 # scene = "󰿎"
+# 语言
 # language = "󰗊"
+# 风格
 # style = "󰏘"
+# 标签
 # tag = "󰓹"
+# 返回
 # back = "←"
+# 向上
 # up = "↑"
+# 向下
 # down = "↓"
+# 向左
 # left = "←"
+# 向右
 # right = "→"
+# 展开
 # expand = "▸"
+# 收起
 # collapse = "▾"
+# 成功状态
 # success = "✓"
+# 警告状态
 # warning = "⚠"
+# 错误状态
 # error = "✗"
+# 信息提示
 # info = "ℹ"
+# 关闭
 # close = "✕"
+# 时钟
 # clock = ""
+# 星标
 # star = "⭐"
+# 省略号
 # ellipsis = "…"
+# 文本分隔符
 # separator = "·"
+# 竖线（边框/滚动条）
 # vertical = "│"
+# 横线（边框/分隔线）
 # horizontal = "─"
+# 选中条
 # selectionBar = "▌"
+# 树形分支连接线
 # treeBranch = "├"
+# 树形末项连接线
 # treeLast = "└"
+# 密码掩码
 # password = "•"
+# 进度条已填充单元
 # progressFull = "#"
+# 进度条空槽单元
 # progressEmpty = "·"
+# 频谱满格单元
 # barFull = "█"
+# 频谱半格单元
 # barHalf = "▌"
+# 空白单元
 # empty = " "
+# 点状单元
 # dot = "•"
+# 线状单元
 # line = "•"
+# 滚动条轨道
 # scrollTrack = "│"
+# 滚动条滑块
 # scrollThumb = "█"
+# 弹窗缩放提示
 # resize = "◢"
+# 边框圆角：左上
 # cornerTopLeft = "╭"
+# 边框圆角：右上
 # cornerTopRight = "╮"
+# 边框圆角：左下
 # cornerBottomLeft = "╰"
+# 边框圆角：右下
 # cornerBottomRight = "╯"
+# 边框连接：左侧 T 形
 # junctionLeft = "├"
+# 边框连接：右侧 T 形
 # junctionRight = "┤"
+# 边框连接：上方 T 形
 # junctionTop = "┬"
+# 边框连接：下方 T 形
 # junctionBottom = "┴"
+# 加载动画帧序列
 # spinnerFrames = "◐◓◑◒"
+# 频谱等级序列
 # spectrogramLevels = " ▁▂▃▄▅▆▇█"
+# 左侧 Powerline 分段
 # segmentLeft = ""
+# 盲文频谱基字符
 # brailleBase = "⠀"
+# 二维码深色整格
 # qrDark = "██"
+# 二维码浅色整格
 # qrLight = "  "
+# 二维码上半格
 # qrUpper = "▀"
+# 二维码下半格
 # qrLower = "▄"
+# 右侧 Powerline 分段
 # segmentRight = ""
+# 二维码整格
 # qrFull = "█"
+# 二维码空白格
 # qrBlank = " "
+# 面包屑分隔符
 # breadcrumbSeparator = "/"
+# 启动动画：矩阵字符帧
 # matrixFrames = "01ABCDEFGHIJKLMNOPQRSTUVWXYZ<>[]{}#%"
+# 启动动画：故障字符帧
 # glitchFrames = "@#$%&*+-"
+# 边框交叉（┼）
 # junctionMiddle = "┼"
+# 菜单选中前缀
 # menuSelection = "=>"
+# 多选勾选标记
 # checkbox = "x"
+# 输入框提示符
 # inputPrompt = ">"
+# 定位/目标标记
 # target = "󰋇"
+# 状态栏播放动画（活跃）
 # playbackActive = "♫ ♪ ♫ ♪"
+# 状态栏播放动画（空闲）
 # playbackIdle = "_ z Z Z"
+# 状态栏路径标签
 # pathLabel = "»"
+# 启动动画粒子
 # particle = "·"
+# 成功徽标
 # successBadge = "✅"
+# 失败徽标
 # errorBadge = "❌"
+# 表格上滚提示
 # scrollUp = "▲"
+# 表格下滚提示
 # scrollDown = "▾"
+# Tab 左缺口
 # tabNotchLeft = "┘"
+# Tab 右缺口
 # tabNotchRight = "└"
 
 [symbols.unicode]
+# 播放
 # play = "▷"
+# 暂停
 # pause = "Ⅱ"
+# 停止
 # stop = "□"
+# 播放/暂停切换
 # playPause = "▷"
+# 上一首
 # previous = "◁"
+# 下一首
 # next = "▷"
+# 列表循环
 # repeat = "↻"
+# 单曲循环
 # repeatOne = "↻1"
+# 顺序播放
 # sequential = "→"
+# 随机播放
 # shuffle = "⤨"
+# 无限随机播放
 # infiniteShuffle = "⤨∞"
+# 心动模式
 # intelligent = "♥"
+# 音量
 # volume = "♪"
+# 静音
 # muted = "♪×"
+# 歌曲
 # song = "♫"
+# 专辑
 # album = "◎"
+# 歌手
 # artist = "♬"
+# 歌单
 # playlist = "≡"
+# 已喜欢
 # favorite = "♥"
+# 未喜欢
 # unfavorite = "♡"
+# 点赞
 # like = "+"
+# 取消点赞
 # unlike = "−"
+# 不喜欢
 # dislike = "⊘"
+# 下载
 # download = "↓"
+# 歌词
 # lyrics = "♪"
+# 添加到歌单
 # addToPlaylist = "⊞"
+# 从歌单移除
 # removeFromPlaylist = "⊟"
+# 删除
 # delete = "✕"
+# 搜索
 # search = "⌕"
+# 相似歌曲
 # similar = "≈"
+# 分享
 # share = "↗"
+# 外部链接
 # externalLink = "↗"
+# 刷新
 # refresh = "↻"
+# 选中标记
 # selected = "✓"
+# 正在播放标记
 # playing = "♪"
+# 控制菜单
 # controls = "≡"
+# 评论
 # comment = "▤"
+# 回复
 # reply = "↩"
+# 复制
 # copy = "⧉"
+# 详情
 # detail = "ⓘ"
+# 曲风
 # genre = "♫"
+# 心情
 # mood = "☺"
+# 场景
 # scene = "▣"
+# 语言
 # language = "↔"
+# 风格
 # style = "◉"
+# 标签
 # tag = "♯"
+# 返回
 # back = "←"
+# 向上
 # up = "↑"
+# 向下
 # down = "↓"
+# 向左
 # left = "←"
+# 向右
 # right = "→"
+# 展开
 # expand = "▸"
+# 收起
 # collapse = "▾"
+# 成功状态
 # success = "✓"
+# 警告状态
 # warning = "⚠"
+# 错误状态
 # error = "✗"
+# 信息提示
 # info = "ℹ"
+# 关闭
 # close = "✕"
+# 时钟
 # clock = "◷"
+# 星标
 # star = "☆"
+# 省略号
 # ellipsis = "…"
+# 文本分隔符
 # separator = "·"
+# 竖线（边框/滚动条）
 # vertical = "│"
+# 横线（边框/分隔线）
 # horizontal = "─"
+# 选中条
 # selectionBar = "▌"
+# 树形分支连接线
 # treeBranch = "├"
+# 树形末项连接线
 # treeLast = "└"
+# 密码掩码
 # password = "•"
+# 进度条已填充单元
 # progressFull = "#"
+# 进度条空槽单元
 # progressEmpty = "·"
+# 频谱满格单元
 # barFull = "█"
+# 频谱半格单元
 # barHalf = "▌"
+# 空白单元
 # empty = " "
+# 点状单元
 # dot = "•"
+# 线状单元
 # line = "•"
+# 滚动条轨道
 # scrollTrack = "│"
+# 滚动条滑块
 # scrollThumb = "█"
+# 弹窗缩放提示
 # resize = "◢"
+# 边框圆角：左上
 # cornerTopLeft = "╭"
+# 边框圆角：右上
 # cornerTopRight = "╮"
+# 边框圆角：左下
 # cornerBottomLeft = "╰"
+# 边框圆角：右下
 # cornerBottomRight = "╯"
+# 边框连接：左侧 T 形
 # junctionLeft = "├"
+# 边框连接：右侧 T 形
 # junctionRight = "┤"
+# 边框连接：上方 T 形
 # junctionTop = "┬"
+# 边框连接：下方 T 形
 # junctionBottom = "┴"
+# 加载动画帧序列
 # spinnerFrames = "◐◓◑◒"
+# 频谱等级序列
 # spectrogramLevels = " ▁▂▃▄▅▆▇█"
+# 左侧 Powerline 分段
 # segmentLeft = " "
+# 盲文频谱基字符
 # brailleBase = "⠀"
+# 二维码深色整格
 # qrDark = "██"
+# 二维码浅色整格
 # qrLight = "  "
+# 二维码上半格
 # qrUpper = "▀"
+# 二维码下半格
 # qrLower = "▄"
+# 右侧 Powerline 分段
 # segmentRight = " "
+# 二维码整格
 # qrFull = "█"
+# 二维码空白格
 # qrBlank = " "
+# 面包屑分隔符
 # breadcrumbSeparator = "/"
+# 启动动画：矩阵字符帧
 # matrixFrames = "01ABCDEFGHIJKLMNOPQRSTUVWXYZ<>[]{}#%"
+# 启动动画：故障字符帧
 # glitchFrames = "@#$%&*+-"
+# 边框交叉（┼）
 # junctionMiddle = "┼"
+# 菜单选中前缀
 # menuSelection = "=>"
+# 多选勾选标记
 # checkbox = "x"
+# 输入框提示符
 # inputPrompt = ">"
+# 定位/目标标记
 # target = "⊙"
+# 状态栏播放动画（活跃）
 # playbackActive = "♫ ♪ ♫ ♪"
+# 状态栏播放动画（空闲）
 # playbackIdle = "_ z Z Z"
+# 状态栏路径标签
 # pathLabel = "»"
+# 启动动画粒子
 # particle = "·"
+# 成功徽标
 # successBadge = "✓"
+# 失败徽标
 # errorBadge = "✗"
+# 表格上滚提示
 # scrollUp = "▲"
+# 表格下滚提示
 # scrollDown = "▾"
+# Tab 左缺口
 # tabNotchLeft = "┘"
+# Tab 右缺口
 # tabNotchRight = "└"
 
 [symbols.ascii]
+# 播放
 # play = ">"
+# 暂停
 # pause = "||"
+# 停止
 # stop = "[]"
+# 播放/暂停切换
 # playPause = ">"
+# 上一首
 # previous = "<"
+# 下一首
 # next = ">"
+# 列表循环
 # repeat = "@"
+# 单曲循环
 # repeatOne = "@1"
+# 顺序播放
 # sequential = ">"
+# 随机播放
 # shuffle = "%"
+# 无限随机播放
 # infiniteShuffle = "%+"
+# 心动模式
 # intelligent = "*"
+# 音量
 # volume = ")"
+# 静音
 # muted = "x"
+# 歌曲
 # song = "~"
+# 专辑
 # album = "@"
+# 歌手
 # artist = "&"
+# 歌单
 # playlist = "="
+# 已喜欢
 # favorite = "*"
+# 未喜欢
 # unfavorite = "-"
+# 点赞
 # like = "+"
+# 取消点赞
 # unlike = "-"
+# 不喜欢
 # dislike = "!"
+# 下载
 # download = "v"
+# 歌词
 # lyrics = "~"
+# 添加到歌单
 # addToPlaylist = "+"
+# 从歌单移除
 # removeFromPlaylist = "-"
+# 删除
 # delete = "x"
+# 搜索
 # search = "?"
+# 相似歌曲
 # similar = "~"
+# 分享
 # share = ">"
+# 外部链接
 # externalLink = "/"
+# 刷新
 # refresh = "@"
+# 选中标记
 # selected = "*"
+# 正在播放标记
 # playing = ">"
+# 控制菜单
 # controls = "="
+# 评论
 # comment = "#"
+# 回复
 # reply = "<"
+# 复制
 # copy = "="
+# 详情
 # detail = "i"
+# 曲风
 # genre = "~"
+# 心情
 # mood = ":"
+# 场景
 # scene = "#"
+# 语言
 # language = "~"
+# 风格
 # style = "*"
+# 标签
 # tag = "#"
+# 返回
 # back = "<"
+# 向上
 # up = "^"
+# 向下
 # down = "v"
+# 向左
 # left = "<"
+# 向右
 # right = ">"
+# 展开
 # expand = ">"
+# 收起
 # collapse = "v"
+# 成功状态
 # success = "+"
+# 警告状态
 # warning = "!"
+# 错误状态
 # error = "x"
+# 信息提示
 # info = "i"
+# 关闭
 # close = "x"
+# 时钟
 # clock = "@"
+# 星标
 # star = "*"
+# 省略号
 # ellipsis = "..."
+# 文本分隔符
 # separator = "|"
+# 竖线（边框/滚动条）
 # vertical = "|"
+# 横线（边框/分隔线）
 # horizontal = "-"
+# 选中条
 # selectionBar = "|"
+# 树形分支连接线
 # treeBranch = "+"
+# 树形末项连接线
 # treeLast = "+"
+# 密码掩码
 # password = "*"
+# 进度条已填充单元
 # progressFull = "="
+# 进度条空槽单元
 # progressEmpty = "-"
+# 频谱满格单元
 # barFull = "#"
+# 频谱半格单元
 # barHalf = "+"
+# 空白单元
 # empty = " "
+# 点状单元
 # dot = "."
+# 线状单元
 # line = "-"
+# 滚动条轨道
 # scrollTrack = "|"
+# 滚动条滑块
 # scrollThumb = "#"
+# 弹窗缩放提示
 # resize = "/"
+# 边框圆角：左上
 # cornerTopLeft = "+"
+# 边框圆角：右上
 # cornerTopRight = "+"
+# 边框圆角：左下
 # cornerBottomLeft = "+"
+# 边框圆角：右下
 # cornerBottomRight = "+"
+# 边框连接：左侧 T 形
 # junctionLeft = "+"
+# 边框连接：右侧 T 形
 # junctionRight = "+"
+# 边框连接：上方 T 形
 # junctionTop = "+"
+# 边框连接：下方 T 形
 # junctionBottom = "+"
+# 加载动画帧序列
 # spinnerFrames = "|/-\\"
+# 频谱等级序列
 # spectrogramLevels = " .:-=+*#@"
+# 左侧 Powerline 分段
 # segmentLeft = "|"
+# 盲文频谱基字符
 # brailleBase = " "
+# 二维码深色整格
 # qrDark = "##"
+# 二维码浅色整格
 # qrLight = "  "
+# 二维码上半格
 # qrUpper = "#"
+# 二维码下半格
 # qrLower = "#"
+# 右侧 Powerline 分段
 # segmentRight = "|"
+# 二维码整格
 # qrFull = "#"
+# 二维码空白格
 # qrBlank = " "
+# 面包屑分隔符
 # breadcrumbSeparator = ">"
+# 启动动画：矩阵字符帧
 # matrixFrames = "01ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+# 启动动画：故障字符帧
 # glitchFrames = "#%/\\|+-="
+# 边框交叉（┼）
 # junctionMiddle = "+"
+# 菜单选中前缀
 # menuSelection = "=>"
+# 多选勾选标记
 # checkbox = "x"
+# 输入框提示符
 # inputPrompt = ">"
+# 定位/目标标记
 # target = "+"
+# 状态栏播放动画（活跃）
 # playbackActive = ">"
+# 状态栏播放动画（空闲）
 # playbackIdle = "_ z Z Z"
+# 状态栏路径标签
 # pathLabel = ">>"
+# 启动动画粒子
 # particle = "."
+# 成功徽标
 # successBadge = "+"
+# 失败徽标
 # errorBadge = "x"
+# 表格上滚提示
 # scrollUp = "^"
+# 表格下滚提示
 # scrollDown = "v"
+# Tab 左缺口
 # tabNotchLeft = "+"
+# Tab 右缺口
 # tabNotchRight = "+"
