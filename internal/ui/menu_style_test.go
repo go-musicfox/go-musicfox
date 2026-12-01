@@ -346,10 +346,106 @@ func TestStylePreferencePageFitsWindow(t *testing.T) {
 			if got := page.visibleMultiHeight(); got < 1 || got > 10 {
 				t.Fatalf("multi height = %d, want 1..10", got)
 			}
-			if size.width == 120 && (len(page.tabStarts) == 0 || page.tabStarts[0] != 10) {
-				t.Fatalf("tab start = %v, want 10 for a centered 100-column layout", page.tabStarts)
+		})
+	}
+}
+
+func TestStylePreferencePageResizeKeepsCursorVisible(t *testing.T) {
+	previousLocale := model.DefaultCatalog().Locale()
+	SetupI18n("zh")
+	t.Cleanup(func() { model.SetLocale(previousLocale) })
+	app, n := newFormPageTestApp(t)
+	tags := make([]ne.StyleRecommendTag, 21)
+	for i := range tags {
+		tags[i] = ne.StyleRecommendTag{
+			CategoryID: 1000,
+			TagID:      int64(10000 + i),
+			Name:       fmt.Sprintf("标签%02d", i),
+		}
+	}
+	page := NewStylePreferencePage(n, nil, ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{
+			{ID: 1000, Name: "曲风", Tags: tags},
+			{ID: 2000, Name: "情绪", Tags: []ne.StyleRecommendTag{
+				{CategoryID: 2000, TagID: 20001, Name: "欢快"},
+			}},
+			{ID: 3000, Name: "场景"},
+			{ID: 4000, Name: "语种"},
+			{ID: 5000, Name: "主题"},
+		},
+		CategoryID: 1000,
+	})
+	_ = page.View(app)
+	for range 8 {
+		_, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyDown}, app)
+	}
+	_, _ = page.Update(tea.KeyPressMsg{Code: tea.KeySpace}, app)
+
+	for _, size := range []struct{ width, height int }{
+		{140, 40}, {40, 12}, {80, 16}, {60, 32}, {200, 40},
+	} {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			msg := tea.WindowSizeMsg{Width: size.width, Height: size.height}
+			_, _ = app.Update(msg)
+			_, _ = page.Update(msg, app)
+			view := ansi.Strip(page.View(app))
+			lines := strings.Split(view, "\n")
+			if len(lines) > size.height {
+				t.Fatalf("page has %d lines, want <= %d:\n%s", len(lines), size.height, view)
+			}
+			for i, line := range lines {
+				if width := runewidth.StringWidth(line); width > size.width {
+					t.Fatalf("line %d width = %d, want <= %d: %q", i, width, size.width, line)
+				}
+			}
+			if !strings.Contains(view, "> [x] "+tags[8].Name) {
+				t.Fatalf("selected cursor is no longer visible after resize:\n%s", view)
+			}
+			if len(page.selected) != 1 || page.selected[0] != tags[8].TagID {
+				t.Fatalf("resize changed selection: %v", page.selected)
+			}
+			visibleRowContaining(t, view, model.T(MsgStylePreferenceSave), size.height)
+			visibleRowContaining(t, view, truncateDisplay(model.T(MsgStylePreferenceHint), min(size.width, stylePreferenceContentMaxWidth)), size.height)
+			// Measure the rendered body, not a nominal container: its left and
+			// right margins must balance even in terminals narrower than 100 cols.
+			bodyWidth := 0
+			for _, line := range lines[page.tabRowY:] {
+				bodyWidth = max(bodyWidth, runewidth.StringWidth(strings.TrimSpace(line)))
+			}
+			wantStart := (size.width - bodyWidth) / 2
+			if page.tabStarts[0] != wantStart || page.saveStartX != wantStart {
+				t.Fatalf("body width %d: tabs/save start = %d/%d, want %d:\n%s", bodyWidth, page.tabStarts[0], page.saveStartX, wantStart, view)
+			}
+
+			// The first visible row must toggle the tag actually drawn there.
+			first := page.tagIndexAt(page.multiRowY)
+			if first < 0 || !strings.Contains(lines[page.multiRowY], tags[first].Name) {
+				t.Fatalf("tag hitbox does not match the resized row:\n%s", view)
+			}
+			_, _ = page.Update(tea.MouseClickMsg{X: wantStart, Y: page.multiRowY, Button: tea.MouseLeft}, app)
+			selected := strings.Contains(lines[page.multiRowY], "[x]")
+			found := false
+			for _, id := range page.selected {
+				found = found || id == tags[first].TagID
+			}
+			if found == selected {
+				t.Fatalf("click did not toggle visible tag %d: %v", first, page.selected)
+			}
+			_, _ = page.Update(tea.KeyPressMsg{Code: tea.KeySpace}, app)
+			// Restore the cursor before the next resize without resetting selection.
+			_, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyHome}, app)
+			for range 8 {
+				_, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyDown}, app)
 			}
 		})
+	}
+
+	_, _ = page.Update(tea.MouseClickMsg{X: page.tabStarts[1], Y: page.tabRowY, Button: tea.MouseLeft}, app)
+	if page.active != 1 {
+		t.Fatalf("resized tab click selected category %d, want 1", page.active)
+	}
+	if view := ansi.Strip(page.View(app)); !strings.Contains(view, "欢快") || strings.Contains(view, tags[8].Name) {
+		t.Fatalf("resized category view has stale tag rows:\n%s", view)
 	}
 }
 

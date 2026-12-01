@@ -25,12 +25,26 @@ const (
 	stylePreferenceArrowIndent = 6
 )
 
-// stylePreferenceContentLayout returns the fixed reading column for the
-// preference page, centered on wide terminals.
-func stylePreferenceContentLayout(a *model.App) (startX, width int) {
+// contentLayout centers the reading column using its natural content width.
+func (p *StylePreferencePage) contentLayout(a *model.App) (startX, width int) {
+	width = max(
+		lipgloss.Width(p.menuTitle.OriginString()),
+		lipgloss.Width(stylePreferenceButton(model.T(MsgStylePreferenceSave), false)),
+		lipgloss.Width(model.T(MsgStylePreferenceHint)),
+	)
+	tabsWidth := 0
+	for i, category := range p.categories {
+		if i > 0 {
+			tabsWidth += lipgloss.Width(" │ ")
+		}
+		tabsWidth += lipgloss.Width(stylePreferenceCategoryIcon(category.Name)) + 1 + lipgloss.Width(category.Name)
+		for _, tag := range category.Tags {
+			width = max(width, stylePreferenceArrowIndent+lipgloss.Width(tag.Name))
+		}
+	}
 	windowWidth := max(1, a.WindowWidth())
-	width = min(windowWidth, stylePreferenceContentMaxWidth)
-	startX = max(0, (windowWidth-width)/2)
+	width = min(max(width, tabsWidth), windowWidth, stylePreferenceContentMaxWidth)
+	startX = (windowWidth - width) / 2
 	return
 }
 
@@ -116,6 +130,7 @@ type StylePreferencePage struct {
 	tabRowY             int
 	multiRowY           int
 	multiViewportHeight int
+	multiWidth          int
 	tabStarts           []int
 	tabEnds             []int
 	hoveredTab          int
@@ -224,6 +239,7 @@ func (p *StylePreferencePage) newMulti(width, height int) {
 	multi.WithHeight(height)
 	multi.Focus()
 	p.multi = multi
+	p.multiWidth = 0
 }
 
 func (p *StylePreferencePage) visibleMultiHeight() int {
@@ -425,7 +441,7 @@ func (p *StylePreferencePage) Update(msg tea.Msg, a *model.App) (model.Page, tea
 		p.hoveredTab = -1
 		p.hoveredTag = -1
 		p.mousePointer = "default"
-		return p, p.netease.RerenderCmd(true)
+		return p, tea.Batch(p.netease.RerenderCmd(true), a.SetMousePointer(p.mousePointer))
 
 	case tea.MouseMotionMsg:
 		mouse := msg.Mouse()
@@ -592,7 +608,7 @@ func (p *StylePreferencePage) View(a *model.App) string {
 		top++
 	}
 
-	startX, contentWidth := stylePreferenceContentLayout(a)
+	startX, contentWidth := p.contentLayout(a)
 	rowTop := lineCount
 	write(pageMenuTitleViewWithBackAtRow(
 		a, main, &rowTop, p.menuTitle, p.backHovered, startX,
@@ -612,9 +628,20 @@ func (p *StylePreferencePage) View(a *model.App) string {
 	writeIndentedBlock(p.tabsView(startX, contentWidth), startX)
 	write(strings.Repeat("\n", gap))
 
-	availableHeight := max(1, a.WindowHeight()-lineCount-2*gap-1)
-	p.multiViewportHeight = min(p.multiHeight(), availableHeight)
-	p.multi.WithWidth(contentWidth).WithHeight(p.multiViewportHeight)
+	availableHeight := max(1, a.WindowHeight()-lineCount-2*gap)
+	if len(p.categories[p.active].Tags) > min(p.multiHeight(), availableHeight) {
+		// Reserve a row for each overflow arrow, including when scrolled midway.
+		availableHeight = max(1, availableHeight-2)
+	}
+	multiHeight := min(p.multiHeight(), availableHeight)
+	if p.multiWidth != contentWidth || p.multiViewportHeight != multiHeight {
+		p.multiWidth = contentWidth
+		p.multiViewportHeight = multiHeight
+		p.multi.WithWidth(contentWidth).WithHeight(multiHeight)
+		// A neutral key update makes huh reveal the cursor after resizing without
+		// moving it or changing the selection.
+		p.multi.Update(tea.KeyPressMsg{})
+	}
 	multiView := p.multi.View()
 	first, last, hasTags := p.visibleTagBounds(multiView)
 	tags := p.categories[p.active].Tags
