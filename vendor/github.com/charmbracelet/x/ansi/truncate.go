@@ -89,8 +89,10 @@ func truncate(m Method, s string, length int, tail string) string {
 	// collect ANSI escape codes until we reach the end of string.
 	for i < len(s) {
 		state, action := parser.Table.Transition(pstate, s[i])
-		if state == parser.Utf8State {
-			// This action happens when we transition to the Utf8State.
+		if action == parser.PrintAction || state == parser.Utf8State {
+			// Printable ASCII can also begin a multi-byte grapheme cluster, such
+			// as a keycap ("1" + VS16 + U+20E3), so resolve the full cluster
+			// before counting its width.
 			var width int
 			cluster, width = FirstGraphemeCluster(s[i:], m)
 			// increment the index by the length of the cluster
@@ -121,23 +123,6 @@ func truncate(m Method, s string, length int, tail string) string {
 		}
 
 		switch action {
-		case parser.PrintAction:
-			// Is this gonna be too wide?
-			// If so write the tail and stop collecting.
-			if curWidth >= length && !ignoring {
-				ignoring = true
-				buf.WriteString(tail)
-			}
-
-			// Skip to the next byte if we're ignoring
-			if ignoring {
-				i++
-				continue
-			}
-
-			// collects printable ASCII
-			curWidth++
-			fallthrough
 		case parser.ExecuteAction:
 			// execute action will be things like \n, which, if outside the cut,
 			// should be ignored.
@@ -202,7 +187,7 @@ func truncateLeft(m Method, s string, n int, prefix string) string {
 		}
 
 		state, action := parser.Table.Transition(pstate, s[i])
-		if state == parser.Utf8State {
+		if action == parser.PrintAction || state == parser.Utf8State {
 			var width int
 			cluster, width = FirstGraphemeCluster(s[i:], m)
 
@@ -227,20 +212,6 @@ func truncateLeft(m Method, s string, n int, prefix string) string {
 		}
 
 		switch action {
-		case parser.PrintAction:
-			curWidth++
-
-			if curWidth > n && ignoring {
-				ignoring = false
-				buf.WriteString(prefix)
-			}
-
-			if ignoring {
-				i++
-				continue
-			}
-
-			fallthrough
 		case parser.ExecuteAction:
 			// execute action will be things like \n, which, if outside the cut,
 			// should be ignored.
