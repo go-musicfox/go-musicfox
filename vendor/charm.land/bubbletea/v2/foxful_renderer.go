@@ -136,9 +136,9 @@ func (r *foxfulRenderer) flush(bool) error {
 			continue
 		}
 		if r.width > 0 {
-			line = ansi.TruncateWc(line, r.width, "")
+			line = ansi.Truncate(line, r.width, "")
 		}
-		if padding := r.width - ansi.StringWidthWc(line); padding > 0 {
+		if padding := r.width - ansi.StringWidth(line); padding > 0 {
 			line += strings.Repeat(" ", padding)
 		}
 		buf.WriteString(line)

@@ -240,7 +240,7 @@ foxful-cli 是本项目的核心 UI 框架，位于 `vendor/github.com/anhoder/f
 
 ### Nightly 构建
 
-`.github/workflows/nightly.yaml` 每天北京时间 02:23 构建默认分支，并支持 `workflow_dispatch` 手动触发。工作流以版本号最高的稳定 `vMAJOR.MINOR.PATCH` tag 为基础，创建带日期与提交标识的本地预发布 tag，以 `MUSICFOX_NIGHTLY=true` 调用 `make release`；无稳定 tag 时终止发布。`.goreleaser.yaml` 统一负责跨平台构建、非 latest 预发布 Release、`go-musicfox-nightly` Formula，以及 macOS 的 `go-musicfox-nightly` / `go-musicfox-macapp-nightly` Cask。Homebrew 配置通过现有 `ACCESS_TOKEN`（需具备 tap 的 contents 写权限）更新到 `go-musicfox/homebrew-go-musicfox`；nightly 不更新稳定版 Formula/Cask 或 WinGet，Actions artifacts 保留 14 天。
+`.github/workflows/nightly.yaml` 每天北京时间 02:23 构建默认分支，03:23 再次调度作为备用，并支持 `workflow_dispatch` 手动触发。工作流以版本号最高的稳定 `vMAJOR.MINOR.PATCH` tag 为基础，创建带日期与提交标识的本地预发布 tag，以 `MUSICFOX_NIGHTLY=true` 调用 `make release`；无稳定 tag 时终止发布。`.goreleaser.yaml` 统一负责跨平台构建、非 latest 预发布 Release、`go-musicfox-nightly` Formula，以及 macOS 的 `go-musicfox-nightly` / `go-musicfox-macapp-nightly` Cask。Homebrew 配置通过现有 `ACCESS_TOKEN`（需具备 tap 的 contents 写权限）更新到 `go-musicfox/homebrew-go-musicfox`；nightly 不更新稳定版 Formula/Cask 或 WinGet，Actions artifacts 保留 14 天。
 
 Nightly 版本格式为 `v<基础版本>-nightly.<UTC日期YYYYMMDD>.<短提交号>`；短提交号至少 7 位，必要时由 Git 延长以消除歧义。工作流在准备构建环境前检查完整 tag，已存在则跳过构建、发布和产物上传。
 

@@ -4,6 +4,8 @@ on:
   schedule:
     # 18:23 UTC / 02:23 Asia/Shanghai (next day).
     - cron: "23 18 * * *"
+    # Fallback: 19:23 UTC / 03:23 Asia/Shanghai (next day).
+    - cron: "23 19 * * *"
   workflow_dispatch:
 
 permissions:

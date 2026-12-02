@@ -12,6 +12,7 @@ import (
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/fogleman/ease"
 	"github.com/lucasb-eyer/go-colorful"
 
@@ -164,8 +165,9 @@ func renderStartupLogo(logo string, effect startupLogoEffect, progress float64, 
 	lines := strings.Split(logo, "\n")
 	total := 0
 	for _, line := range lines {
-		for _, r := range line {
-			if r != ' ' {
+		g := graphemes.FromString(line)
+		for g.Next() {
+			if g.Value() != " " {
 				total++
 			}
 		}
@@ -177,14 +179,15 @@ func renderStartupLogo(logo string, effect startupLogoEffect, progress float64, 
 	var b strings.Builder
 	seen := 0
 	for y, line := range lines {
-		for x, r := range line {
-			if r == ' ' {
-				b.WriteRune(r)
+		g := graphemes.FromString(line)
+		for x := 0; g.Next(); x += len(g.Value()) {
+			glyph := g.Value()
+			if glyph == " " {
+				b.WriteString(glyph)
 				continue
 			}
 			seen++
 			visible := true
-			glyph := r
 			var fg color.Color = util.GetPrimaryColor()
 
 			switch effect {
@@ -202,15 +205,15 @@ func renderStartupLogo(logo string, effect startupLogoEffect, progress float64, 
 					// the rest of that scan line for a frame, producing a text-safe
 					// horizontal displacement instead of relying on cursor controls.
 					b.WriteRune(' ')
-					glyph = glitchFrames[startupHash(y, x, frame)%len(glitchFrames)]
+					glyph = string(glitchFrames[startupHash(y, x, frame)%len(glitchFrames)])
 				}
 			}
 
 			if !visible {
-				b.WriteRune(' ')
+				b.WriteString(strings.Repeat(" ", ansi.StringWidth(glyph)))
 				continue
 			}
-			b.WriteString(startupPaint(string(glyph), fg))
+			b.WriteString(startupPaint(glyph, fg))
 		}
 		if y < len(lines)-1 {
 			b.WriteByte('\n')
@@ -244,7 +247,7 @@ func (s *StartupPage) startupStatusView(a *App) string {
 		spinner = string(frames[s.animationFrame()%len(frames)]) + " "
 	}
 	text := spinner + stage + symbolSurround(symbol.Get(symbol.Separator)) + formatStartupPercent(p)
-	text = ansi.TruncateWc(text, max(0, a.WindowWidth()), "")
+	text = ansi.Truncate(text, max(0, a.WindowWidth()), "")
 	return style.CurrentStyleSet().Subtitle.Copy().
 		Align(lipgloss.Center).
 		Width(a.WindowWidth()).
@@ -256,7 +259,7 @@ func (s *StartupPage) startupStatusView(a *App) string {
 func truncateStartupLines(content string, width int) string {
 	lines := strings.Split(content, "\n")
 	for i, line := range lines {
-		lines[i] = ansi.TruncateWc(line, max(0, width), "")
+		lines[i] = ansi.Truncate(line, max(0, width), "")
 	}
 	return strings.Join(lines, "\n")
 }
