@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net"
 	"os/exec"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -113,6 +115,15 @@ func (p *mpvPlayer) startDaemon() error {
 		fmt.Sprintf("--volume=%d", p.volume), // 设置音量
 	}
 
+	if runtime.GOOS == "windows" {
+		// MusicFox owns the Windows media session. Older mpv builds may
+		// reject the option, so check support before passing it.
+		options, err := exec.Command(p.binPath, "--no-config", "--list-options").Output()
+		if err == nil && mpvSupportsMediaControls(options) {
+			args = append(args, "--media-controls=no")
+		}
+	}
+
 	p.cmd = exec.Command(p.binPath, args...)
 	slog.Info("mpv daemon: 启动mpv进程",
 		slog.String("bin", p.binPath),
@@ -148,6 +159,10 @@ func (p *mpvPlayer) startDaemon() error {
 	slog.Info("mpv daemon: listen/watch goroutines已启动")
 
 	return nil
+}
+
+func mpvSupportsMediaControls(options []byte) bool {
+	return slices.Contains(strings.Fields(string(options)), "--media-controls")
 }
 
 // waitForIPC 等待 mpv IPC 端点就绪，超时 10 秒

@@ -128,3 +128,23 @@ func TestMpvCloseIdempotentWithoutDaemon(t *testing.T) {
 		t.Fatal("closeCh should be cleared after Close()")
 	}
 }
+
+func TestMpvSupportsMediaControls(t *testing.T) {
+	tests := []struct {
+		name    string
+		options string
+		want    bool
+	}{
+		{"supported", " --input-media-keys Flag (default: yes)\r\n --media-controls Flag (default: yes)\r\n", true},
+		{"unsupported", " --input-media-keys Flag (default: yes)\n", false},
+		{"similar option", " --media-controls-delay Integer\n", false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := mpvSupportsMediaControls([]byte(test.options)); got != test.want {
+				t.Errorf("mpvSupportsMediaControls() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
