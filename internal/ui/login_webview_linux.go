@@ -14,7 +14,6 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/go-musicfox/go-musicfox/internal/webkitgtk"
-	"github.com/go-musicfox/go-musicfox/utils/errorx"
 )
 
 // webviewLoginAvailable reports whether the native WebKitGTK login window is
@@ -115,7 +114,15 @@ func (c *webviewLoginController) Open() {
 		return
 	}
 
-	errorx.Go(c.runGTK)
+	// WebKitGTK 2.54 requires WebKit to initialize on the process main
+	// thread; main() reserves it and runs ServeWebviewMainThread there.
+	// Never fall back to a goroutine: creating WebKit objects off the main
+	// thread aborts in JSC.
+	if !runOnWebviewMainThread(c.runGTK) {
+		slog.Error("WebView 登录不可用: GTK 主线程服务尚未就绪")
+		c.sendEvent(WebviewLoginEvent{WindowClosed: true, ErrMsg: "GTK 主线程服务未就绪，请稍后重试"})
+		return
+	}
 }
 
 // Close stops the GTK main loop so the GTK goroutine tears the window down on
