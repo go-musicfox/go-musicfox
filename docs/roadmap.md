@@ -11,7 +11,7 @@
 | 3 | 播客/广播 | 已实现 | 登录（订阅/收藏） | `internal/ui/menu_broadcast.go`、`menu_podcast.go` |
 | 4 | 歌词增强 | 已实现 | 登录（歌词摘录） | `utils/netease/lyric.go`、`internal/ui/lyric_mark.go` |
 | 5 | 听歌数据 | 待实现 | 活动接口开放时间 | `internal/ui/menu_listen_report.go` |
-| 6 | 一起听 | 待实现 | 心跳/状态同步设计 | `internal/together` + `internal/ui/menu_together.go` |
+| 6 | 一起听 | 已实现 | 登录 + 双端联调 | `internal/together` + `internal/ui/menu_together.go` |
 | 7 | 榜单新版 | 待实现 | 字段兼容 | `internal/netease/rank.go` |
 
 所有能力共用同一套接入约定，见文末「横向约定」。
@@ -60,13 +60,15 @@
 - 注意：年度报告接口可能只在活动期开放；需处理空数据与未登录。
 - 验收：无数据时展示空态；分页与时间范围正确；不阻塞播放。
 
-## 6. 一起听
+## 6. 一起听（已实现）
 
-- 目标：创建/加入房间、同步播放列表与播放指令、心跳保活。
-- 接口：`ListentogetherRoomCreate`、`ListentogetherRoomCheck`、`ListentogetherStatus`、`ListentogetherHeatbeat`、`ListentogetherPlayCommand`、`ListentogetherSyncListCommand`、`ListentogetherSyncPlaylistGet`、`ListentogetherAccept`、`ListentogetherEnd`。
-- 落点：新增 `internal/together` 包与 `menu_together.go`；与 `internal/player` 状态机对接。
-- 注意：需要常驻心跳与冲突处理（本地操作 vs 远端指令），复杂度最高，建议最后做。
-- 验收：双端播放/暂停/切歌同步；断线可恢复；退出时正确清理房间与心跳。
+- 目标：创建双人房/多人房、加入房间、同步播放列表与播放指令、心跳保活，并在状态栏与详情页展示房间状态。
+- 接口：双人房使用 `ListentogetherRoomCreate`、`ListentogetherRoomCheck`、`ListentogetherStatus`、`ListentogetherHeatbeat`、`ListentogetherPlayCommand`、`ListentogetherSyncListCommand`、`ListentogetherSyncPlaylistGet`、`ListentogetherAccept`、`ListentogetherEnd`；多人房使用 `multi/room/create`、`multi/match/ack`、`multi/match/status/get`、`multi/match/heartbeat`、`multi/match/exit`。加入方通过分享链接、短链或 `roomId inviterId [multi]` 输入，也可从剪贴板读取链接。
+- 落点：新增 `internal/together` 包（API、邀请解析、会话与轮询）与 `internal/ui/menu_together.go`、`together_join_page.go`；状态栏组件与 `TogetherRoomMenu` 提供人数/成员入口、当前歌曲、进度、复制链接、刷新与退出。与 `internal/player` 暴露的播放控制方法对接。
+- 协议：双人房 `sync/playlist/get` 返回 `playCommand`（含 `serverSeq`/`userId`）与 `displayList.result`；每 2 秒轮询，收到非本人、更新的 `serverSeq` 后应用 PLAY/PAUSE/GOTO/seek；本地变化上报 GOTO/PLAY/PAUSE/seek，3 秒抑制窗口防止回环；每 5 秒发送心跳。房主在创建/列表变化时 REPLACE 同步播放列表，加入方按房间列表拉取歌曲。多人房 `status` 返回 `roomPlaySongInfo.playSong.songId`、`startTime`、`nextSongs` 与 `multiLtRoomUserAgg.onlineUserInfos`，按其快照切歌并用 `nextSongs` 维持连续播放；多人房没有公开的暂停状态，按播放中处理。客户端不建立长连接，房间成员与播放状态由 2 秒 HTTP 轮询加 5 秒心跳维护；官方 App 的成员实时推送走云信长连接，当前未接入。
+- 提示：创建房间后的 TUI toast 带「复制邀请链接」按钮，双人链接包含 `roomId`/`inviterId`，多人链接包含 `roomId`/`inviterUid`/`isFLT=false` 与当前歌曲 ID；短链在加入时跟随跳转后解析。第三方 TUI 无法拦截网易云网页端的「一起听」链接，从聊天复制的链接通过剪贴板加入。
+- 注意：多人房创建/加入/推歌/切歌使用易盾 `register/checktoken/v3` 返回的 `checkToken`，缺失时加入会失败；双人房加入前调用 `room/check`，`joinable=false`（如 `status=FULL`、已失效）直接提示房间不可加入；退出与进程关闭调用对应 `end`/`exit` 关闭房间并停止心跳；双端同步仍需用两个账号实际联调。
+- 验收：双人房播放/暂停/切歌同步，多人房成员变化与当前歌曲同步；断线可恢复（重新进入菜单按 `status` 恢复房间）；退出时正确清理房间与心跳。
 
 ## 7. 榜单新版
 

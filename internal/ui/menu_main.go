@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	mainMenuHelpIndex        = 17
-	mainMenuCheckUpdateIndex = 18
+	mainMenuHelpIndex        = 18
+	mainMenuCheckUpdateIndex = 19
 )
 
 type MainMenu struct {
@@ -35,6 +35,7 @@ func NewMainMenu(netease *Netease) *MainMenu {
 			{Title: "热门歌手"},
 			{Title: "最近播放歌曲"},
 			{Title: "云盘"},
+			{Title: "一起听"},
 			{Title: "播客/广播"},
 			{Title: "主播电台"},
 			{Title: "LastFM"},
@@ -56,6 +57,7 @@ func NewMainMenu(netease *Netease) *MainMenu {
 			NewHotArtistsMenu(base),
 			NewRecentSongsMenu(base),
 			NewCloudMenu(base),
+			NewTogetherMenu(base),
 			NewBroadcastMenu(base),
 			NewRadioDjTypeMenu(base),
 			NewLastfm(base),

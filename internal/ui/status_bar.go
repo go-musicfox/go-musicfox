@@ -3,15 +3,16 @@ package ui
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/go-musicfox/netease-music/service"
 	"github.com/skratchdot/open-golang/open"
-
-	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -97,9 +98,62 @@ func (c *queueQualityStatusBarComponent) IsMouseOver(x, _ int) bool {
 	return x >= 0 && x < len(musicfoxStatusBarLabel)
 }
 
+// togetherStatusBarComponent shows the active Listen Together room and opens
+// its detail page on click.
+type togetherStatusBarComponent struct {
+	netease *Netease
+}
+
+func (c *togetherStatusBarComponent) text() string {
+	if c.netease == nil || c.netease.together == nil {
+		return ""
+	}
+	snapshot, ok := c.netease.together.Snapshot()
+	if !ok {
+		return ""
+	}
+	names := make([]string, 0, len(snapshot.Members))
+	for _, user := range snapshot.Members {
+		if user.Nickname != "" {
+			names = append(names, user.Nickname)
+		}
+	}
+	text := fmt.Sprintf(model.T(MsgTogetherStatusBar), snapshot.OnlineCount)
+	if len(names) > 0 {
+		text += " " + strings.Join(names, "、")
+	}
+	return text
+}
+
+func (c *togetherStatusBarComponent) View(*model.App, *model.Main) string {
+	text := c.text()
+	if text == "" {
+		return ""
+	}
+	return style.CurrentStyleSet().StatusBarText.Render(text)
+}
+
+func (c *togetherStatusBarComponent) IsMouseOver(x, _ int) bool {
+	return x >= 0 && x < lipgloss.Width(c.text())
+}
+
+func (c *togetherStatusBarComponent) HandleMouse(mouse tea.Mouse, x, y int) (bool, tea.Cmd) {
+	if mouse.Button != tea.MouseLeft || !c.IsMouseOver(x, y) || c.netease == nil {
+		return false, nil
+	}
+	main := c.netease.MustMain()
+	main.EnterMenu(NewTogetherRoomMenu(newBaseMenu(c.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)})
+	return true, c.netease.RerenderCmd(true)
+}
+
 // NewQueueQualityStatusBar 创建带队列位置与音质中间文本的 DefaultStatusBar。
-func NewQueueQualityStatusBar(player *Player) *model.DefaultStatusBar {
-	return newQueueQualityStatusBar(player, open.Start)
+// netease 非空时额外注入一起听房间状态组件。
+func NewQueueQualityStatusBar(player *Player, netease ...*Netease) *model.DefaultStatusBar {
+	bar := newQueueQualityStatusBar(player, open.Start)
+	if len(netease) > 0 && netease[0] != nil {
+		bar.Components = append(bar.Components, &togetherStatusBarComponent{netease: netease[0]})
+	}
+	return bar
 }
 
 func newQueueQualityStatusBar(player *Player, openURL func(string) error) *model.DefaultStatusBar {

@@ -49,6 +49,12 @@ func extractPlaylistTrackIDs(response []byte) []int64 {
 	return trackIDs
 }
 
+// FetchSongsByIDs fetches song details for the given ids.
+func FetchSongsByIDs(ids []int64) ([]structs.Song, _struct.ResCode) {
+	code, songs := fetchSongsByIDs(ids)
+	return songs, code
+}
+
 func fetchSongsByIDs(ids []int64) (_struct.ResCode, []structs.Song) {
 	songs := make([]structs.Song, 0, len(ids))
 	for start := 0; start < len(ids); start += songDetailBatchSize {
@@ -71,16 +77,16 @@ func fetchSongsByIDs(ids []int64) (_struct.ResCode, []structs.Song) {
 	return _struct.Success, songs
 }
 
-func FetchSongsOfPlaylist(playlistId int64, getAll bool) (codeType _struct.ResCode, songs []structs.Song) {
+func FetchSongsOfPlaylist(playlistID int64, getAll bool) (codeType _struct.ResCode, songs []structs.Song) {
 	var (
 		code     float64
 		response []byte
 	)
 	if !getAll {
-		playlistDetail := service.PlaylistDetailService{Id: strconv.FormatInt(playlistId, 10), S: "0"} // 最近S个收藏者，设为0
+		playlistDetail := service.PlaylistDetailService{Id: strconv.FormatInt(playlistID, 10), S: "0"} // 最近S个收藏者，设为0
 		code, response = playlistDetail.PlaylistDetail()
 	} else {
-		allTrack := service.PlaylistTrackAllService{Id: strconv.FormatInt(playlistId, 10), S: "0"} // 最近S个收藏者，设为0
+		allTrack := service.PlaylistTrackAllService{Id: strconv.FormatInt(playlistID, 10), S: "0"} // 最近S个收藏者，设为0
 		code, response = allTrack.AllTracks()
 	}
 	if codeType = resolveResponseCode(code, response); codeType != _struct.Success {
@@ -98,13 +104,13 @@ func FetchSongsOfPlaylist(playlistId int64, getAll bool) (codeType _struct.ResCo
 	return
 }
 
-func FetchLikeSongs(userId int64, getAll bool) (playlist []structs.Song, err error) {
+func FetchLikeSongs(userID int64, getAll bool) (playlist []structs.Song, err error) {
 	var (
 		codeType  _struct.ResCode
 		playlists []structs.Playlist
 		songs     []structs.Song
 	)
-	codeType, playlists, _ = FetchUserPlaylists(userId, 1, 0)
+	codeType, playlists, _ = FetchUserPlaylists(userID, 1, 0)
 	if codeType != _struct.Success {
 		err = NetworkErr
 		return

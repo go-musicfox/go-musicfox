@@ -34,6 +34,10 @@ type osxPlayer struct {
 	musicChan chan URLMusic
 
 	close chan struct{}
+
+	pendingSeek      time.Duration
+	hasPendingSeek   bool
+	seekRetryRunning bool
 }
 
 func NewOsxPlayer() *osxPlayer {
@@ -141,6 +145,10 @@ func (p *osxPlayer) setState(state types.State) {
 }
 
 func (p *osxPlayer) Play(music URLMusic) {
+	p.l.Lock()
+	p.hasPendingSeek = false
+	p.l.Unlock()
+
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	select {
@@ -183,6 +191,7 @@ func (p *osxPlayer) Stop() {
 	if p.state == types.Stopped {
 		return
 	}
+	p.hasPendingSeek = false
 	p.player.Pause()
 	p.timer.Pause()
 	p.setState(types.Stopped)
@@ -202,16 +211,61 @@ func (p *osxPlayer) Toggle() {
 func (p *osxPlayer) Seek(duration time.Duration) {
 	p.l.Lock()
 	defer p.l.Unlock()
-	scale := p.player.CurrentItem().Duration().Timescale
-	if scale == 0 {
+	if p.seekLocked(duration) {
 		return
+	}
+	p.pendingSeek = duration
+	p.hasPendingSeek = true
+	if !p.seekRetryRunning {
+		p.seekRetryRunning = true
+		go p.flushPendingSeek()
+	}
+}
+
+// seekLocked seeks only when the current AVPlayerItem has a valid duration.
+// The item is replaced asynchronously after Play, so an immediate seek after
+// StartPlay often lands before it exists.
+func (p *osxPlayer) seekLocked(duration time.Duration) bool {
+	item := p.player.CurrentItem()
+	if item.ID == 0 {
+		return false
+	}
+	scale := item.Duration().Timescale
+	if scale == 0 {
+		return false
 	}
 	p.player.SeekToTime(avcore.CMTime{
 		Value:     int64(float64(scale) * duration.Seconds()),
 		Timescale: scale,
 		Flags:     1,
 	})
-	p.timer.SetPassed(duration)
+	if p.timer != nil {
+		p.timer.SetPassed(duration)
+	}
+	return true
+}
+
+func (p *osxPlayer) flushPendingSeek() {
+	for range 30 {
+		time.Sleep(100 * time.Millisecond)
+		p.l.Lock()
+		if !p.hasPendingSeek {
+			p.seekRetryRunning = false
+			p.l.Unlock()
+			return
+		}
+		if p.seekLocked(p.pendingSeek) {
+			p.hasPendingSeek = false
+			p.seekRetryRunning = false
+			p.l.Unlock()
+			return
+		}
+		p.l.Unlock()
+	}
+	p.l.Lock()
+	p.hasPendingSeek = false
+	p.seekRetryRunning = false
+	p.l.Unlock()
 }
 
 func (p *osxPlayer) PassedTime() time.Duration {

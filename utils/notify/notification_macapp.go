@@ -1,5 +1,6 @@
 //go:build macapp
 
+// Package notify delivers desktop and in-app notifications.
 package notify
 
 import (
@@ -25,8 +26,11 @@ type NotifyContent struct {
 	// Level 控制 TUI 内 toast 的语义级别（颜色/图标），默认 ToastInfo。
 	// 不影响桌面通知。
 	Level ToastLevel
-	// ActionLabel 非空且 Url 非空时，TUI toast 显示打开链接按钮。
+	// ActionLabel 非空时，TUI toast 显示操作按钮：CopyText 非空则复制文本，
+	// 否则 Url 非空则打开链接。
 	ActionLabel string
+	// CopyText 非空时，TUI toast 的 ActionLabel 按钮复制该文本。
+	CopyText string
 	// SkipInApp 为 true 时只发桌面通知，不弹 TUI 内 toast。
 	// 用于与播放栏信息重复、且在窄屏上会遮挡内容的通知（如切歌）。
 	SkipInApp bool

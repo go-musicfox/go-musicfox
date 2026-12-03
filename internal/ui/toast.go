@@ -5,6 +5,7 @@ import (
 	"github.com/skratchdot/open-golang/open"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/utils/clipboard"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 )
 
@@ -22,7 +23,10 @@ func toastLevelToModel(l notify.ToastLevel) model.NotificationLevel {
 	}
 }
 
-const toastOpenURLActionID = "open-url"
+const (
+	toastOpenURLActionID  = "open-url"
+	toastCopyTextActionID = "copy-text"
+)
 
 // smallScreenToastRows is the terminal height below which the now-playing
 // in-app toast is suppressed: the playbar already shows the same information,
@@ -39,7 +43,20 @@ func buildToastNotificationSpec(content notify.NotifyContent, level notify.Toast
 		Title:   content.Title,
 		Message: content.Text,
 	}
-	if content.ActionLabel == "" || content.Url == "" {
+	if content.ActionLabel == "" {
+		return spec
+	}
+	if content.CopyText != "" {
+		text := content.CopyText
+		spec.Actions = []model.NotificationAction{{ID: toastCopyTextActionID, Label: content.ActionLabel}}
+		spec.OnAction = func(result model.NotificationActionResult) {
+			if result.ActionID == toastCopyTextActionID {
+				_ = clipboard.Write(text)
+			}
+		}
+		return spec
+	}
+	if content.Url == "" {
 		return spec
 	}
 
@@ -61,6 +78,6 @@ func (n *Netease) registerToastHook() {
 		return
 	}
 	notify.SetToastHook(func(content notify.NotifyContent, level notify.ToastLevel) {
-		n.App.Notify(buildToastNotificationSpec(content, level, open.Start))
+		n.Notify(buildToastNotificationSpec(content, level, open.Start))
 	})
 }

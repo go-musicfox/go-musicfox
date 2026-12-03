@@ -1,5 +1,6 @@
 //go:build !macapp
 
+// Package notify delivers desktop and in-app notifications.
 package notify
 
 import (
@@ -47,6 +48,7 @@ func (o osxNotificator) getNotifierCmd() string {
 	return notifierPath + "/Contents/MacOS/musicfox-notifier"
 }
 
+//nolint:staticcheck // legacy parameter names
 func (o osxNotificator) push(title, text, iconPath, redirectUrl, groupId string) *exec.Cmd {
 	cmdPath := o.getNotifierCmd()
 	if _, err := os.Stat(cmdPath); err == nil {
@@ -69,6 +71,7 @@ func (o osxNotificator) push(title, text, iconPath, redirectUrl, groupId string)
 	return exec.Command("growlnotify", "-n", o.appName, "--image", iconPath, "-m", title, "--url", redirectUrl)
 }
 
+//nolint:staticcheck // legacy parameter names
 func (o osxNotificator) pushCritical(title, text, iconPath, redirectUrl, groupId string) *exec.Cmd {
 	cmdPath := o.getNotifierCmd()
 	if _, err := os.Stat(cmdPath); err == nil {
@@ -103,6 +106,7 @@ func NewNotificator(o notificator.Options) *Notificator {
 	return n
 }
 
+//nolint:staticcheck // legacy parameter names
 func (n Notificator) Push(urgency, title, text, iconPath, redirectUrl, groupId string) error {
 	if runtime.GOOS == "darwin" {
 		icon := n.osx.defaultIcon
@@ -123,14 +127,17 @@ func (n Notificator) Push(urgency, title, text, iconPath, redirectUrl, groupId s
 type NotifyContent struct {
 	Title   string
 	Text    string
-	Url     string
+	Url     string //nolint:staticcheck // public API name
 	Icon    string
-	GroupId string
+	GroupId string //nolint:staticcheck // public API name
 	// Level 控制 TUI 内 toast 的语义级别（颜色/图标），默认 ToastInfo。
 	// 不影响桌面通知。
 	Level ToastLevel
-	// ActionLabel 非空且 Url 非空时，TUI toast 显示打开链接按钮。
+	// ActionLabel 非空时，TUI toast 显示操作按钮：CopyText 非空则复制文本，
+	// 否则 Url 非空则打开链接。
 	ActionLabel string
+	// CopyText 非空时，TUI toast 的 ActionLabel 按钮复制该文本。
+	CopyText string
 	// SkipInApp 为 true 时只发桌面通知，不弹 TUI 内 toast。
 	// 用于与播放栏信息重复、且在窄屏上会遮挡内容的通知（如切歌）。
 	SkipInApp bool
@@ -161,12 +168,12 @@ func Notify(content NotifyContent) {
 		}
 	}
 	if runtime.GOOS == "linux" {
-		freedesktop_dbus, err := dbus.ConnectSessionBus()
+		freedesktop_dbus, err := dbus.ConnectSessionBus() //nolint:staticcheck // legacy name
 		if err != nil {
 			log.Printf("connect dbus failed: %+v", errors.WithStack(err))
 			return
 		}
-		defer freedesktop_dbus.Close()
+		defer func() { _ = freedesktop_dbus.Close() }()
 		notfiy := freedesktop_dbus.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
 		call := notfiy.Call("org.freedesktop.Notifications.Notify", 0, types.AppName, uint32(0),
 			types.AppName, content.Title, content.Text, []string{},
@@ -184,7 +191,7 @@ func Notify(content NotifyContent) {
 }
 
 func useAlbumCover(content *NotifyContent) error {
-	iconUrl := content.Icon
+	iconUrl := content.Icon //nolint:staticcheck // legacy name
 	localFile, err := getLocalFileName(iconUrl)
 	if err != nil {
 		return err
@@ -197,12 +204,12 @@ func useAlbumCover(content *NotifyContent) error {
 		if e != nil {
 			return e
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		file, err := os.Create(localFile)
 		if err != nil {
 			return err
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 
 		_, err = io.Copy(file, response.Body)
 		if err != nil {

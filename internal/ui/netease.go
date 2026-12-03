@@ -14,15 +14,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/buger/jsonparser"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/go-musicfox/netease-music/service"
-	"github.com/go-musicfox/netease-music/util"
 	neteaseutil "github.com/go-musicfox/netease-music/util"
 	cookiejar "github.com/juju/persistent-cookiejar"
 	"github.com/pkg/errors"
-
-	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/automator"
 	"github.com/go-musicfox/go-musicfox/internal/composer"
@@ -32,9 +30,9 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	togetherpkg "github.com/go-musicfox/go-musicfox/internal/together"
 	"github.com/go-musicfox/go-musicfox/internal/track"
 	"github.com/go-musicfox/go-musicfox/internal/types"
-	"github.com/go-musicfox/go-musicfox/utils/app"
 	apputils "github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/errorx"
 	"github.com/go-musicfox/go-musicfox/utils/filex"
@@ -64,6 +62,7 @@ type Netease struct {
 	spectrogramRenderer *SpectrogramRenderer
 
 	player       *Player
+	together     *togetherpkg.Manager
 	shareSvc     *composer.ShareService
 	trackManager *track.Manager
 
@@ -86,8 +85,8 @@ func NewNetease(app *model.App) *Netease {
 	quality := configs.AppConfig.Player.SongLevel
 	maxSizeMB := configs.AppConfig.Storage.Cache.Limit
 	nameGen := composer.NewFileNameGenerator()
-	nameGen.RegisterSongTemplate(configs.AppConfig.Storage.FileNameTpl)
-	nameGen.RegisterLyricTemplate(configs.AppConfig.Storage.FileNameTpl)
+	_ = nameGen.RegisterSongTemplate(configs.AppConfig.Storage.FileNameTpl)
+	_ = nameGen.RegisterLyricTemplate(configs.AppConfig.Storage.FileNameTpl)
 	n.trackManager = track.NewManager(
 		track.WithNameGenerator(nameGen),
 		track.WithCacher(track.NewCacher(maxSizeMB)),
@@ -105,6 +104,7 @@ func NewNetease(app *model.App) *Netease {
 	n.desktopLyrics = desktop_lyrics.NewController(configs.AppConfig.Main.Lyric.DesktopLyrics)
 
 	n.player = NewPlayer(n, n.lyricService)
+	n.together = togetherpkg.New(n.player)
 
 	n.lyricRenderer = NewLyricRenderer(n, n.lyricService, showLyric)
 	n.songInfoRenderer = NewSongInfoRenderer(n, n.player)
@@ -118,7 +118,7 @@ func NewNetease(app *model.App) *Netease {
 	n.App = app
 
 	n.shareSvc = composer.NewShareService()
-	n.shareSvc.RegisterTemplates(configs.AppConfig.Share)
+	_ = n.shareSvc.RegisterTemplates(configs.AppConfig.Share)
 	n.windowTitle = newWindowTitleController(n)
 
 	return n
@@ -190,7 +190,7 @@ func (n *Netease) DynamicMenuBottomHeight(windowWidth, windowHeight int) int {
 	cols := 1
 	var opts *model.Options
 	if n.App != nil {
-		opts = n.App.Options()
+		opts = n.Options()
 		if opts != nil && opts.DualColumn && windowWidth >= 75 {
 			cols = 2
 		}
@@ -238,7 +238,7 @@ func (n *Netease) spectrumOrSpectrogramEnabled() bool {
 // SyncDynamicMenuBottomHeight recomputes the reserved bottom rows after a
 // terminal resize so short screens hand rows back to the menu.
 func (n *Netease) SyncDynamicMenuBottomHeight(windowWidth, windowHeight int) {
-	opts := n.App.Options()
+	opts := n.Options()
 	if opts == nil || !opts.DynamicRowCount {
 		return
 	}
@@ -251,7 +251,7 @@ func (n *Netease) SyncDynamicMenuBottomHeight(windowWidth, windowHeight int) {
 func (n *Netease) SyncLayoutForWindow(windowWidth, windowHeight int) {
 	n.SyncDynamicMenuBottomHeight(windowWidth, windowHeight)
 
-	opts := n.App.Options()
+	opts := n.Options()
 	if opts == nil || windowHeight <= 0 {
 		return
 	}
@@ -287,7 +287,7 @@ func (n *Netease) ToSearchPage(searchType SearchType) (model.Page, tea.Cmd) {
 
 func (n *Netease) InitHook(_ *model.App) {
 	config := configs.AppConfig
-	dataDir := app.DataDir()
+	dataDir := apputils.DataDir()
 
 	// 注册 TUI 内 toast 回调（此时 App.Run 已启动，program 就绪）
 	n.registerToastHook()
@@ -330,7 +330,7 @@ func (n *Netease) InitHook(_ *model.App) {
 	}
 
 	appCookieJar = jar
-	util.SetGlobalCookieJar(appCookieJar)
+	neteaseutil.SetGlobalCookieJar(appCookieJar)
 
 	// 获取用户信息
 	errorx.Go(func() {
@@ -587,6 +587,9 @@ func (n *Netease) InitHook(_ *model.App) {
 func (n *Netease) CloseHook(_ *model.App) {
 	n.closeOnce.Do(func() {
 		n.windowTitle.cancelUpdates()
+		if n.together != nil {
+			n.together.Close()
+		}
 
 		_ = n.player.Close()
 		n.lastfm.Close()
@@ -605,6 +608,13 @@ func (n *Netease) CloseHook(_ *model.App) {
 
 func (n *Netease) Player() *Player {
 	return n.player
+}
+
+func (n *Netease) userID() int64 {
+	if n.user == nil {
+		return 0
+	}
+	return n.user.UserId
 }
 
 // DesktopLyrics returns the desktop lyrics controller.
@@ -824,10 +834,10 @@ func (n *Netease) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		ss := registry.CurrentStyleSet(isDark)
 		if ss != nil {
 			style.SetStyleSet(*ss)
-			n.App.SetStyleSet(*ss)
+			n.SetStyleSet(*ss)
 		}
 		n.notifyThemeSwitch(n.App, "外观模式已切换", configs.CurrentThemeRegistry().CurrentName(isDark))
-		return n, tea.Sequence(cmd, n.App.RerenderCmd(true))
+		return n, tea.Sequence(cmd, n.RerenderCmd(true))
 	default:
 		_, cmd := n.App.Update(msg)
 		return n, cmd
