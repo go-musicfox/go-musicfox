@@ -90,7 +90,7 @@ func (c *webviewLoginController) PopEvent() (WebviewLoginEvent, bool) {
 	}
 }
 
-// Open starts the GTK login window on a dedicated goroutine. Without a
+// Open starts the GTK login window on the process main thread. Without a
 // DISPLAY/WAYLAND_DISPLAY there is no way to show a GTK window, so it reports
 // WindowClosed immediately and the page falls back to the form login.
 func (c *webviewLoginController) Open() {
@@ -120,7 +120,7 @@ func (c *webviewLoginController) Open() {
 	// Never fall back to a goroutine: creating WebKit objects off the main
 	// thread aborts in JSC.
 	if !runOnWebviewMainThread(c.runGTK) {
-		slog.Error("WebView 登录不可用: GTK 主线程服务尚未就绪")
+		slog.Error("WebView 登录不可用: GTK 主线程服务未就绪或忙碌")
 		c.sendEvent(WebviewLoginEvent{WindowClosed: true, ErrMsg: "GTK 主线程服务未就绪，请稍后重试"})
 		return
 	}
@@ -193,31 +193,33 @@ func (c *webviewLoginController) runGTK() {
 		// path below destroys the window, so nothing leaks.
 	} else {
 		session = webkitgtk.NetworkSessionNewEphemeral()
-		// Release our application-side references (transfer-full from the
-		// constructors) on every exit path. Deferred cleanup runs LIFO, so the
-		// window is unref'd before the web view, which is unref'd before the
-		// session: the window holds a reference to the web view until it is
-		// destroyed. The cookie manager is a borrowed reference of the session
-		// and must not be unref'd separately.
+		// The session is a plain GObject not owned by GTK; release it after
+		// the main loop exits. The cookie manager is a borrowed reference of
+		// the session and must not be unref'd separately.
 		defer webkitgtk.GObjectUnref(session)
 		cookieManager = webkitgtk.NetworkSessionGetCookieManager(session)
 		webView = webkitgtk.WebViewNewWithNetworkSession(session)
-		defer webkitgtk.GObjectUnref(webView)
 	}
+	// Do NOT unref the window or the web view: gtk_window_destroy() (reached
+	// from the user's close-request or GtkWindowClose below) releases the
+	// toolkit-owned references and finalizes both objects. A deferred
+	// g_object_unref() after that is a use-after-free and segfaults on
+	// GTK 4.22. Every exit path destroys the window, so nothing leaks beyond
+	// the toolkit's own lifetime.
 	window := webkitgtk.GtkWindowNew()
-	if !legacyAPI {
-		// GTK4: gtk_window_new() returns a transfer-full reference owned by
-		// the app; GtkWindowClose only disposes the window, and the object
-		// stays alive until this unref finalizes it.
-		defer webkitgtk.GObjectUnref(window)
-	}
 
 	// Publish the GTK objects and the callback pointers (the closures capture
 	// c) before entering the main loop.
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		// Close() raced with startup: never show the window.
+		// Close() raced with startup: the window has no child yet, so the
+		// GTK4 web view still owns an application reference and must be
+		// released explicitly.  GTK3 widgets are floating and are left to
+		// the toolkit.
+		if !legacyAPI && webView != 0 {
+			webkitgtk.GObjectUnref(webView)
+		}
 		webkitgtk.GtkWindowClose(window)
 		return
 	}
