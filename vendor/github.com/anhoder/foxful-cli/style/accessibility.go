@@ -55,8 +55,11 @@ func AccessibleMode() bool {
 // that do not render color.
 //
 // It rebuilds the global StyleSet so the change takes effect immediately for
-// callers that read style.CurrentStyleSet(). Apps using an app-scoped StyleSet
-// should rebuild it (via NewStyleSet) after calling this.
+// callers that read style.CurrentStyleSet(), and bumps StyleGeneration so
+// downstream render caches keyed on it invalidate (same invariant as
+// SetStyleSet: any global style-set change must make cached styled output
+// stale). Apps using an app-scoped StyleSet should rebuild it (via
+// NewStyleSet) after calling this.
 func SetAccessibleMode(on bool) {
 	accessibleMu.Lock()
 	changed := accessibleMode != on
@@ -65,6 +68,7 @@ func SetAccessibleMode(on bool) {
 
 	if changed {
 		currentStyleSet = NewStyleSet(currentStyleSet.theme)
+		styleGeneration++
 	}
 }
 

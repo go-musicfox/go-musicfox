@@ -77,8 +77,16 @@ func (a *App) StyleSet() style.StyleSet {
 // SetStyleSet sets an app-scoped StyleSet, isolating this app's theme from the
 // global style state. Pass a StyleSet built via style.NewStyleSet. Once set,
 // this app's rendering uses the given StyleSet regardless of global changes.
+//
+// 样式集是 Main 帧的渲染输入：App 级样式集写入会改变下一次 Main.View 的
+// 内容，必须失效帧缓存（与主题切换分支、onBackgroundChanged 同一不变式；
+// Task 17 I-1——go-musicfox 等外部调用方绕过 App.Update 主题分支直接写
+// 样式集时，靠这里保证缓存帧不残留旧主题）。a.main 未创建或 Main 非当前
+// 页时无害（invalidateMainFrame 的既有契约）。调用须与其余 App 状态写入
+// 一样发生在主事件循环 goroutine（Update 内），避免与 View 并发。
 func (a *App) SetStyleSet(s style.StyleSet) {
 	a.styleSet = &s
+	a.invalidateMainFrame()
 }
 
 // SetThemePair updates the dark and light variants used for future system
@@ -86,6 +94,17 @@ func (a *App) SetStyleSet(s style.StyleSet) {
 func (a *App) SetThemePair(dark, light style.Theme) {
 	a.options.DarkTheme = dark
 	a.options.LightTheme = light
+}
+
+// invalidateMainFrame 使 Main 页的帧缓存失效（Task 15）：App 级状态写入
+// （主题/背景色切换、弹窗栈增删）会改变 Main.View 的渲染输入（全局样式、
+// popupRegion 覆盖层内容），不标记损伤的话 Main.View 会返回旧缓存帧。
+// Main 未创建（自定义 InitPage 应用）或非当前页时调用无害——损伤只在下
+// 一次 Main.View 消费。
+func (a *App) invalidateMainFrame() {
+	if a.main != nil {
+		a.main.markFrameDamage()
+	}
 }
 
 // SetAppBackgroundExclusion excludes a terminal-cell rectangle from the app
@@ -255,9 +274,12 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 	{
 		if k, ok := msg.(tea.KeyPressMsg); ok {
 			key := k.String()
-			if a.options.ThemeSwitchKey != "" && len(a.options.ThemeList) > 0 && key == a.options.ThemeSwitchKey {
+			captured := a.options.InputCapture != nil && a.options.InputCapture(k)
+			if !captured && a.options.ThemeSwitchKey != "" && len(a.options.ThemeList) > 0 && key == a.options.ThemeSwitchKey {
 				a.themeIndex = (a.themeIndex + 1) % len(a.options.ThemeList)
 				style.SetStyleSet(style.NewStyleSet(a.resolveTheme()))
+				// 主题切换改变 Main 帧渲染输入（样式在渲染时解析）：失效缓存帧。
+				a.invalidateMainFrame()
 				return a, a.RerenderCmd(true)
 			}
 		}
@@ -268,7 +290,8 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 		switch msgWithType := msg.(type) {
 		case tea.KeyPressMsg:
 			k := msgWithType.String()
-			if k == "q" || k == "Q" || k == "ctrl+c" {
+			captured := a.options.InputCapture != nil && a.options.InputCapture(msgWithType)
+			if !captured && (k == "q" || k == "Q" || k == "ctrl+c") {
 				if a.page == nil || !a.page.IgnoreQuitKeyMsg(msgWithType) {
 					a.Close()
 					a.quiting = true
@@ -285,6 +308,10 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 		if a.options.WindowResizeHook != nil {
 			a.options.WindowResizeHook(msgWithType.Width, msgWithType.Height)
 		}
+		// 窗口尺寸是 Main 帧的渲染输入：Main 为当前页时其 Update 的 resize
+		// 分支会 bumpState（此处再标损伤无害），Main 非当前页时只有这里的
+		// 失效能防止返回 Main 后 View 命中旧尺寸的缓存帧。
+		a.invalidateMainFrame()
 	case tea.BackgroundColorMsg:
 		// Response to RequestBackgroundColor() issued in Init(). Seeds the
 		// initial light/dark detection before the first user interaction.
@@ -439,9 +466,8 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 	if page != nil {
 		a.setPage(page)
 	}
-	// Main is not on the page stack while a custom page is active, but it caches
-	// resize-dependent layout and forwards resize to components. Keep it in sync
-	// so returning from a custom page uses the current terminal size.
+	// Main 不在页面栈上时（自定义页面激活）仍缓存与尺寸相关的布局并转发
+	// resize 给组件；保持其同步，返回主页面时才是当前终端尺寸。
 	if ws, ok := msg.(tea.WindowSizeMsg); ok && pageBefore != nil &&
 		pageBefore.Type() != PtMain && a.main != nil {
 		_, mainCmd := a.main.Update(ws, a)
@@ -527,6 +553,9 @@ func (a *App) onBackgroundChanged(isDark bool) {
 			}
 		}
 	}
+
+	// 背景色变化 = 样式集重建：Main 帧缓存（样式在渲染时解析）必须失效。
+	a.invalidateMainFrame()
 }
 
 func (a *App) Run() error {
@@ -638,6 +667,9 @@ func (a *App) getPage() Page {
 }
 
 // setPage 在写锁保护下存储当前页面，只可由主事件循环 goroutine 调用。
+// SetPage 切换当前页面（供定时器等无返回值场景使用）。
+func (a *App) SetPage(p Page) { a.setPage(p) }
+
 func (a *App) setPage(p Page) {
 	a.pageMu.Lock()
 	a.page = p
@@ -696,6 +728,9 @@ func (a *App) pushModal(m Modal) {
 		return
 	}
 	a.modalStack = append(a.modalStack, m)
+	// 弹窗开：popupRegion 覆盖层画进 Main 帧（renderAllRegions 第二遍），
+	// 帧缓存必须失效，否则新弹窗不出现在缓存帧上。
+	a.invalidateMainFrame()
 }
 
 // ShowPopup pushes a validated popup onto the modal stack.
@@ -713,6 +748,7 @@ func (a *App) ShowPopup(p *Popup) {
 func (a *App) DismissPopup() {
 	if len(a.modalStack) > 0 {
 		a.modalStack = a.modalStack[:len(a.modalStack)-1]
+		a.invalidateMainFrame()
 	}
 }
 
@@ -725,6 +761,7 @@ func (a *App) completeTopModal() (Page, tea.Cmd) {
 	topIndex := len(a.modalStack) - 1
 	top := a.modalStack[topIndex]
 	a.modalStack = a.modalStack[:topIndex]
+	a.invalidateMainFrame() // 弹窗关：缓存帧里的 popupRegion 覆盖层必须消失
 	return top.complete(a)
 }
 
@@ -765,14 +802,12 @@ func (a *App) compositeModals(baseContent string) string {
 		// Type-switch to render Popup vs ContextMenu
 		switch m := modal.(type) {
 		case *Popup:
-			// Size adaptation must happen before rendering so ResizeFunc and
-			// terminal clamping apply to this frame.
-			m.SetTermSize(w, h)
 			rendered := m.render(ss.Popup)
 			popupH := lipgloss.Height(rendered.content)
 			popupW := layout.Width(rendered.content)
 			x, y := m.computePosition(w, h, popupW, popupH)
 			m.setBounds(x, y, popupW, popupH, rendered.actionBounds)
+			m.SetTermSize(w, h)
 			layers = append(layers, layout.NewLayer(rendered.content).X(x).Y(y))
 		case *ContextMenu:
 			rendered := m.renderModal(ss, w, h)
@@ -950,13 +985,8 @@ func (a *App) compositeNotifications(baseContent string) string {
 	}
 	maxWidth = max(maxWidth, 20) // minimum sanity bound
 
-	// Dynamic height limit: notifications occupy at most half the screen, and
-	// never the rows owned by the status bar or title bar.
-	topReserved, bottomReserved := a.notificationReservedRows()
+	// Dynamic height limit: notifications occupy at most half the screen.
 	maxTotalHeight := h / 2
-	if available := h - topReserved - bottomReserved; available < maxTotalHeight {
-		maxTotalHeight = max(available, 1)
-	}
 	gap := opts.Gap
 
 	layers := []*layout.Layer{layout.NewLayer(baseContent)}
@@ -1172,32 +1202,10 @@ func (a *App) renderNotification(n *Notification, styles style.NotificationStyle
 	return rendered
 }
 
-// notificationReservedRows returns the rows occupied by chrome that overlay
-// notifications must not cover: the status bar or the title bar at the top, and
-// a bottom status bar.
-func (a *App) notificationReservedRows() (top, bottom int) {
-	if a.options == nil {
-		return 0, 0
-	}
-	if a.options.StatusBar != nil {
-		switch a.options.StatusBarPosition {
-		case StatusBarTop:
-			return 1, 0
-		case StatusBarBottom:
-			return 0, 1
-		}
-	}
-	if a.options.WhetherDisplayTitle {
-		top = 1
-	}
-	return top, bottom
-}
-
 // computeNotificationPosition calculates the (x, y) position for a notification
 // based on anchor, terminal dimensions, notification dimensions, and stack offset.
 func (a *App) computeNotificationPosition(anchor PopupAnchor, termW, termH, notifW, notifH, stackOffset, gap int) (int, int) {
 	const margin = 1
-	topReserved, bottomReserved := a.notificationReservedRows()
 
 	var x, y int
 
@@ -1216,11 +1224,11 @@ func (a *App) computeNotificationPosition(anchor PopupAnchor, termW, termH, noti
 	// Vertical positioning with stack offset.
 	switch anchor {
 	case AnchorTopLeft, AnchorTopCenter, AnchorTopRight:
-		// Stack downward from below the top bar.
-		y = max(margin, topReserved) + stackOffset
+		// Stack downward from the top.
+		y = margin + stackOffset
 	case AnchorBottomLeft, AnchorBottomCenter, AnchorBottomRight:
-		// Stack upward from above the bottom bar. y is the top-left.
-		y = termH - margin - bottomReserved - stackOffset - notifH
+		// Stack upward from the bottom. y is the top-left of the notification.
+		y = termH - margin - stackOffset - notifH
 	default: // AnchorCenter or custom
 		y = (termH / 3) + stackOffset
 	}

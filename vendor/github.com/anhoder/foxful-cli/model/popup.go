@@ -582,8 +582,8 @@ func (p *Popup) render(styles style.PopupStyleSet) popupRender {
 	if actions.height > 0 {
 		actionsOverhead++
 	}
-	heightLimit := p.effectiveHeightLimit()
 	visibleHeight := len(contentLines)
+	heightLimit := p.effectiveHeightLimit()
 	if len(contentLines) > 0 && heightLimit > 0 {
 		visibleHeight = max(1, heightLimit-popupFrameVerticalOverhead-actionsOverhead)
 		visibleHeight = min(visibleHeight, len(contentLines))
@@ -980,23 +980,6 @@ func textHeight(content string) int {
 	return lipgloss.Height(content)
 }
 
-// popupBackground maps a resolved popup surface color to the background that
-// should be painted on each popup cell. A "transparent" surface resolves to
-// lipgloss.NoColor{}, whose RGBA() reports opaque black; ultraviolet/x/ansi
-// do not recognize the sentinel by type and would encode it as
-// "\x1b[48;2;0;0;0m" (a solid black popup). Detect it by type and map it to
-// nil so the cell stays unpainted, mirroring the NoColor handling in
-// renderAppBackground (main.go) and StartupPage.View (startup.go).
-func popupBackground(surface color.Color) color.Color {
-	if surface == nil {
-		return nil
-	}
-	if _, isNoColor := surface.(lipgloss.NoColor); isNoColor {
-		return nil
-	}
-	return surface
-}
-
 // normalizePopupSurface preserves rendered content's foreground, text
 // attributes, hyperlinks, and grapheme widths while replacing every cell
 // background with the popup surface. A transparent surface leaves cells
@@ -1019,6 +1002,23 @@ func normalizePopupSurface(content string, surface color.Color) string {
 		}
 	}
 	return screen.Render()
+}
+
+// popupBackground maps a resolved popup surface color to the background that
+// should be painted on each popup cell. A "transparent" surface resolves to
+// lipgloss.NoColor{}, whose RGBA() reports opaque black; ultraviolet/x/ansi
+// do not recognize the sentinel by type and would encode it as
+// "\x1b[48;2;0;0;0m" (a solid black popup). Detect it by type and map it to
+// nil so the cell stays unpainted, mirroring the NoColor handling in
+// renderAppBackground (main.go) and StartupPage.View (startup.go).
+func popupBackground(surface color.Color) color.Color {
+	if surface == nil {
+		return nil
+	}
+	if _, isNoColor := surface.(lipgloss.NoColor); isNoColor {
+		return nil
+	}
+	return surface
 }
 
 // fillMissingBackground preserves rendered foregrounds, attributes, explicit

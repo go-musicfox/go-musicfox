@@ -357,7 +357,7 @@ func TestQRLoginPageMenuTitleHasClickableBackButton(t *testing.T) {
 	from := NewLoginPage(netease)
 	page := NewQRLoginPage(netease, from, nil)
 	view := page.View(app)
-	if row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), app.WindowHeight()); !strings.Contains(ansi.Strip(strings.Split(view, "\n")[row]), "←") {
+	if row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), app.WindowHeight()); !strings.Contains(ansi.Strip(strings.Split(view, "\n")[row]), "<-") {
 		t.Fatal("QR login menu title does not contain a back button")
 	}
 

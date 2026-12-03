@@ -155,6 +155,9 @@ const (
 
 	// ---- Progress bar constants / 进度条常量 ----
 
+	// LyricBoxSideMargin 是歌词框与终端左右边缘的间距：框宽 = 终端宽 - 2*margin。
+	LyricBoxSideMargin = 10
+
 	// ProgressTimeDisplayWidth is the width in columns reserved for the
 	// time display (e.g. "03:45/04:30") and surrounding padding.
 	// 时间显示区域（如 "03:45/04:30"）及其周围内边距的列宽。

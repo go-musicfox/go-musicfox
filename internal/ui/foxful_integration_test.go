@@ -66,20 +66,21 @@ func TestBuildHelpMarkdown(t *testing.T) {
 	if !strings.Contains(md, "# go-musicfox 快捷键") {
 		t.Errorf("help markdown missing title heading:\n%s", md)
 	}
-	if !strings.Contains(md, "| 按键 | 操作 |") {
-		t.Errorf("help markdown missing table header:\n%s", md)
+	// 用列表而非表格：Glamour 的表格在窄终端下会错位。
+	if strings.Contains(md, "| 按键 | 操作 |") {
+		t.Errorf("help markdown should not use tables:\n%s", md)
 	}
-	// 应能被 foxful-cli 的 markdown 弹窗成功渲染（不返回错误）。
-	if _, err := model.NewMarkdownPopup(model.MarkdownPopupSpec{
-		Title:           " 帮助 ",
-		MarkdownContent: md,
-		MaxWidth:        72,
-	}); err != nil {
-		t.Errorf("NewMarkdownPopup failed: %v", err)
+	if !strings.Contains(md, " — ") {
+		t.Errorf("help markdown missing list entries:\n%s", md)
+	}
+	// 全屏页面：按窗口宽度渲染（不再走弹窗）。
+	page := NewMarkdownPage(" 帮助 ", md, 80, nil)
+	if page == nil || len(page.lines) == 0 {
+		t.Fatal("markdown page failed to render help content")
 	}
 }
 
-func TestMainMenuHelpActionShowsMarkdownPopup(t *testing.T) {
+func TestMainMenuHelpActionOpensMarkdownPage(t *testing.T) {
 	keybindings.InitDefaults(true)
 	app, netease := newFormPageTestApp(t)
 	menu := NewMainMenu(netease)
@@ -95,11 +96,11 @@ func TestMainMenuHelpActionShowsMarkdownPopup(t *testing.T) {
 	}
 
 	page, cmd := menu.Action(app, helpIndex)
-	if page != app.MustMain() || cmd != nil {
-		t.Fatalf("help action returned page=%T cmd=%v, want current main page and nil command", page, cmd)
+	if _, ok := page.(*MarkdownPage); !ok || cmd != nil {
+		t.Fatalf("help action returned page=%T cmd=%v, want *MarkdownPage and nil command", page, cmd)
 	}
-	if !app.HasPopup() {
-		t.Fatal("help action did not show a Markdown popup")
+	if app.HasPopup() {
+		t.Fatal("help action should not open a popup anymore")
 	}
 	if submenu := menu.SubMenu(app, helpIndex); submenu != nil {
 		t.Fatalf("help entry still opens full-page submenu %T", submenu)
@@ -168,14 +169,16 @@ func TestCheckUpdateResultRendersDirectlyInTUI(t *testing.T) {
 	}
 }
 
-func TestHelpPopupFitsTerminalHeight(t *testing.T) {
+func TestHelpPageFitsTerminalHeight(t *testing.T) {
 	keybindings.InitDefaults(true)
 	app, _ := newFormPageTestApp(t)
-	showHelpPopup(app)
-
-	const terminalHeight = 24
-	if got := lipgloss.Height(app.View().Content); got != terminalHeight {
-		t.Fatalf("view height with help popup = %d, want terminal height %d", got, terminalHeight)
+	page := newHelpPage(app)
+	if page == nil {
+		t.Fatal("help page is nil")
+	}
+	view := page.View(app)
+	if got, want := lipgloss.Height(view), app.WindowHeight(); got != want {
+		t.Fatalf("help page height = %d, want terminal height %d", got, want)
 	}
 }
 
@@ -196,7 +199,7 @@ func TestDualColumnSelectedMenuItemDoesNotWrap(t *testing.T) {
 		if lipgloss.Width(line) > width {
 			t.Fatalf("rendered line width = %d, terminal width = %d: %q", lipgloss.Width(line), width, line)
 		}
-		if strings.Contains(line, "← 收藏专辑") {
+		if strings.Contains(line, "<- 收藏专辑") {
 			backButtonFound = true
 		}
 		if strings.Contains(line, title) && strings.Contains(line, "另一张专辑") {
@@ -359,14 +362,14 @@ func (dualColumnTruncateMenu) GetMenuKey() string { return "dual-column-truncate
 
 func (dualColumnTruncateMenu) MenuViews() []model.MenuItem {
 	titles := []string{
-		"私人雷达",                        // 0 (left)
-		"华语必听100首，金曲新歌全都有",   // 1 (right)
-		"滚石唱片",                        // 2 (left)
-		"神级翻唱：戴上耳机领略仙音！",     // 3 (right)
+		"私人雷达", // 0 (left)
+		"华语必听100首，金曲新歌全都有", // 1 (right)
+		"滚石唱片", // 2 (left)
+		"神级翻唱：戴上耳机领略仙音！", // 3 (right)
 		// 4 (left): 36 ASCII + wide runes. "    4. " prefix is 7 cells, so the
 		// title truncates to 43 cells stopping before a wide rune.
 		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa中文哈哈",
-		"许嵩『安泊猜想巡回演唱会』2026",  // 5 (right)
+		"许嵩『安泊猜想巡回演唱会』2026", // 5 (right)
 	}
 	items := make([]model.MenuItem, 0, len(titles))
 	for _, title := range titles {

@@ -88,9 +88,23 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 				netease.SyncLayoutForWindow(width, height)
 			}
 
-			// 状态栏：若配置启用，注入队列位置与音质中间文本
+			// 右键上下文操作：改为全屏操作列表页（终端习惯），不再弹浮窗。
+			options.ContextMenuOpener = func(items []model.ContextMenuItem, exec func(model.ContextMenuItem) tea.Cmd) bool {
+				slog.Info("context opener invoked", "items", len(items))
+				back := netease.App.CurPage()
+				page := ui.NewContextActionsPage(items, exec, back)
+				netease.App.SetPage(page)
+				return true
+			}
+
+			// 命令行激活时，App 级快捷键（q/ctrl+c/切换主题）必须让位给输入。
+			options.InputCapture = func(tea.KeyMsg) bool {
+				return netease.CommandActive()
+			}
+
+			// 状态栏 = 右上角固定信息区：默认时钟，有瞬时消息时显示消息。
 			if options.StatusBar != nil {
-				options.StatusBar = ui.NewQueueQualityStatusBar(netease.Player())
+				options.StatusBar = netease.NotifyStatusBar()
 			}
 
 			if options.DynamicRowCount {

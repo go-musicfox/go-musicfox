@@ -1,0 +1,30 @@
+────────────────────────────────── foxful-cli ──────────────────────────────────
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                          Main                                                  
+                                                                                
+                          0. 测试项 Test Item A                                 
+                          1. 测试项 Test Item B                                 
+                          2. 测试项 Test Item C                                 
+                      => 3. 测试项 Test Item D                                
+                          4. 测试项 Test Item E                                 
+                          5. 测试项 Test Item F                                 
+                          6. 测试项 Test Item G                                 
+                                                                                
+          ↑↓/jk navigate  n/enter confirm  / search  b/esc back  q quit         
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                

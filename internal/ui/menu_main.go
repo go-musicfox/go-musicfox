@@ -101,8 +101,7 @@ func (m *MainMenu) SubMenu(_ *model.App, index int) model.Menu {
 func (m *MainMenu) Action(app *model.App, index int) (model.Page, tea.Cmd) {
 	switch index {
 	case mainMenuHelpIndex:
-		showHelpPopup(app)
-		return app.MustMain(), nil
+		return newHelpPage(app), nil
 	case mainMenuCheckUpdateIndex:
 		return app.MustMain(), checkUpdateCmd()
 	default:

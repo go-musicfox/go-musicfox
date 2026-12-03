@@ -16,7 +16,7 @@ import (
 // 菜单栈中的正常菜单应继续使用 Main 的原生 MenuTitleView 方法。
 
 const (
-	pageBackButtonWidth = 2 // "←" 宽度，与 foxful-cli backButtonWidth 对齐
+	pageBackButtonWidth = 2 // "<-" 宽度，与 foxful-cli backButtonWidth 对齐
 	pageInputPrompt     = "> "
 )
 
@@ -24,9 +24,9 @@ const (
 func pageBackButtonIcon(hovered bool) string {
 	ss := style.CurrentStyleSet()
 	if hovered {
-		return ss.BackButtonHover.Render("←")
+		return ss.BackButtonHover.Render("<-")
 	}
-	return ss.BackButton.Render("←")
+	return ss.BackButton.Render("<-")
 }
 
 // pageMenuTitleRow 计算标题所在的 0-based 屏幕行，供命中检测使用。

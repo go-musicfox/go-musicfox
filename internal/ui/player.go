@@ -308,13 +308,17 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	// 上报开始播放
 	p.reporter.ReportStart(song)
 
+	// 切歌状态统一显示在状态栏左侧（不再弹出 in-app toast 青色圆框）。
+	if p.netease != nil && p.netease.notify != nil {
+		p.netease.notify.Notify(NotifyInfo, fmt.Sprintf("正在播放：%s - %s", song.Name, song.ArtistName()))
+	}
 	go notify.Notify(notify.NotifyContent{
 		Title:     "正在播放: " + song.Name,
 		Text:      fmt.Sprintf("%s - %s", song.ArtistName(), song.Album.Name),
 		Icon:      app.AddResizeParamForPicUrl(song.PicUrl, 60),
 		Url:       netease.WebUrlOfSong(song.Id),
 		GroupId:   types.GroupID,
-		SkipInApp: suppressNowPlayingToast(p.netease.WindowHeight()),
+		SkipInApp: true,
 	})
 
 	p.playErrCount = 0

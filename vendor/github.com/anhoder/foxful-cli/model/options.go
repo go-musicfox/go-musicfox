@@ -37,7 +37,7 @@ type Options struct {
 	DualColumn          bool // The menu list is displayed as a dual column
 	DynamicRowCount     bool // If true, the number of entries per page can be greater than 10
 	MaxMenuStartRow     int  // Max number of rows occupied by the title section before the menu. 0 means no limit.
-	BottomHeight        int  // Rows reserved below the menu for components (e.g. spectrum, lyrics, progress bar). Always caps the menu page size; with DynamicRowCount it is also the page-size target. 0 means use the default.
+	BottomHeight        int  // Height of the bottom area reserved for components (e.g. spectrum, lyrics, progress bar). Only effective when DynamicRowCount is true. 0 means use the default.
 	CenterEverything    bool // If true, everything will be centered. Otherwise, use default layout.
 	HideMenu            bool
 	DarkTheme           style.Theme   // Dark variant for adaptive theme pair. If zero-valued, DefaultTheme is used.
@@ -72,6 +72,16 @@ type Options struct {
 
 	InitHook  func(a *App)
 	CloseHook func(a *App)
+
+	// ContextMenuOpener, when non-nil, takes over the right-click context menu:
+	// it receives the built items plus an executor and returns true when it has
+	// handled the interaction (e.g. by opening a full-page action list).
+	ContextMenuOpener func(items []ContextMenuItem, exec func(ContextMenuItem) tea.Cmd) bool
+
+	// InputCapture, when non-nil and returning true, suppresses App-level
+	// keyboard shortcuts (quit keys, theme switch) so an input widget can
+	// consume them (e.g. a command line).
+	InputCapture func(tea.KeyMsg) bool
 
 	// WindowResizeHook runs after the new window size is recorded and before
 	// the active page receives the resize, so callers can adjust layout options

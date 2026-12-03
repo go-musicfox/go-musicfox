@@ -140,7 +140,7 @@ func (e *DefaultMenu) Action(_ *App, _ int) (Page, tea.Cmd) {
 // Individual menus can override this to provide context-specific hints.
 func (e *DefaultMenu) HelpHints() []HelpHint {
 	return []HelpHint{
-		{Key: "↑↓/jk", Desc: "navigate"},
+		{Key: "j/k", Desc: "navigate"},
 		{Key: "n/enter", Desc: "confirm"},
 		{Key: "/", Desc: "search"},
 		{Key: "b/esc", Desc: "back"},

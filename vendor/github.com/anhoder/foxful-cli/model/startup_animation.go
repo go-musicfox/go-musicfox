@@ -82,7 +82,11 @@ func (s *StartupPage) animationFrame() int {
 }
 
 func (s *StartupPage) startupLogoSource(a *App) string {
-	logo := util.GetAlphaAscii(s.options.Welcome)
+	// 裸 TTY / 非 UTF-8 环境下不使用块字符 ASCII 艺术字，退化为纯文本欢迎语。
+	logo := s.options.Welcome
+	if art := util.GetAlphaAscii(s.options.Welcome); util.UnicodeSupported() {
+		logo = art
+	}
 	if strings.TrimSpace(logo) == "" {
 		logo = s.options.Welcome
 	}

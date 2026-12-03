@@ -31,10 +31,12 @@ func (t *MenuTips) DisplayTips(tips string) {
 	// diff algorithm to produce incorrect output, resulting in submenu
 	// layout corruption (title bar overwritten, items at wrong rows,
 	// stale main menu content ghosting through).
-	t.main.loadingTips = tips
+	t.main.state.loadingTips = tips
+	t.main.bumpState()
 }
 
 // Recover clears the transient tips text so the next View renders without it.
 func (t *MenuTips) Recover() {
-	t.main.loadingTips = ""
+	t.main.state.loadingTips = ""
+	t.main.bumpState()
 }

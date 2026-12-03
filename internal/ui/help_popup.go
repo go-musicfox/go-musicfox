@@ -7,7 +7,6 @@ import (
 
 	"github.com/anhoder/foxful-cli/model"
 
-	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
@@ -31,7 +30,7 @@ func buildHelpMarkdown() string {
 
 	var sb strings.Builder
 	sb.WriteString("# go-musicfox 快捷键\n\n")
-	sb.WriteString("[进来给个 star ⭐️ 呗~](")
+	sb.WriteString("[进来给个 star 呗~](")
 	sb.WriteString(types.AppGithubUrl)
 	sb.WriteString(")\n\n")
 
@@ -57,14 +56,14 @@ func buildHelpMarkdown() string {
 			if len(validKeys) == 0 {
 				continue
 			}
-			rows = append(rows, "| "+strings.Join(validKeys, " / ")+" | "+op.Desc()+" |")
+			rows = append(rows, "- `"+strings.Join(validKeys, "` / `")+"` — "+op.Desc())
 		}
 		if len(rows) == 0 {
 			return
 		}
 		sb.WriteString("## ")
 		sb.WriteString(title)
-		sb.WriteString("\n\n| 按键 | 操作 |\n| --- | --- |\n")
+		sb.WriteString("\n\n")
 		sb.WriteString(strings.Join(rows, "\n"))
 		sb.WriteString("\n\n")
 	}
@@ -75,29 +74,8 @@ func buildHelpMarkdown() string {
 	return sb.String()
 }
 
-// showHelpPopup 以 Markdown 弹窗展示帮助（快捷键说明），替代旧的整页帮助菜单。
-// 弹窗按终端尺寸限制为可滚动视口，支持鼠标滚动、Esc/q 关闭。
-func showHelpPopup(app *model.App) {
-	popupWidth, maxHeight := responsivePopupSize(app.WindowWidth(), app.WindowHeight())
-
-	popup, err := model.NewMarkdownPopup(model.MarkdownPopupSpec{
-		Title:              " 帮助 ",
-		MarkdownContent:    buildHelpMarkdown(),
-		MarkdownDarkStyle:  configs.GetCurrentMarkdownTheme(true),
-		MarkdownLightStyle: configs.GetCurrentMarkdownTheme(false),
-		MarkdownEmoji:      true,
-		MaxWidth:           popupWidth,
-		MaxHeight:          maxHeight,
-		ResizeFunc:         responsivePopupSize,
-		Anchor:             model.AnchorCenter,
-		DisableResize:      false,
-		CloseKeys:          []string{"esc", "q"},
-		Actions: []model.PopupAction{
-			{ID: "ok", Label: "OK"},
-		},
-	})
-	if err != nil {
-		return
-	}
-	app.ShowPopup(popup)
+// newHelpPage 以全屏 Markdown 页面展示帮助（替代旧的浮窗）。
+func newHelpPage(app *model.App) *MarkdownPage {
+	prev := app.CurPage()
+	return NewMarkdownPage(" 帮助 ", buildHelpMarkdown(), app.WindowWidth(), prev)
 }

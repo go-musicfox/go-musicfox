@@ -136,9 +136,15 @@ func (r *foxfulRenderer) flush(bool) error {
 			continue
 		}
 		if r.width > 0 {
-			line = ansi.TruncateWc(line, r.width, "")
+			// Measure with grapheme/display width (the same semantics as
+			// lipgloss and modern terminals), not the legacy Wc/runewidth
+			// metric. They disagree on some clusters (e.g. VS16 emoji such
+			// as U+2764 U+FE0F: display width 2, Wc width 1); using Wc for
+			// padding makes such a line one cell wider than the terminal,
+			// which soft-wraps and inserts stray blank/duplicated rows.
+			line = ansi.Truncate(line, r.width, "")
 		}
-		if padding := r.width - ansi.StringWidthWc(line); padding > 0 {
+		if padding := r.width - ansi.StringWidth(line); padding > 0 {
 			line += strings.Repeat(" ", padding)
 		}
 		buf.WriteString(line)

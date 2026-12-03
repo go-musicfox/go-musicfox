@@ -1159,10 +1159,11 @@ func DefaultStyleSet() StyleSet {
 
 var currentStyleSet = DefaultStyleSet()
 
-// styleGeneration is bumped every time the global StyleSet changes. Downstream
-// renderers that cache styled output can fold this value into their cache keys
-// so a theme switch invalidates any output still carrying the old theme's
-// colors, avoiding stale-color residue on the screen.
+// styleGeneration is bumped every time the global StyleSet changes: SetStyleSet
+// replaces it outright, and SetAccessibleMode rebuilds it with color-independent
+// emphasis. Downstream renderers that cache styled output can fold this value
+// into their cache keys so a style change invalidates any output still carrying
+// the old styles, avoiding stale-color residue on the screen.
 var styleGeneration uint64
 
 // CurrentStyleSet returns the active global StyleSet.
@@ -1177,8 +1178,9 @@ func CurrentStyleSet() StyleSet {
 	return currentStyleSet
 }
 
-// StyleGeneration returns a counter that increments on every SetStyleSet call.
-// Cache keys keyed on this value are invalidated whenever the theme changes.
+// StyleGeneration returns a counter that increments on every SetStyleSet call
+// and on every SetAccessibleMode toggle that actually changes the mode. Cache
+// keys keyed on this value are invalidated whenever the styles change.
 func StyleGeneration() uint64 {
 	return styleGeneration
 }

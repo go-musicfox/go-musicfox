@@ -81,7 +81,16 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	}
 	progress := float64(progressPct) / 100.0
 
-	width := r.netease.WindowWidth() - ProgressTimeDisplayWidth
+	var times string
+	if allDuration/60 >= ProgressLongDurationThreshold {
+		times = fmt.Sprintf("%03d:%02d/%03d:%02d", displayDuration/60, displayDuration%60, allDuration/60, allDuration%60)
+	} else {
+		times = fmt.Sprintf("%02d:%02d/%02d:%02d", displayDuration/60, displayDuration%60, allDuration/60, allDuration%60)
+	}
+	// 进度条宽度按实际时间文本宽算（时间贴右边缘），不再用固定预留值，
+	// 否则短时长（00:00/00:00）会在右侧留出空档。
+	timeReserve := runewidth.StringWidth(times) + 1 // 分隔空格 + 时间，时间贴右边缘
+	width := r.netease.WindowWidth() - timeReserve
 	if width < 0 {
 		width = 0
 	}
@@ -122,12 +131,6 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 		progressView = model.Progress(&progressOptions, width, fullSize, r.progressRamp)
 	}
 
-	var times string
-	if allDuration/60 >= ProgressLongDurationThreshold {
-		times = fmt.Sprintf("%03d:%02d/%03d:%02d", displayDuration/60, displayDuration%60, allDuration/60, allDuration%60)
-	} else {
-		times = fmt.Sprintf("%02d:%02d/%02d:%02d", displayDuration/60, displayDuration%60, allDuration/60, allDuration%60)
-	}
 	// Paint the time text glyphs and every filler cell with the app background
 	// resolved from the SAME (global) StyleSet that model.Progress uses for the
 	// bar cells; mixing an app-scoped StyleSet here would leave the separator and
@@ -143,9 +146,6 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	}
 
 	view = progressView + appBg.Render(" ") + styledTimes
-	if allDuration/60 < ProgressLongDurationThreshold {
-		view += appBg.Render(" ")
-	}
 	viewWidth := runewidth.StringWidth(stripAnsiCodes(view))
 	windowWidth := r.netease.WindowWidth()
 	remainingWidth := windowWidth - viewWidth

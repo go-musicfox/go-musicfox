@@ -25,7 +25,7 @@ func TestLastfmCustomAPIPageUsesLocalizedSubmitAndBackButton(t *testing.T) {
 	}
 
 	backRow := visibleRowContaining(t, view, page.menuTitle.Title, app.WindowHeight())
-	if line := ansi.Strip(strings.Split(view, "\n")[backRow]); !strings.Contains(line, "←") {
+	if line := ansi.Strip(strings.Split(view, "\n")[backRow]); !strings.Contains(line, "<-") {
 		t.Fatal("Lastfm API account menu title does not contain a back button")
 	}
 	backX := max(0, netease.MustMain().MenuStartColumn()-pageBackButtonWidth)

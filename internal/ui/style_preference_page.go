@@ -624,7 +624,7 @@ func (p *StylePreferencePage) View(a *model.App) string {
 	p.multiRowY = lineCount
 	if showTop {
 		writeIndent(startX + stylePreferenceArrowIndent)
-		write(style.CurrentStyleSet().Muted.Render("↑"))
+		write(style.CurrentStyleSet().Muted.Render("up"))
 		write("\n")
 		p.multiRowY = lineCount
 	}
@@ -648,7 +648,7 @@ func (p *StylePreferencePage) View(a *model.App) string {
 	if showBottom {
 		write("\n")
 		writeIndent(startX + stylePreferenceArrowIndent)
-		write(style.CurrentStyleSet().Muted.Render("↓"))
+		write(style.CurrentStyleSet().Muted.Render("down"))
 	}
 	write(strings.Repeat("\n", gap))
 

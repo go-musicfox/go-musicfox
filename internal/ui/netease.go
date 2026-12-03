@@ -67,6 +67,16 @@ type Netease struct {
 
 	playbarHoveredElement PlaybarElement
 
+	// notify 右上角瞬时消息区（实现 model.StatusBar）。
+	notify *notifyRegion
+	// cmd 状态栏命令行（`:` 打开）。
+	cmd *commandLine
+	// cmdOut 命令的多行输出面板。
+	cmdOut *commandOutputComponent
+
+	// playbarContentWidth 是播放栏最近一帧的内容显示宽度，供歌词框对齐使用。
+	playbarContentWidth int
+
 	windowTitle *windowTitleController
 
 	// Theme switch notification: update in-place when visible, recreate when expired.
@@ -77,8 +87,18 @@ type Netease struct {
 	closeOnce     sync.Once
 }
 
+// CommandActive 报告命令行是否正在输入（供 App 级快捷键让位）。
+func (n *Netease) CommandActive() bool { return n.cmd != nil && n.cmd.Active() }
+
+// NotifyStatusBar 返回右上角固定信息区（默认时钟，有消息时显示消息）。
+func (n *Netease) NotifyStatusBar() model.StatusBar { return n.notify }
+
 func NewNetease(app *model.App) *Netease {
 	n := new(Netease)
+	n.notify = newNotifyRegion()
+	n.cmd = &commandLine{}
+	n.cmdOut = newCommandOutputComponent(n.cmd)
+	n.notify.cmd = n.cmd
 	n.lastfm = lastfm.NewClient()
 
 	quality := configs.AppConfig.Player.SongLevel
@@ -142,6 +162,10 @@ func (n *Netease) Components() []model.Component {
 	}
 	if n.spectrogramRenderer.IsEnabled() {
 		components = append(components, n.spectrogramRenderer)
+	}
+	// 命令输出面板常驻注册：无输出时返回 0 行，不占布局。
+	if n.cmdOut != nil {
+		components = append(components, n.cmdOut)
 	}
 	components = append(components, n.lyricRenderer)
 	components = append(components, n.songInfoRenderer, n.progressRenderer)
@@ -482,11 +506,11 @@ func (n *Netease) InitHook(_ *model.App) {
 				signInService := service.DailySigninService{}
 				signInService.Type = "0"
 				signInService.DailySignin()
-				notifyMsg += "手机✅ "
+				notifyMsg += "手机 OK "
 				// PC签到
 				signInService.Type = "1"
 				signInService.DailySignin()
-				notifyMsg += "PC✅ "
+				notifyMsg += "PC OK "
 				// 云贝签到
 				yunbeiService := service.YunbeiService{}
 				result, err := yunbeiService.Sign()
@@ -494,16 +518,16 @@ func (n *Netease) InitHook(_ *model.App) {
 				var yunbeiResult string
 				if err != nil {
 					slog.Error("云贝签到网络/接口错误", slogx.Error(err))
-					yunbeiResult = "云贝:异常❌"
+					yunbeiResult = "云贝:异常 FAIL"
 				} else if result.Code != 200 {
 					slog.Warn("云贝签到返回非200", "code", result.Code, "msg", result.Message)
-					yunbeiResult = "云贝:失败❌"
+					yunbeiResult = "云贝:失败 FAIL"
 				} else {
 					if result.Data.YunbeiNum > 0 {
-						yunbeiResult = fmt.Sprintf("云贝:+%d✅", result.Data.YunbeiNum)
+						yunbeiResult = fmt.Sprintf("云贝:+%d OK", result.Data.YunbeiNum)
 						slog.Info("云贝签到成功", "数量", result.Data.YunbeiNum)
 					} else {
-						yunbeiResult = "云贝:无奖励✅"
+						yunbeiResult = "云贝:无奖励 OK"
 					}
 				}
 				notifyMsg += yunbeiResult
@@ -570,7 +594,7 @@ func (n *Netease) InitHook(_ *model.App) {
 				slog.Debug("changelog: scheduling AfterFunc", "hasApp", app != nil)
 				time.AfterFunc(max(configs.AppConfig.Startup.ToModel().LoadingDuration, time.Second)-750*time.Millisecond, func() {
 					slog.Debug("changelog: AfterFunc triggered, showing popup")
-					showChangelogPopup(app)
+					showChangelogPage(app)
 				})
 			}
 		}
@@ -773,31 +797,15 @@ func (n *Netease) LoginCallback() error {
 }
 
 // showChangelogPopup reads the embedded CHANGELOG.md and displays it as a markdown popup.
-func showChangelogPopup(app *model.App) {
+// showChangelogPage 以全屏 Markdown 页面展示更新日志（替代旧的浮窗）。
+func showChangelogPage(app *model.App) {
 	data, err := filex.ReadFileFromEmbed("embed/changelog.md")
 	if err != nil {
 		slog.Error("changelog load failure", slogx.Error(err))
 		return
 	}
-
-	popupWidth, maxHeight := responsivePopupSize(app.WindowWidth(), app.WindowHeight())
-
-	popup, err := model.NewMarkdownPopup(model.MarkdownPopupSpec{
-		Title:           types.AppVersion + " 更新日志",
-		MarkdownContent: string(data),
-		MaxWidth:        popupWidth,
-		MaxHeight:       maxHeight,
-		ResizeFunc:      responsivePopupSize,
-		Anchor:          model.AnchorCenter,
-		DisableResize:   false,
-		CloseKeys:       []string{"esc", "q"},
-	})
-	if err != nil {
-		slog.Error("changelog popup creation failure", slogx.Error(err))
-		return
-	}
-	app.ShowPopup(popup)
-	// Trigger a rerender so the popup appears immediately without waiting for a keypress
+	prev := app.CurPage()
+	app.SetPage(NewMarkdownPage(" "+types.AppVersion+" 更新日志 ", string(data), app.WindowWidth(), prev))
 	app.Rerender(true)
 }
 

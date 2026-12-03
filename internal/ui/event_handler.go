@@ -41,7 +41,24 @@ func NewEventHandler(netease *Netease) *EventHandler {
 }
 
 // KeyMsgHandle 处理键盘事件
-func (h *EventHandler) KeyMsgHandle(msg tea.KeyMsg, _ *model.App) (bool, model.Page, tea.Cmd) {
+func (h *EventHandler) KeyMsgHandle(msg tea.KeyMsg, a *model.App) (bool, model.Page, tea.Cmd) {
+	// 命令模式：吞掉所有按键，只由命令行消费。
+	if h.netease.cmd != nil && h.netease.cmd.Active() {
+		handled, cmd := h.netease.cmd.HandleKey(msg, h.netease, a)
+		if handled {
+			return true, nil, cmd
+		}
+	}
+	// 命令输出面板打开时，Esc 关闭面板。
+	if h.netease.cmd != nil && !h.netease.cmd.Active() && h.netease.cmd.HasOutput() && msg.String() == "esc" {
+		h.netease.cmd.ClearOutput()
+		return true, nil, a.Tick(time.Nanosecond)
+	}
+	// `:` 打开命令行（原先绑定的“收藏歌单”已改为只保留 `;`）。
+	if msg.String() == ":" && h.netease.cmd != nil {
+		h.netease.cmd.Open()
+		return true, nil, a.Tick(time.Nanosecond)
+	}
 	if op, ok := h.keyToOperateMap[msg.String()]; ok {
 		stopPropagation, newPage, cmd := h.handle(op)
 		return stopPropagation, newPage, cmd
@@ -146,8 +163,8 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 		newPage := likeSong(h.netease, false, true)
 		return true, newPage, app.Tick(time.Nanosecond)
 	case keybindings.OpHelp:
-		// 帮助（Markdown 弹窗，支持滚动/缩放/Esc 关闭）
-		showHelpPopup(h.netease.App)
+		// 帮助：全屏 Markdown 页面，Esc/Enter 返回。
+		return true, newHelpPage(h.netease.App), app.Tick(time.Nanosecond)
 	case keybindings.OpAddSelectedToUserPlaylist:
 		newPage := openAddSongToUserPlaylistMenu(h.netease, true, true)
 		return true, newPage, app.Tick(time.Nanosecond)
@@ -510,9 +527,11 @@ func (h *EventHandler) handlePlayerBarElementsClick(msg tea.MouseMsg, a *model.A
 	}
 
 	menuStartColumn := main.MenuStartColumn()
+	// 播放栏现在是整体居中渲染的：命中基准必须用渲染时的实际左偏移，
+	// 而不是按菜单列推算，否则鼠标点击会整体错位。
 	leftPad := 0
-	if !main.CenterEverything() && menuStartColumn-MenuArrowWidth > 0 {
-		leftPad = menuStartColumn - MenuArrowWidth
+	if w := a.WindowWidth(); w > h.netease.playbarContentWidth {
+		leftPad = (w - h.netease.playbarContentWidth) / 2
 	}
 
 	currentX := leftPad
@@ -527,9 +546,9 @@ func (h *EventHandler) handlePlayerBarElementsClick(msg tea.MouseMsg, a *model.A
 	}
 
 	// 播放状态
-	stateText := "_ z Z Z "
+	stateText := "_Zz"
 	if player.State() == types.Playing {
-		stateText = "♫ ♪ ♫ ♪ "
+		stateText = ">>>"
 	}
 	stateWidth := runewidth.StringWidth(stateText)
 
@@ -543,7 +562,7 @@ func (h *EventHandler) handlePlayerBarElementsClick(msg tea.MouseMsg, a *model.A
 	heartWidth := 0
 	if curSong.Id > 0 {
 		_ = likelist.IsLikeSong(curSong.Id)
-		heartWidth = runewidth.StringWidth("♥ ")
+		heartWidth = runewidth.StringWidth(" *")
 	}
 	if heartWidth > 0 {
 		if mouse.X >= currentX && mouse.X < currentX+heartWidth {
@@ -610,9 +629,10 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 			}
 		} else {
 			menuStartColumn := main.MenuStartColumn()
+			// 与渲染一致：播放栏居中，左偏移 = (窗口宽 - 内容宽)/2。
 			leftPad := 0
-			if !main.CenterEverything() && menuStartColumn-MenuArrowWidth > 0 {
-				leftPad = menuStartColumn - MenuArrowWidth
+			if w := a.WindowWidth(); w > h.netease.playbarContentWidth {
+				leftPad = (w - h.netease.playbarContentWidth) / 2
 			}
 			currentX := leftPad
 
@@ -626,9 +646,9 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 				currentX += modeWidth + volWidth
 			}
 
-			stateText := "_ z Z Z "
+			stateText := "_Zz"
 			if player.State() == types.Playing {
-				stateText = "♫ ♪ ♫ ♪ "
+				stateText = ">>>"
 			}
 			stateWidth := runewidth.StringWidth(stateText)
 			if mouse.X >= currentX && mouse.X < currentX+stateWidth {
@@ -637,7 +657,7 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 			}
 			currentX += stateWidth
 
-			heartWidth := runewidth.StringWidth("♥ ")
+			heartWidth := runewidth.StringWidth(" *")
 			if mouse.X >= currentX && mouse.X < currentX+heartWidth {
 				newHover = PlaybarElementHeart
 				needsPointer = true

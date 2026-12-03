@@ -29,6 +29,8 @@ type SongInfoRenderer struct {
 	cachedState    types.State
 	cachedVolume   int
 	cachedMode     types.Mode
+	cachedQueuePos int
+	cachedQueueLen int
 	cachedLike     bool
 	cachedWidth    int
 	cachedCentered bool
@@ -64,9 +66,17 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		volume         = r.state.Volume()
 		mode           = r.state.Mode()
 		width          = r.netease.WindowWidth()
-		centered       = main.CenterEverything()
+		centered       = true // 播放栏统一水平居中（两侧对称留白）
 		hoveredElement = r.netease.playbarHoveredElement
 	)
+
+	// 队列位置：播放栏显示当前曲目序号/总数，空队列显示 0/0。
+	queuePos, queueLen := 0, 0
+	if p := r.netease.Player(); p != nil {
+		if list := p.Playlist(); len(list) > 0 {
+			queuePos, queueLen = p.CurSongIndex()+1, len(list)
+		}
+	}
 
 	var isLike bool
 	if song.Id > 0 {
@@ -78,6 +88,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 	styleGen := style.StyleGeneration()
 	if song.Id == r.cachedSongId && state == r.cachedState && volume == r.cachedVolume &&
 		mode == r.cachedMode && isLike == r.cachedLike && width == r.cachedWidth &&
+		queuePos == r.cachedQueuePos && queueLen == r.cachedQueueLen &&
 		centered == r.cachedCentered && hoveredElement == r.cachedHover &&
 		styleGen == r.cachedStyleGen {
 		return r.cachedView, r.cachedLines
@@ -122,11 +133,8 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 	}
 
 	if main.MenuStartColumn()-MenuArrowWidth > 0 {
-		if !main.CenterEverything() {
-			// Store plain spaces (not pre-rendered); renderSegment paints them with
-			// segmentBg. Pre-rendering here would make runewidth.StringWidth count the
-			// ANSI escape bytes, inflating totalWidth and shrinking the trailing fill.
-			addSegment(strings.Repeat(" ", main.MenuStartColumn()-MenuArrowWidth), artistColor, false, false)
+		{
+			addSegment(fmt.Sprintf("[%d/%d] ", queuePos, queueLen), artistColor, false, false)
 		}
 		{
 			msg := r.state.Mode().Name()
@@ -145,14 +153,14 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		if stateBold {
 			c = hoverColor
 		}
-		addSegment("♫ ♪ ♫ ♪ ", c, false, stateBold)
+		addSegment(">>>", c, false, stateBold)
 	} else {
 		c := pausedColor
 		stateBold := hoveredElement == PlaybarElementState
 		if stateBold {
 			c = hoverColor
 		}
-		addSegment("_ z Z Z ", c, false, stateBold)
+		addSegment("_Zz", c, false, stateBold)
 	}
 
 	if song.Id > 0 {
@@ -166,7 +174,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		if heartBold && !isLike {
 			icolor = hoverColor
 		}
-		addSegment("♥ ", icolor, false, heartBold)
+		addSegment(" *", icolor, false, heartBold)
 	}
 
 	if r.state.CurSongIndex() < len(r.state.Playlist()) {
@@ -177,8 +185,8 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		}
 		availableWidth := r.netease.WindowWidth()
 
-		songName := song.Name
-		artistString := artistsString(song)
+		songName := stripEmoji(song.Name)
+		artistString := stripEmoji(artistsString(song))
 
 		// 优先保留歌曲名，歌手名用剩余空间
 		songMaxWidth := max(0, availableWidth-prefixUsedWidth-1) // -1 for space between
@@ -197,7 +205,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		addSegment(artistString, c, false, false)
 	}
 
-	if main.CenterEverything() {
+	if centered {
 		totalWidth := 0
 		widthLimit := r.netease.WindowWidth() - SongInfoHorizontalPadding
 		for index, segment := range segments {
@@ -207,6 +215,9 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 				segments[index].text = runewidth.Truncate(segment.text, segmentWidth, "")
 			}
 			totalWidth += segmentWidth
+		}
+		if r.netease != nil {
+			r.netease.playbarContentWidth = totalWidth
 		}
 		paddingLeft := (r.netease.WindowWidth() - totalWidth) / 2
 		builder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", paddingLeft)))
@@ -240,6 +251,8 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 	r.cachedState = state
 	r.cachedVolume = volume
 	r.cachedMode = mode
+	r.cachedQueuePos = queuePos
+	r.cachedQueueLen = queueLen
 	r.cachedLike = isLike
 	r.cachedWidth = width
 	r.cachedCentered = centered

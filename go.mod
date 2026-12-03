@@ -141,3 +141,5 @@ replace (
 	github.com/saltosystems/winrt-go => github.com/go-musicfox/winrt-go v0.1.4
 	github.com/shkh/lastfm-go => github.com/go-musicfox/lastfm-go v0.0.2
 )
+
+replace github.com/anhoder/foxful-cli => /home/DslsDZC/foxful-cli

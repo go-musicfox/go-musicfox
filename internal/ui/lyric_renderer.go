@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,8 +40,16 @@ type lyricCacheKey struct {
 
 // LyricRenderer is a dedicated UI component for rendering lyrics.
 type LyricRenderer struct {
-	netease      *Netease
-	lyricService *lyric.Service
+	// 歌词框宽度按整首歌全部歌词的平均宽度一次算定，不随行/帧变化。
+	lyricBoxW         int
+	lyricBoxFor       int
+	lyricBoxThreshold int
+	lyricBoxSong      int64
+	lyricBaseW        int
+	lyricBaseSong     int64
+	lyricBaseGen      int
+	netease           *Netease
+	lyricService      *lyric.Service
 
 	isVisible         bool
 	lyricLines        int // 3 or 5
@@ -519,28 +529,83 @@ func styleLyricText(text string, fg color.Color) string {
 func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *strings.Builder) {
 	coverEndCol := r.netease.GetCoverEndColumn()
 
-	var startCol int
-	if main.IsDualColumn() {
-		startCol = main.MenuStartColumn() + DualColumnLyricPadding
+	// 歌词框：不依赖菜单宽度，直接按终端宽度计算：左右各留 LyricBoxSideMargin，
+	// 框整体居中；有封面时走独立的封面避让分支（不参与居中计算）。
+	w := r.netease.WindowWidth()
+	var startCol, maxLen int
+	if coverEndCol > 0 {
+		startCol = coverEndCol + CoverRightPadding
+		maxLen = w - startCol - LyricHorizontalMargin
 	} else {
-		startCol = main.MenuStartColumn() - LyricHorizontalMargin
+		// 框宽：整首歌的"长句"（宽 > 播放栏宽）宽度中位数 + 左右各 10，
+		// 换歌/歌词变化/播放栏宽度变化时重算，歌内保持稳定。
+		curSong := int64(0)
+		if r.netease.player != nil {
+			curSong = r.netease.player.CurSong().Id
+		}
+		threshold := r.netease.playbarContentWidth
+		if r.lyricBoxFor != len(r.lyrics) || r.lyricBoxSong != curSong ||
+			r.lyricBoxThreshold != threshold || r.lyricBoxW <= 0 {
+			var widths []int
+			for _, line := range r.lyrics {
+				if lw := runewidth.StringWidth(stripAnsiCodes(line)); lw > 0 && lw > threshold {
+					widths = append(widths, lw)
+				}
+			}
+			if len(widths) == 0 {
+				for _, line := range r.lyrics {
+					if lw := runewidth.StringWidth(stripAnsiCodes(line)); lw > 0 {
+						widths = append(widths, lw)
+					}
+				}
+			}
+			median := 0
+			if len(widths) > 0 {
+				sort.Ints(widths)
+				median = widths[len(widths)/2]
+			}
+			r.lyricBoxW = median + 2*LyricBoxSideMargin
+			r.lyricBoxFor = len(r.lyrics)
+			r.lyricBoxSong = curSong
+			r.lyricBoxThreshold = threshold
+		}
+		boxW := r.lyricBoxW
+		// 下限：不小于队列位置字段 "[cur/total] + 空格"（2n+3）。
+		total := 0
+		if r.netease.player != nil {
+			total = len(r.netease.player.Playlist())
+		}
+		digits := len(fmt.Sprintf("%d", total))
+		minW := 2*digits + 3
+		// 下限：不能比播放栏窄太多——播放栏左右各减 10 列。
+		if barMin := r.netease.playbarContentWidth - 20; barMin > minW { // 播放栏宽 - 左右各 10
+			minW = barMin
+		}
+		if boxW < minW {
+			boxW = minW
+		}
+		// 上限：不超过播放栏宽 + 左右各 10。
+		if limit := r.netease.playbarContentWidth + 2*LyricBoxSideMargin; boxW > limit {
+			boxW = limit
+		}
+		if boxW > w-2*LyricBoxSideMargin {
+			boxW = max(w-2*LyricBoxSideMargin, 1)
+		}
+		if boxW < MinLyricWidth {
+			boxW = min(MinLyricWidth, w)
+		}
+		startCol = max((w-boxW)/2, 0)
+		// 行宽不得超过框宽，否则内容会溢出框、视觉中心偏移。
+		maxLen = boxW
+		if limit := w - 2*LyricBoxSideMargin; maxLen > limit {
+			maxLen = max(limit, 0)
+		}
 	}
-
-	// Add cover offset to start column if needed
-	if coverEndCol > 0 && startCol < coverEndCol+CoverRightPadding {
-		startCol = coverEndCol + CoverRightPadding // Add some padding after cover
-	}
-
-	maxLen := r.netease.WindowWidth() - startCol - LyricHorizontalMargin
-	if maxLen < MinLyricWidth {
+	if coverEndCol > 0 && maxLen < MinLyricWidth {
 		maxLen = MinLyricWidth
 	}
 
 	renderLine := func(idx int, isHighlight bool) {
-		if startCol > 0 {
-			lyricBuilder.WriteString(strings.Repeat(" ", startCol))
-		}
-
 		line := r.lyrics[idx]
 		hasAnsi := strings.Contains(line, "\033[")
 
@@ -552,12 +617,18 @@ func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *s
 			visibleContent := stripAnsiCodes(line)
 			if runewidth.StringWidth(visibleContent) > maxLen {
 				hasAnsi = false
-				lyricLine = runewidth.Truncate(runewidth.FillRight(visibleContent, maxLen), maxLen, "")
+				lyricLine = runewidth.Truncate(visibleContent, maxLen, "")
 			} else {
 				lyricLine = line
 			}
 		} else {
-			lyricLine = runewidth.Truncate(runewidth.FillRight(line, maxLen), maxLen, "")
+			lyricLine = runewidth.Truncate(line, maxLen, "")
+		}
+
+		// 框居中、框内左对齐：每行固定从框左边界开始，右侧补满到窗口宽。
+		padLeft := startCol
+		if padLeft > 0 {
+			lyricBuilder.WriteString(strings.Repeat(" ", padLeft))
 		}
 
 		lineHasAnsi := hasAnsi || strings.Contains(lyricLine, "\033[")
@@ -576,7 +647,7 @@ func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *s
 		// string would include escape bytes and shrink remainingWidth to zero,
 		// leaving the trailing margin unpainted (cover bleeds through).
 		lineLen := runewidth.StringWidth(stripAnsiCodes(lyricLine))
-		remainingWidth := r.netease.WindowWidth() - startCol - lineLen
+		remainingWidth := r.netease.WindowWidth() - padLeft - lineLen
 		if remainingWidth > 0 {
 			lyricBuilder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", remainingWidth)))
 		}

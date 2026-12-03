@@ -263,16 +263,16 @@ func TestStylePreferencePageOverflowArrows(t *testing.T) {
 	})
 
 	view := page.View(app)
-	if !strings.Contains(view, "↓") {
+	if !strings.Contains(view, "down") {
 		t.Fatal("bottom overflow arrow missing")
 	}
-	if strings.Contains(view, "↑") {
+	if strings.Contains(view, "up") {
 		t.Fatal("top overflow arrow should be hidden at the list start")
 	}
 
 	_, _ = page.multi.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 	view = page.View(app)
-	if !strings.Contains(view, "↑") {
+	if !strings.Contains(view, "up") {
 		t.Fatal("top overflow arrow missing after scrolling to the end")
 	}
 }

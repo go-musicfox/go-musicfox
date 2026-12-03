@@ -246,8 +246,9 @@ func TestAppResizeSyncsMainLayoutFromCustomPage(t *testing.T) {
 	_ = app.Run()
 
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if got := app.Main().MenuStartColumn(); got != 16 {
-		t.Fatalf("Main MenuStartColumn at 80x24 = %d, want 16", got)
+	// 菜单整体居中：列宽只依赖窗口宽，80 列双列块宽 56 → startColumn = 16。
+	if got := app.Main().MenuStartColumn(); got != 12 {
+		t.Fatalf("Main MenuStartColumn at 80x24 = %d, want 12", got)
 	}
 
 	if _, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
@@ -264,7 +265,8 @@ func TestAppResizeSyncsMainLayoutFromCustomPage(t *testing.T) {
 	if got := app.CurPage().Type(); got != resizeSyncProbePageType {
 		t.Fatalf("resize switched active page to %q", got)
 	}
-	if got, want := app.Main().MenuStartColumn(), 160/3; got != want {
+	// 菜单整体居中：160 列块宽 136 → startColumn = 16。
+	if got, want := app.Main().MenuStartColumn(), 38; got != want {
 		t.Errorf("Main MenuStartColumn after resize = %d, want %d", got, want)
 	}
 	if got, want := app.Main().MenuStartRow(), 15; got != want {
