@@ -171,6 +171,13 @@ const (
 	MsgVoicelistEmpty           model.MessageID = "voicelist.empty"
 	MsgPodcastLoadFailed        model.MessageID = "podcast.load_failed"
 	MsgPodcastEmpty             model.MessageID = "podcast.empty"
+
+	MsgLyricMarkTitle       model.MessageID = "lyric.mark.title"
+	MsgLyricMarkSuccess     model.MessageID = "lyric.mark.success"
+	MsgLyricMarkFailed      model.MessageID = "lyric.mark.failed"
+	MsgLyricMarkNoLyric     model.MessageID = "lyric.mark.no_lyric"
+	MsgLyricMarkNeedLogin   model.MessageID = "lyric.mark.need_login"
+	MsgLyricMarkUnsupported model.MessageID = "lyric.mark.unsupported"
 )
 
 // zhMessages 覆盖 foxful-cli 内置组件（帮助提示、表格、文件选择器、表单、弹窗等）
@@ -343,6 +350,13 @@ var zhMessages = map[model.MessageID]string{
 	MsgVoicelistEmpty:           "未找到播客",
 	MsgPodcastLoadFailed:        "播客加载失败",
 	MsgPodcastEmpty:             "暂无播客",
+
+	MsgLyricMarkTitle:       "歌词摘录",
+	MsgLyricMarkSuccess:     "已添加到歌词本",
+	MsgLyricMarkFailed:      "歌词摘录失败",
+	MsgLyricMarkNoLyric:     "当前没有可摘录的歌词",
+	MsgLyricMarkNeedLogin:   "请先登录后再摘录歌词",
+	MsgLyricMarkUnsupported: "当前歌曲不支持歌词摘录",
 }
 
 // Resolve interface symbols at lookup time, not when the catalog is registered.

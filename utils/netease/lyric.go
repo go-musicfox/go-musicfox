@@ -1,15 +1,19 @@
+// Package netease wraps the Netease Cloud Music APIs used by the TUI.
 package netease
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/buger/jsonparser"
-	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/netease-music/service"
 	"github.com/go-musicfox/netease-music/util"
+
+	"github.com/go-musicfox/go-musicfox/internal/structs"
+	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
 func min(a, b int) int {
@@ -42,15 +46,17 @@ func FetchLyric(songID int64) (structs.LRCData, error) {
 	// 进一步尝试通过新版接口获取逐字歌词(YRC)及其翻译/音译
 	options := &util.Options{Crypto: "eapi", Url: "/api/song/lyric/v1", Cookies: []*http.Cookie{{Name: "os", Value: "pc"}}}
 	newParams := map[string]string{
-		"id":  strconv.FormatInt(songID, 10),
-		"cp":  "false",
-		"tv":  "0",
-		"lv":  "0",
-		"rv":  "0",
-		"kv":  "0",
-		"yv":  "0",
-		"ytv": "0",
-		"yrv": "0",
+		"id": strconv.FormatInt(songID, 10),
+		"cp": "false",
+		"tv": "0",
+		"lv": "0",
+		"rv": "0",
+		"kv": "0",
+		// The server returns yrc/ytlrc/yromalrc whenever they exist; ask for
+		// them explicitly so future API changes keep the current behaviour.
+		"yv":  "1",
+		"ytv": "1",
+		"yrv": "1",
 	}
 	code2, resp2, _ := util.CreateRequest("POST", "https://interface.music.163.com/eapi/song/lyric/v1", newParams, options)
 	slog.Debug("[YRC API] response", "code", code2, "respLen", len(resp2))
@@ -124,4 +130,41 @@ func parseCloudLyricResponse(code float64, response []byte) (structs.LRCData, er
 	data.Original = lyric
 	data.Translated = "[00:00.00]"
 	return data, nil
+}
+
+// LyricMarkDetail is one lyric excerpt stored in the account's lyric book.
+type LyricMarkDetail struct {
+	OriginalLyricsText  string  `json:"originalLyricsText"`
+	StartTimeStamp      int64   `json:"startTimeStamp"`
+	TranslateLyricsText *string `json:"translateLyricsText"`
+	TranslateType       int     `json:"translateType"`
+}
+
+// buildLyricMarkData builds the JSON payload expected by the lyric excerpt API.
+func buildLyricMarkData(text string, startMs int64, translated string) string {
+	detail := LyricMarkDetail{
+		OriginalLyricsText: text,
+		StartTimeStamp:     startMs,
+	}
+	if translated != "" {
+		detail.TranslateLyricsText = &translated
+	}
+	data, _ := json.Marshal([]LyricMarkDetail{detail})
+	return string(data)
+}
+
+// MarkLyricExcerpt adds one lyric line to the account's lyric book.
+func MarkLyricExcerpt(songID int64, text string, startMs int64, translated string) _struct.ResCode {
+	svc := service.SongLyricsMarkAddService{
+		Id:   strconv.FormatInt(songID, 10),
+		Data: buildLyricMarkData(text, startMs, translated),
+	}
+	code, response := svc.SongLyricsMarkAdd()
+	if codeType := _struct.CheckCode(code); codeType != _struct.Success {
+		return codeType
+	}
+	if businessCode, err := jsonparser.GetFloat(response, "code"); err == nil {
+		return _struct.CheckCode(businessCode)
+	}
+	return _struct.Success
 }

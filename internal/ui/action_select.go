@@ -7,8 +7,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
-
 	"github.com/anhoder/foxful-cli/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/composer"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
@@ -48,7 +48,7 @@ func actionIconPrefix(key symbol.Key) string {
 	return icon + strings.Repeat(" ", max(0, actionIconLayout.width-lipgloss.Width(icon))+1)
 }
 
-// TODO: 自适应添加
+// ActionItem is one selectable operation in the action menu.
 type ActionItem struct {
 	title  model.MenuItem
 	action func()
@@ -418,6 +418,19 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 			action: func() { searchSong(n, isSelected) },
 			group:  "discover",
 		},
+	}
+	showLyricMark := !isSelected
+	if !showLyricMark {
+		if song, ok := getTargetSong(n, true); ok && song.Id > 0 && song.Id == n.player.CurSong().Id {
+			showLyricMark = true
+		}
+	}
+	if showLyricMark {
+		items = append(items, ActionItem{
+			title: model.MenuItem{Title: actionIconPrefix(symbol.Lyrics) + model.T(MsgLyricMarkTitle)},
+			page:  func() model.Page { return markCurrentLyric(n) },
+			group: "lyric",
+		})
 	}
 	return items
 }

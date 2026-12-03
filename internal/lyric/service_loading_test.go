@@ -175,3 +175,38 @@ func TestCanceledSongDoesNotResetCurrentLyrics(t *testing.T) {
 		t.Fatalf("canceled load reset current lyrics: %+v", state)
 	}
 }
+
+func TestLoadSongUsesYRCAndFallsBackToLRC(t *testing.T) {
+	fetcher := lyricFetchFunc(func(context.Context, structs.Song) (structs.LRCData, error) {
+		return structs.LRCData{
+			Original: "[00:00.50]你好\n[00:01.50]世界",
+			Yrc:      `{"t":500,"c":[{"tx":"你","tr":[0,400]},{"tx":"好","tr":[400,500]}]}`,
+		}, nil
+	})
+	s := NewService(fetcher, false, 0, false)
+	s.EnableYRC(true)
+	if err := s.SetSong(context.Background(), structs.Song{Id: 1}); err != nil {
+		t.Fatal(err)
+	}
+	state := s.State()
+	if !state.YRCEnabled || len(state.YRCLines) != 1 || len(state.YRCLines[0].Words) != 2 {
+		t.Fatalf("YRC not parsed: %+v", state)
+	}
+	if got := state.YRCLines[0].Words[0].Word + state.YRCLines[0].Words[1].Word; got != "你好" {
+		t.Fatalf("unexpected YRC words: %q", got)
+	}
+
+	fallback := NewService(lyricFetchFunc(func(context.Context, structs.Song) (structs.LRCData, error) {
+		return structs.LRCData{Original: "[00:00.50]没有逐字"}, nil
+	}), false, 0, false)
+	if err := fallback.SetSong(context.Background(), structs.Song{Id: 2}); err != nil {
+		t.Fatal(err)
+	}
+	state = fallback.State()
+	if len(state.YRCLines) != 0 {
+		t.Fatalf("unexpected YRC lines: %+v", state.YRCLines)
+	}
+	if len(state.Fragments) != 1 || state.Fragments[0].Content != "没有逐字" {
+		t.Fatalf("LRC fallback broken: %+v", state.Fragments)
+	}
+}

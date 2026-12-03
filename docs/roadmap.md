@@ -9,7 +9,7 @@
 | 1 | 评论体系 | 已实现 | 登录 Cookie | `internal/ui/menu_comment.go` |
 | 2 | [曲风浏览](style-browse.md) | 已实现 | 登录（曲风推荐） | `internal/ui/menu_style_*.go`、`style_preference_page.go` |
 | 3 | 播客/广播 | 已实现 | 登录（订阅/收藏） | `internal/ui/menu_broadcast.go`、`menu_podcast.go` |
-| 4 | 歌词增强 | 待实现 | 上游 SDK 参数 | `utils/netease/lyric.go` |
+| 4 | 歌词增强 | 已实现 | 登录（歌词摘录） | `utils/netease/lyric.go`、`internal/ui/lyric_mark.go` |
 | 5 | 听歌数据 | 待实现 | 活动接口开放时间 | `internal/ui/menu_listen_report.go` |
 | 6 | 一起听 | 待实现 | 心跳/状态同步设计 | `internal/together` + `internal/ui/menu_together.go` |
 | 7 | 榜单新版 | 待实现 | 字段兼容 | `internal/netease/rank.go` |
@@ -43,13 +43,14 @@
 - 实测：广播电台列表与分类/地区匿名可读，`lastId` + `score` 为末项游标，全量列表不严格遵循 `limit`，按 id 去重并以重复游标/空页终止；`currentinfo` 的 `programName` 常为空，部分 RADIO_GPT 频道返回 400「广播电台已下架」，详情页保留订阅入口并展示下架原因。`DjCategoryList`（xeapi）返回「精品播客/情感/脱口秀/知识」等分类树，`DjRadioHot` 按分类 id 分页返回播客，`DjPersonalizeRecommend` 提供个性化推荐，且无 offset；实现一次性以 `limit=500` 拉取（当前服务端约返回 417 条），不做触底追加。`VoicelistSearch` 携带 `e_r=true` 时返回无法解密的响应，直接请求需省略该参数。`AidjContentRcmd` 匿名返回 500，未接入。
 - 验收：频道可连续播放；订阅状态与账号一致；分页无重复、无死循环。
 
-## 4. 歌词增强
+## 4. 歌词增强（已实现）
 
-- 目标：提升逐字歌词（YRC）覆盖率；支持歌词报错/打点。
-- 现状：`utils/netease/lyric.go` 已请求 `/api/song/lyric/v1` 并读取 `yrc`，但参数 `yv` / `ytv` 传 `0`；SDK 的 `LyricNewService` 同样写死 `0`。
-- 计划：先实测 `yv=1&ytv=1` 是否返回 `yrc`；若有效，优先推动上游 SDK 暴露参数，或在仓库内封装中直接传参。随后接入 `SearchLyric`（按歌词搜歌）与 `SongLyricsMark*`（打点/纠错）。
-- 落点：`utils/netease/lyric.go`、`internal/lyric`、`internal/ui/lyric_renderer.go`。
-- 验收：有 YRC 的歌曲逐字高亮；无 YRC 时回退 LRC；打点失败有可读提示。
+- 目标：保证逐字歌词（YRC）可用与回退，并支持歌词摘录（打点）。
+- 实测：`/api/song/lyric/v1` 在 `yv=0/1`、`ytv=0/1` 下返回结果一致；有 YRC 的歌曲始终返回 `yrc`，没有则缺失，无法通过参数提升覆盖率。现有解析与渲染已覆盖 YRC；请求参数改为显式 `1` 以兼容后续 API 变化。
+- 搜索：现有「按歌词」搜索（`SearchType=1006`）已可返回歌曲，无需额外接口。
+- 摘录：`SongLyricsMark*` 实际语义是「歌词摘录/我的歌词本」，不是歌词报错；当前播放歌曲的右键操作新增「歌词摘录」，将当前行与原/译文写入歌词本，未登录或失败均有可读提示。歌词报错没有公开接口，不做伪造实现。
+- 落点：`utils/netease/lyric.go`、`internal/ui/lyric_mark.go`、`internal/ui/action_select.go`。
+- 验收：有 YRC 的歌曲逐字高亮；无 YRC 时回退 LRC；摘录失败有可读提示。
 
 ## 5. 听歌数据
 
