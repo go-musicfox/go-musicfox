@@ -64,6 +64,7 @@ type webviewLoginController struct {
 	timeoutCB      uintptr
 	cookiesReadyCB uintptr
 	closeCB        uintptr
+	startupCheckCB uintptr
 }
 
 func newWebviewLoginController() *webviewLoginController {
@@ -253,6 +254,20 @@ func (c *webviewLoginController) runGTK() {
 		webkitgtk.GtkWindowClose(window)
 		return
 	}
+
+	// Close() can race with startup after the check above: a one-shot source
+	// re-checks the flag once the loop is running, so a quit request made
+	// before g_main_loop_run() cannot be lost.
+	c.startupCheckCB = purego.NewCallback(func(uintptr) int32 {
+		c.mu.Lock()
+		closed := c.closed
+		c.mu.Unlock()
+		if closed {
+			webkitgtk.GtkMainQuit()
+		}
+		return 0
+	})
+	webkitgtk.GTimeoutAdd(0, c.startupCheckCB, 0)
 
 	webkitgtk.GtkMain()
 
