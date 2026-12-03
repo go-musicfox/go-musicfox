@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/anhoder/foxful-cli/model"
-
 	"github.com/anhoder/foxful-cli/symbol"
 )
 
@@ -151,6 +150,27 @@ const (
 	MsgStylePreferenceNeedLogin model.MessageID = "style.preference.need_login"
 	MsgStyleRecommendHint       model.MessageID = "style.recommend.hint"
 	MsgStylePreferenceHint      model.MessageID = "style.preference.hint"
+
+	MsgBroadcastLoadFailed      model.MessageID = "broadcast.load_failed"
+	MsgBroadcastEmpty           model.MessageID = "broadcast.empty"
+	MsgBroadcastLive            model.MessageID = "broadcast.live"
+	MsgBroadcastLiveUnavailable model.MessageID = "broadcast.live.unavailable"
+	MsgBroadcastLiveUnsupported model.MessageID = "broadcast.live.unsupported"
+	MsgBroadcastLiveExpired     model.MessageID = "broadcast.live.expired"
+	MsgBroadcastSubscribe       model.MessageID = "broadcast.subscribe"
+	MsgBroadcastUnsubscribe     model.MessageID = "broadcast.unsubscribe"
+	MsgBroadcastSubscribed      model.MessageID = "broadcast.subscribed"
+	MsgBroadcastNotSubscribed   model.MessageID = "broadcast.not_subscribed"
+	MsgBroadcastSubSuccess      model.MessageID = "broadcast.sub.success"
+	MsgBroadcastUnsubSuccess    model.MessageID = "broadcast.unsub.success"
+	MsgBroadcastSubFailed       model.MessageID = "broadcast.sub.failed"
+	MsgBroadcastNeedLogin       model.MessageID = "broadcast.need_login"
+	MsgDifmLoadFailed           model.MessageID = "difm.load_failed"
+	MsgDifmEmpty                model.MessageID = "difm.empty"
+	MsgVoicelistSearchFailed    model.MessageID = "voicelist.search_failed"
+	MsgVoicelistEmpty           model.MessageID = "voicelist.empty"
+	MsgPodcastLoadFailed        model.MessageID = "podcast.load_failed"
+	MsgPodcastEmpty             model.MessageID = "podcast.empty"
 )
 
 // zhMessages 覆盖 foxful-cli 内置组件（帮助提示、表格、文件选择器、表单、弹窗等）
@@ -302,6 +322,27 @@ var zhMessages = map[model.MessageID]string{
 	MsgStylePreferenceFailed:    "曲风偏好保存失败",
 	MsgStylePreferenceNeedLogin: "请先登录后再设置曲风偏好",
 	MsgStyleRecommendHint:       "右键设置曲风",
+
+	MsgBroadcastLoadFailed:      "广播加载失败",
+	MsgBroadcastEmpty:           "暂无广播",
+	MsgBroadcastLive:            "正在直播：%s",
+	MsgBroadcastLiveUnavailable: "该频道暂无直播流",
+	MsgBroadcastLiveUnsupported: "当前播放引擎不支持直播流，请切换到 mpv",
+	MsgBroadcastLiveExpired:     "直播流已失效，请重新选择频道",
+	MsgBroadcastSubscribe:       "订阅",
+	MsgBroadcastUnsubscribe:     "取消订阅",
+	MsgBroadcastSubscribed:      "已订阅",
+	MsgBroadcastNotSubscribed:   "未订阅",
+	MsgBroadcastSubSuccess:      "订阅成功",
+	MsgBroadcastUnsubSuccess:    "已取消订阅",
+	MsgBroadcastSubFailed:       "订阅操作失败",
+	MsgBroadcastNeedLogin:       "请先登录后再订阅",
+	MsgDifmLoadFailed:           "音乐电台加载失败",
+	MsgDifmEmpty:                "暂无音乐电台",
+	MsgVoicelistSearchFailed:    "播客搜索失败",
+	MsgVoicelistEmpty:           "未找到播客",
+	MsgPodcastLoadFailed:        "播客加载失败",
+	MsgPodcastEmpty:             "暂无播客",
 }
 
 // Resolve interface symbols at lookup time, not when the catalog is registered.

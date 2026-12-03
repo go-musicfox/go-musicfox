@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | 1 | 评论体系 | 已实现 | 登录 Cookie | `internal/ui/menu_comment.go` |
 | 2 | [曲风浏览](style-browse.md) | 已实现 | 登录（曲风推荐） | `internal/ui/menu_style_*.go`、`style_preference_page.go` |
-| 3 | 播客/广播 | 待实现 | 接口可用性实测 | `internal/ui/menu_broadcast.go` |
+| 3 | 播客/广播 | 已实现 | 登录（订阅/收藏） | `internal/ui/menu_broadcast.go`、`menu_podcast.go` |
 | 4 | 歌词增强 | 待实现 | 上游 SDK 参数 | `utils/netease/lyric.go` |
 | 5 | 听歌数据 | 待实现 | 活动接口开放时间 | `internal/ui/menu_listen_report.go` |
 | 6 | 一起听 | 待实现 | 心跳/状态同步设计 | `internal/together` + `internal/ui/menu_together.go` |
@@ -23,7 +23,7 @@
 - 接口：`CommentNew`（顶层列表）、`CommentFloor`（楼层分页）、`CommentAdd` / `CommentReply` / `CommentLike` / `CommentDelete`（写）；`CommentHugList`（抱抱）后续。
 - 详细方案与改动清单：[comment-system.md](comment-system.md)。
 
-## 2. 曲风浏览
+## 2. 曲风浏览（已实现）
 
 - 目标：新增「曲风」一级菜单，形成「曲风列表 → 曲风详情（热门歌曲/歌单/歌手）」；新增「曲风推荐」入口。
 - 接口：`StyleList`、`StyleDetail`、`StyleSong`、`StylePlaylist`、`StyleArtist`、`StylePreference`；曲风推荐使用 `RecommendCategoryConfigs` / `RecommendCategorySet` / `RecommendCategorySongs`。
@@ -34,12 +34,13 @@
 - 验收：未登录可浏览曲风；切换曲风后歌曲/歌单/歌手列表正确；曲风推荐配置可保存并在下次启动生效。
 - 详细方案：[style-browse.md](style-browse.md)。
 
-## 3. 播客/广播
+## 3. 播客/广播（已实现）
 
-- 目标：新增「播客/广播」菜单，支持频道列表、当前节目、订阅与播放，复用现有 DJ 播放链路。
-- 接口：`BroadcastChannelList`、`BroadcastChannelCurrentinfo`、`BroadcastChannelCollectList`、`BroadcastSub`、`DjPersonalizeRecommend`、`DjDifmAllStyleChannel`、`DjDifmPlayingTracksList`、`VoicelistSearch`、`AidjContentRcmd`。
-- 落点：新增 `menu_broadcast.go`、`menu_podcast.go`；播放侧复用 `DjMenu` / `SongsMenu` 与现有节目播放流程。
-- 注意：`/api/voice/workbench/*` 属播客创作者工作台，普通账号不可用；`Broadcast*` 的可用性与分页（lastId/score）需实测。
+- 目标：新增「播客/广播」一级菜单，提供广播电台、按分类/地区筛选、我的广播收藏、音乐电台（DIFM）、播客推荐、播客分类与播客搜索。
+- 接口：`BroadcastChannelList`、`BroadcastCategoryRegionGet`、`BroadcastChannelCurrentinfo`、`BroadcastChannelCollectList`、`BroadcastSub`、`DjDifmAllStyleChannel`、`DjDifmPlayingTracksList`、`DjPersonalizeRecommend`、`DjCategoryList`、`DjRadioHot`、`VoicelistSearch`；播客节目列表复用现有 `DjProgramService`。
+- 落点：`internal/ui/menu_broadcast.go`、`internal/ui/menu_podcast.go`、`internal/netease/broadcast.go`、`internal/netease/podcast.go`、`internal/structs/broadcast.go`、`internal/structs/podcast.go`；播客搜索作为 `SearchType` 接入现有搜索结果页。
+- 播放：广播电台的 `playUrl` 是直播流（m3u8 或 ICY MP3），仅支持流媒体的引擎可播放（beep 会提示切换 mpv）；DIFM 曲目由接口直接返回 `audio` 直链，常规歌曲 URL 接口对同 id 返回空，因此通过 `structs.Song.DirectURL` 交给 `internal/track` 直链解析。直链条目不写入播放快照，重启后不会恢复为不可播放项。
+- 实测：广播电台列表与分类/地区匿名可读，`lastId` + `score` 为末项游标，全量列表不严格遵循 `limit`，按 id 去重并以重复游标/空页终止；`currentinfo` 的 `programName` 常为空，部分 RADIO_GPT 频道返回 400「广播电台已下架」，详情页保留订阅入口并展示下架原因。`DjCategoryList`（xeapi）返回「精品播客/情感/脱口秀/知识」等分类树，`DjRadioHot` 按分类 id 分页返回播客，`DjPersonalizeRecommend` 提供个性化推荐，且无 offset；实现一次性以 `limit=500` 拉取（当前服务端约返回 417 条），不做触底追加。`VoicelistSearch` 携带 `e_r=true` 时返回无法解密的响应，直接请求需省略该参数。`AidjContentRcmd` 匿名返回 500，未接入。
 - 验收：频道可连续播放；订阅状态与账号一致；分页无重复、无死循环。
 
 ## 4. 歌词增强

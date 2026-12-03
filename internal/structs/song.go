@@ -1,3 +1,4 @@
+//nolint:staticcheck // legacy Netease JSON naming (Id/Json) is kept for API compatibility
 package structs
 
 import (
@@ -18,6 +19,9 @@ type Song struct {
 	DjRadioEpisodeId int64   `json:"djRadioEpisodeId"` // 若为播客，则非 0
 	DjRadio          DjRadio `json:"djRadio"`          // 播客，电台使用
 	UnMatched        bool    `json:"unMatched"`        // 云盘内资源匹配状态
+	// DirectURL 是 API 直接给出的媒体地址（直播流、音乐电台曲目）。
+	// 非空时跳过歌曲 URL 接口；不持久化，避免保存会过期的地址。
+	DirectURL string `json:"-"`
 }
 
 func (s Song) ArtistName() string {

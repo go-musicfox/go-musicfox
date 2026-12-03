@@ -1,3 +1,4 @@
+// Package menux builds menu items from API models.
 package menux
 
 import (
@@ -90,5 +91,49 @@ func GetViewFromDjCate(categories []ds.DjCategory) []model.MenuItem {
 		menus = append(menus, model.MenuItem{Title: _struct.ReplaceSpecialStr(category.Name)})
 	}
 
+	return menus
+}
+
+// GetViewFromBroadcastChannels 广播频道列表获取View
+func GetViewFromBroadcastChannels(channels []ds.BroadcastChannel) []model.MenuItem {
+	menus := make([]model.MenuItem, 0, len(channels))
+	for _, channel := range channels {
+		menus = append(menus, model.MenuItem{
+			Title:    _struct.ReplaceSpecialStr(channel.Name),
+			Subtitle: _struct.ReplaceSpecialStr(channel.RegionName),
+		})
+	}
+	return menus
+}
+
+// GetViewFromDifmChannels 音乐电台频道列表获取View
+func GetViewFromDifmChannels(channels []ds.DifmChannel) []model.MenuItem {
+	menus := make([]model.MenuItem, 0, len(channels))
+	for _, channel := range channels {
+		subtitle := channel.StyleChineseName
+		if subtitle == "" {
+			subtitle = channel.StyleName
+		}
+		menus = append(menus, model.MenuItem{
+			Title:    _struct.ReplaceSpecialStr(channel.Name),
+			Subtitle: _struct.ReplaceSpecialStr(subtitle),
+		})
+	}
+	return menus
+}
+
+// GetViewFromVoicelists 播客列表获取View
+func GetViewFromVoicelists(voicelists []ds.Voicelist) []model.MenuItem {
+	menus := make([]model.MenuItem, 0, len(voicelists))
+	for _, voicelist := range voicelists {
+		subtitle := voicelist.Creator
+		if subtitle == "" {
+			subtitle = voicelist.Category
+		}
+		menus = append(menus, model.MenuItem{
+			Title:    _struct.ReplaceSpecialStr(voicelist.Name),
+			Subtitle: _struct.ReplaceSpecialStr(subtitle),
+		})
+	}
 	return menus
 }

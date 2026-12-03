@@ -12,6 +12,7 @@ const (
 	SourceDownloaded SourceType = iota // 来源于最终下载目录
 	SourceCached                       // 来源于缓存
 	SourceRemote                       // 来源于网络
+	SourceDirect                       // 歌曲自带直链（直播流、音乐电台）
 )
 
 type PlayableSource struct {

@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	mainMenuHelpIndex        = 16
-	mainMenuCheckUpdateIndex = 17
+	mainMenuHelpIndex        = 17
+	mainMenuCheckUpdateIndex = 18
 )
 
 type MainMenu struct {
@@ -35,6 +35,7 @@ func NewMainMenu(netease *Netease) *MainMenu {
 			{Title: "热门歌手"},
 			{Title: "最近播放歌曲"},
 			{Title: "云盘"},
+			{Title: "播客/广播"},
 			{Title: "主播电台"},
 			{Title: "LastFM"},
 			{Title: "帮助"},
@@ -55,6 +56,7 @@ func NewMainMenu(netease *Netease) *MainMenu {
 			NewHotArtistsMenu(base),
 			NewRecentSongsMenu(base),
 			NewCloudMenu(base),
+			NewBroadcastMenu(base),
 			NewRadioDjTypeMenu(base),
 			NewLastfm(base),
 			nil, // 帮助由 Action 直接打开 Markdown 弹窗，不再进入子菜单。

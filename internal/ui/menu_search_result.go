@@ -7,6 +7,7 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/go-musicfox/netease-music/service"
 
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	ds2 "github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/menux"
@@ -20,6 +21,7 @@ type SearchResultMenu struct {
 	searchType SearchType
 	keyword    string
 	result     any
+	hasMore    bool
 }
 
 var playableTypes = map[SearchType]bool{
@@ -30,6 +32,7 @@ var playableTypes = map[SearchType]bool{
 	StUser:       false,
 	StLyric:      true,
 	StRadio:      false,
+	StVoicelist:  false,
 }
 
 func NewSearchResultMenu(base baseMenu, searchType SearchType) *SearchResultMenu {
@@ -37,6 +40,7 @@ func NewSearchResultMenu(base baseMenu, searchType SearchType) *SearchResultMenu
 		baseMenu:   base,
 		offset:     0,
 		searchType: searchType,
+		hasMore:    true,
 	}
 }
 
@@ -95,13 +99,37 @@ func (m *SearchResultMenu) SubMenu(_ *model.App, index int) model.Menu {
 			return nil
 		}
 		return NewDjRadioDetailMenu(m.baseMenu, resultWithType[index].Id)
+	case []ds2.Voicelist:
+		if index >= len(resultWithType) {
+			return nil
+		}
+		// Voicelists are DJ radios and expose their episodes through the same
+		// program API.
+		return NewDjRadioDetailMenu(m.baseMenu, resultWithType[index].ID)
 	}
 
 	return nil
 }
 
 func (m *SearchResultMenu) BottomOutHook() model.Hook {
+	if m.searchType == StVoicelist && !m.hasMore {
+		return nil
+	}
 	return func(main *model.Main) (bool, model.Page) {
+		if m.searchType == StVoicelist {
+			m.offset += ne.VoicelistSearchPageSize
+			page, code := ne.SearchVoicelists(m.keyword, m.offset, ne.VoicelistSearchPageSize)
+			if code != _struct.Success {
+				m.offset -= ne.VoicelistSearchPageSize
+				return false, nil
+			}
+			items, _ := m.result.([]ds2.Voicelist)
+			m.result = append(items, page.Items...)
+			m.hasMore = page.HasMore && len(page.Items) > 0
+			m.convertMenus()
+			return true, nil
+		}
+
 		var (
 			code     float64
 			response []byte
@@ -192,6 +220,8 @@ func (m *SearchResultMenu) convertMenus() {
 		m.menus = menux.GetViewFromUsers(resultWithType)
 	case []ds2.DjRadio:
 		m.menus = menux.GetViewFromDjRadios(resultWithType)
+	case []ds2.Voicelist:
+		m.menus = menux.GetViewFromVoicelists(resultWithType)
 	}
 }
 

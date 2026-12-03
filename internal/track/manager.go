@@ -1,3 +1,4 @@
+// Package track resolves, caches and downloads playable audio sources.
 package track
 
 import (
@@ -6,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -162,7 +165,7 @@ func (m *Manager) ResolvePlayableSource(ctx context.Context, song structs.Song) 
 // DownloadSong 下载一首歌并返回其本地路径。
 func (m *Manager) DownloadSong(ctx context.Context, song structs.Song) (string, error) {
 	if song.Id == 0 {
-		return "", fmt.Errorf("Song does not exist, id = 0")
+		return "", fmt.Errorf("song does not exist, id = 0")
 	}
 	key := fmt.Sprintf("song-download-%d", song.Id)
 	result, err, _ := m.sfGroup.Do(key, func() (any, error) {
@@ -177,7 +180,7 @@ func (m *Manager) DownloadSong(ctx context.Context, song structs.Song) (string, 
 		case SourceCached:
 			slog.Debug("Persisting song from cache to downloads", "songId", song.Id)
 			return m.persistCachedSource(ctx, source)
-		case SourceRemote:
+		case SourceRemote, SourceDirect:
 			slog.Debug("Persisting song from remote to downloads", "songId", song.Id)
 			return m.persistRemoteSource(ctx, source)
 		}
@@ -193,7 +196,7 @@ func (m *Manager) DownloadSong(ctx context.Context, song structs.Song) (string, 
 // DownloadLyric 下载一首歌的歌词并返回其本地路径。
 func (m *Manager) DownloadLyric(ctx context.Context, song structs.Song) (string, error) {
 	if song.Id == 0 {
-		return "", errors.New("Song does not exist, id = 0")
+		return "", errors.New("song does not exist, id = 0")
 	}
 	key := fmt.Sprintf("lyric-download-%d", song.Id)
 	result, err, _ := m.sfGroup.Do(key, func() (any, error) {
@@ -342,6 +345,19 @@ func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (Pla
 			}
 		}
 
+		// 使用歌曲自带的直链（直播流、音乐电台），不请求歌曲 URL 接口
+		if song.DirectURL != "" {
+			slog.Debug("Resolved source: Direct", "songId", song.Id)
+			return PlayableSource{
+				Song: song,
+				Type: SourceDirect,
+				Info: &netease.PlayableInfo{
+					URL:       song.DirectURL,
+					MusicType: directMusicType(song.DirectURL),
+				},
+			}, nil
+		}
+
 		// 从网络获取
 		slog.Debug("Local sources miss, resolving from network...", "songId", song.Id)
 		info, err := m.fetcher.FetchPlayableInfo(ctx, song.Id)
@@ -362,16 +378,27 @@ func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (Pla
 	return result.(PlayableSource), nil
 }
 
+func directMusicType(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err == nil {
+		switch ext := strings.TrimPrefix(strings.ToLower(path.Ext(u.Path)), "."); ext {
+		case "mp3", "flac", "ogg", "wav":
+			return ext
+		}
+	}
+	return "mp3"
+}
+
 func (m *Manager) backgroundCache(ctx context.Context, source PlayableSource) {
 	cacheKey := fmt.Sprintf("song-cache-%d", source.Id)
-	m.sfGroup.Do(cacheKey, func() (any, error) {
+	_, _, _ = m.sfGroup.Do(cacheKey, func() (any, error) {
 		slog.Debug("Starting background caching...", "songId", source.Id)
 		stream, err := m.fetcher.FetchStream(ctx, source)
 		if err != nil {
 			slog.Error("Background cache: fetch stream failed", "songId", source.Id, "error", err)
 			return nil, err
 		}
-		defer stream.Close()
+		defer func() { _ = stream.Close() }()
 
 		err = m.cacher.Put(source.Song, m.quality, source.Info.MusicType, stream)
 		if err != nil {
@@ -442,13 +469,13 @@ func (m *Manager) persistRemoteSource(ctx context.Context, source PlayableSource
 }
 
 func (m *Manager) persistStream(job persistJob) (string, error) {
-	defer job.stream.Close()
+	defer func() { _ = job.stream.Close() }()
 
 	tempFile, err := os.CreateTemp(filepath.Dir(job.finalFilePath), "download-*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("failed to create temp file: %w", err)
 	}
-	defer os.Remove(tempFile.Name())
+	defer func() { _ = os.Remove(tempFile.Name()) }()
 
 	var (
 		writer     io.Writer = tempFile
@@ -461,7 +488,7 @@ func (m *Manager) persistStream(job persistJob) (string, error) {
 		pipeReader, pipeWriter = io.Pipe()
 
 		eg.Go(func() error {
-			defer pipeReader.Close()
+			defer func() { _ = pipeReader.Close() }()
 			return m.cacher.Put(job.source.Song, m.quality, job.source.Info.MusicType, pipeReader)
 		})
 
@@ -472,9 +499,9 @@ func (m *Manager) persistStream(job persistJob) (string, error) {
 
 	if pipeWriter != nil {
 		if copyErr != nil {
-			pipeWriter.CloseWithError(copyErr)
+			_ = pipeWriter.CloseWithError(copyErr)
 		} else {
-			pipeWriter.Close()
+			_ = pipeWriter.Close()
 		}
 	}
 
@@ -506,7 +533,7 @@ func sniffDownloadFormat(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return filex.SniffAudioFormat(f)
 }
 

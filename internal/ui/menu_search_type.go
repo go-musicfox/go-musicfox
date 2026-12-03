@@ -18,6 +18,7 @@ func NewSearchTypeMenu(base baseMenu) *SearchTypeMenu {
 			{Title: "按用户"},
 			{Title: "按歌词"},
 			{Title: "按电台"},
+			{Title: "按播客"},
 		},
 	}
 
@@ -41,6 +42,7 @@ func (m *SearchTypeMenu) SubMenu(_ *model.App, index int) model.Menu {
 		StUser,
 		StLyric,
 		StRadio,
+		StVoicelist,
 	}
 
 	if index >= len(typeArr) {

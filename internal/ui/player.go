@@ -171,7 +171,8 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 				if pos := p.PassedTime(); p.mprisPosThrottle.shouldEmit(pos, time.Now()) {
 					p.stateHandler.SetPosition(pos)
 				}
-				if duration.Seconds()-p.CurMusic().Duration.Seconds() > 10 {
+				// Duration 为 0 的直链（直播流）没有结束时间，不自动切歌。
+				if curDuration := p.CurMusic().Duration; curDuration > 0 && duration.Seconds()-curDuration.Seconds() > 10 {
 					p.NextSong(false)
 				}
 				p.maybePreloadGapless(duration)
@@ -256,16 +257,22 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	p.cancelGaplessPreload()
 	p.reporter.ReportEnd(p.PlayedTime())
 
+	// Live radio uses a synthetic negative id and a transient URL that is not
+	// persisted. If such an entry comes from an old snapshot, fail visibly.
+	if song.Id < 0 && song.DirectURL == "" {
+		go notify.Notify(notify.NotifyContent{
+			Title: model.T(MsgBroadcastLiveExpired),
+			Level: notify.ToastWarning,
+		})
+		return
+	}
+
 	loading := model.NewLoading(p.netease.MustMain())
 	loading.Start()
 	defer loading.Complete()
 
 	table := storage.NewTable()
-	_ = table.SetByKVModel(storage.PlayerSnapshot{}, storage.PlayerSnapshot{
-		CurSongIndex:     p.CurSongIndex(),
-		Playlist:         p.Playlist(),
-		PlaylistUpdateAt: p.playlistUpdateAt,
-	})
+	_ = table.SetByKVModel(storage.PlayerSnapshot{}, storage.NewPlayerSnapshot(p.CurSongIndex(), p.Playlist(), p.playlistUpdateAt))
 
 	p.LocatePlayingSong()
 	p.Pause()
@@ -296,7 +303,9 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		return
 	}
 
-	p.lyricService.LoadSong(context.Background(), song)
+	if song.Id > 0 {
+		p.lyricService.LoadSong(context.Background(), song)
+	}
 
 	p.Play(player.URLMusic{
 		URL:  url,
@@ -305,8 +314,10 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	})
 	slog.Info("Start play song", slog.String("url", url), slog.String("type", musicType), slog.Any("song", song))
 
-	// 上报开始播放
-	p.reporter.ReportStart(song)
+	// 上报开始播放（直播流使用合成负数 ID，不上报）
+	if song.Id > 0 {
+		p.reporter.ReportStart(song)
+	}
 
 	go notify.Notify(notify.NotifyContent{
 		Title:     "正在播放: " + song.Name,
@@ -386,7 +397,7 @@ func (p *Player) NextSong(manual bool) {
 	// 尝试获取下一首歌曲
 	song, err := p.playlistManager.NextSong(manual)
 	if err != nil {
-		slog.Error("Get next song error", slog.Any("err", err), slog.String("play_mode", p.playlistManager.GetPlayModeName()))
+		slog.Error("Get next song error", slog.Any("err", err), slog.String("play_mode", p.playlistManager.GetPlayMode().Name()))
 		return
 	}
 

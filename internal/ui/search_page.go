@@ -10,10 +10,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/util"
 	"github.com/go-musicfox/netease-music/service"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
@@ -29,6 +29,7 @@ const (
 	StUser       SearchType = 1002
 	StLyric      SearchType = 1006
 	StRadio      SearchType = 1009
+	StVoicelist  SearchType = 2000 // handled by the voicelist search API
 )
 
 const PageTypeSearch model.PageType = "search"
@@ -212,13 +213,33 @@ func (s *SearchPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 
 func (s *SearchPage) enterHandler() (model.Page, tea.Cmd) {
 	if len(s.wordsInput.Value()) <= 0 {
-		s.tips = util.SetFgStyle(model.T(MsgSearchKeywordRequired), lipgloss.BrightRed)
+		s.tips = style.FG(model.T(MsgSearchKeywordRequired), lipgloss.BrightRed)
 		return s, nil
 	}
 	loading := model.NewLoading(s.netease.MustMain(), s.menuTitle)
 	loading.DisplayNotOnlyOnMain()
 	loading.Start()
 	defer loading.Complete()
+
+	if s.searchType == StVoicelist {
+		page, code := ne.SearchVoicelists(s.wordsInput.Value(), 0, ne.VoicelistSearchPageSize)
+		switch code {
+		case _struct.Success:
+			s.result = page.Items
+			s.netease.MustMain().EnterMenu(nil, nil)
+		case _struct.NetworkError:
+			s.tips = style.FG(model.T(MsgSearchNetworkError), lipgloss.BrightRed)
+			return s, tickSearch(time.Nanosecond)
+		case _struct.UnknownError:
+			s.tips = style.FG(model.T(MsgSearchUnknownError), lipgloss.BrightRed)
+			return s, tickSearch(time.Nanosecond)
+		default:
+			s.tips = style.FG(model.T(MsgVoicelistSearchFailed), lipgloss.BrightRed)
+			return s, tickSearch(time.Nanosecond)
+		}
+		s.Reset()
+		return s.netease.MustMain(), s.netease.Tick(time.Nanosecond)
+	}
 
 	var (
 		code     float64
@@ -234,10 +255,10 @@ func (s *SearchPage) enterHandler() (model.Page, tea.Cmd) {
 	codeType := _struct.CheckCode(code)
 	switch codeType {
 	case _struct.UnknownError:
-		s.tips = util.SetFgStyle(model.T(MsgSearchUnknownError), lipgloss.BrightRed)
+		s.tips = style.FG(model.T(MsgSearchUnknownError), lipgloss.BrightRed)
 		return s, tickSearch(time.Nanosecond)
 	case _struct.NetworkError:
-		s.tips = util.SetFgStyle(model.T(MsgSearchNetworkError), lipgloss.BrightRed)
+		s.tips = style.FG(model.T(MsgSearchNetworkError), lipgloss.BrightRed)
 		return s, tickSearch(time.Nanosecond)
 	case _struct.Success:
 		s.result = response

@@ -1,3 +1,4 @@
+// Package playlist manages playback queues, play modes and snapshot state.
 package playlist
 
 import (
@@ -333,11 +334,7 @@ func (pm *playlistManager) SaveState() error {
 	defer pm.mu.RUnlock()
 
 	// 创建播放列表快照
-	snapshot := storage.PlayerSnapshot{
-		CurSongIndex:     pm.currentIndex,
-		Playlist:         pm.playlist,
-		PlaylistUpdateAt: time.Now(),
-	}
+	snapshot := storage.NewPlayerSnapshot(pm.currentIndex, pm.playlist, time.Now())
 
 	// 保存到存储
 	table := storage.NewTable()
@@ -378,9 +375,9 @@ func (pm *playlistManager) LoadState() error {
 		return err
 	}
 
-	// 恢复播放列表状态
-	pm.currentIndex = snapshot.CurSongIndex
-	pm.playlist = snapshot.Playlist
+	// 恢复播放列表状态。旧快照可能包含依赖临时直链的条目（直播/音乐电台），
+	// 其 URL 不随快照持久化，恢复后无法播放，直接丢弃。
+	pm.playlist, pm.currentIndex = restorePlaylist(snapshot.Playlist, snapshot.CurSongIndex)
 
 	// 通知播放模式播放列表已变化
 	if pm.playMode != nil {
@@ -388,6 +385,27 @@ func (pm *playlistManager) LoadState() error {
 	}
 
 	return nil
+}
+
+// restorePlaylist drops entries that cannot be played after a restart: live
+// radio uses synthetic negative ids and DIFM/direct entries rely on URLs that
+// are not persisted.
+func restorePlaylist(playlist []structs.Song, curIndex int) ([]structs.Song, int) {
+	restored := make([]structs.Song, 0, len(playlist))
+	nextIndex := 0
+	for i, song := range playlist {
+		if song.Id <= 0 || song.DirectURL != "" {
+			continue
+		}
+		if i == curIndex {
+			nextIndex = len(restored)
+		}
+		restored = append(restored, song)
+	}
+	if len(restored) == 0 {
+		nextIndex = 0
+	}
+	return restored, nextIndex
 }
 
 // saveStateAsync 异步保存状态，避免阻塞主线程
@@ -399,12 +417,7 @@ func (pm *playlistManager) saveStateAsync() {
 
 	// 创建播放列表快照
 	pm.mu.RLock()
-	snapshot := storage.PlayerSnapshot{
-		CurSongIndex:     pm.currentIndex,
-		Playlist:         make([]structs.Song, len(pm.playlist)),
-		PlaylistUpdateAt: time.Now(),
-	}
-	copy(snapshot.Playlist, pm.playlist)
+	snapshot := storage.NewPlayerSnapshot(pm.currentIndex, pm.playlist, time.Now())
 	pm.mu.RUnlock()
 
 	// 保存到存储，添加错误处理
