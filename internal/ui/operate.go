@@ -661,6 +661,9 @@ func appendSongsToCurPlaylist(n *Netease, addToNext bool) {
 			if ok, _ := subSm.BeforeEnterMenuHook()(n.Main()); !ok {
 				return nil
 			}
+			if !prepareSongsForPlayback(subSm, main) {
+				return nil
+			}
 			appendSongs = subSm.Songs()
 		default:
 			return nil

@@ -4,9 +4,10 @@ import (
 	"fmt"
 
 	"github.com/anhoder/foxful-cli/model"
-	"github.com/go-musicfox/netease-music/service"
 
+	"github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/utils/notify"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
@@ -35,11 +36,11 @@ func (m *RanksMenu) MenuViews() []model.MenuItem {
 }
 
 func (m *RanksMenu) SubMenu(_ *model.App, index int) model.Menu {
-	if index >= len(m.ranks) {
+	if index < 0 || index >= len(m.ranks) {
 		return nil
 	}
 
-	return NewPlaylistDetailMenu(m.baseMenu, m.ranks[index].Id)
+	return NewRankDetailMenu(m.baseMenu, m.ranks[index].Id)
 }
 
 func (m *RanksMenu) BeforeEnterMenuHook() model.Hook {
@@ -48,21 +49,34 @@ func (m *RanksMenu) BeforeEnterMenuHook() model.Hook {
 			return true, nil
 		}
 
-		rankListService := service.ToplistService{}
-		code, response := rankListService.Toplist()
-		codeType := _struct.CheckCode(code)
-		if codeType != _struct.Success {
+		ranks, code := netease.FetchRanks()
+		if code == _struct.NeedLogin {
+			page, _ := m.netease.ToLoginPage(EnterMenuCallback(main))
+			return false, page
+		}
+		if code != _struct.Success {
+			notifyRankLoadFailed()
 			return false, nil
 		}
 
 		var menus []model.MenuItem
-		m.ranks = _struct.GetRanks(response)
+		m.ranks = ranks
 		for _, rank := range m.ranks {
-			frequency := fmt.Sprintf("[%s]", rank.Frequency)
+			var frequency string
+			if rank.Frequency != "" {
+				frequency = fmt.Sprintf("[%s]", rank.Frequency)
+			}
 			menus = append(menus, model.MenuItem{Title: _struct.ReplaceSpecialStr(rank.Name), Subtitle: frequency})
 		}
 		m.menus = menus
+		if len(m.ranks) == 0 {
+			notify.Notify(notify.NotifyContent{Title: model.T(MsgRankEmpty), Level: notify.ToastWarning})
+		}
 
 		return true, nil
 	}
+}
+
+func notifyRankLoadFailed() {
+	notify.Notify(notify.NotifyContent{Title: model.T(MsgRankLoadFailed), Level: notify.ToastError})
 }

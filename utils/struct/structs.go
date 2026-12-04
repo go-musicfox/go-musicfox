@@ -423,18 +423,6 @@ func GetSongsOfDjHoursRank(data []byte) (list []structs.Song) {
 	return
 }
 
-// GetRanks 获取排行榜
-func GetRanks(data []byte) (list []structs.Rank) {
-
-	_, _ = jsonparser.ArrayEach(data, func(value []byte, dataType jsonparser.ValueType, offset int, err error) {
-		if rank, err := structs.NewRankFromJson(value); err == nil {
-			list = append(list, rank)
-		}
-	}, "list")
-
-	return
-}
-
 // GetSongsOfCloud 获取云盘的歌曲
 func GetSongsOfCloud(data []byte) (list []structs.Song) {
 	_, _ = jsonparser.ArrayEach(data, func(value []byte, dataType jsonparser.ValueType, offset int, err error) {

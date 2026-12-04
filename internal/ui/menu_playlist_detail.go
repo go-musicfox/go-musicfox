@@ -17,6 +17,7 @@ type PlaylistDetailMenu struct {
 	menus      []model.MenuItem
 	songs      []structs.Song
 	playlistId int64
+	rank       *rankPagination
 }
 
 func NewPlaylistDetailMenu(base baseMenu, playlistId int64) *PlaylistDetailMenu {
@@ -48,6 +49,9 @@ func (m *PlaylistDetailMenu) SubMenu(_ *model.App, _ int) model.Menu {
 
 func (m *PlaylistDetailMenu) BeforeEnterMenuHook() model.Hook {
 	return func(main *model.Main) (bool, model.Page) {
+		if m.rank != nil {
+			return m.loadRank(main, true)
+		}
 		codeType, songs := netease.FetchSongsOfPlaylist(m.playlistId, configs.AppConfig.Player.ShowAllSongsOfPlaylist)
 		if codeType == _struct.NeedLogin {
 			page, _ := m.netease.ToLoginPage(EnterMenuCallback(main))

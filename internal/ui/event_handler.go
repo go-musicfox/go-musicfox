@@ -369,6 +369,13 @@ func playOrToggle(netease *Netease, selectedIndex int) {
 		return
 	}
 
+	if me, ok := menu.(SongsMenu); ok {
+		if !prepareSongsForPlayback(me, main) {
+			return
+		}
+		songs = me.Songs()
+	}
+
 	newPlaylist := make([]structs.Song, len(songs))
 	copy(newPlaylist, songs)
 	_ = player.playlistManager.Initialize(selectedIndex, newPlaylist)
