@@ -75,6 +75,9 @@ const (
 	MsgOperationCacheCleared     model.MessageID = "operation.cache.cleared"
 	MsgOperationCacheClearFailed model.MessageID = "operation.cache.clear_failed"
 
+	MsgIntelligenceEmpty  model.MessageID = "intelligence.empty"
+	MsgIntelligenceFailed model.MessageID = "intelligence.failed"
+
 	MsgMenuCurrentPlaylist    model.MessageID = "menu.current_playlist"
 	MsgMenuSimilarSongs       model.MessageID = "menu.similar_songs"
 	MsgMenuMyPlaylists        model.MessageID = "menu.my_playlists"
@@ -150,6 +153,27 @@ const (
 	MsgStylePreferenceNeedLogin model.MessageID = "style.preference.need_login"
 	MsgStyleRecommendHint       model.MessageID = "style.recommend.hint"
 	MsgStylePreferenceHint      model.MessageID = "style.preference.hint"
+
+	MsgRankEmpty      model.MessageID = "rank.empty"
+	MsgRankLoadFailed model.MessageID = "rank.load_failed"
+
+	MsgSymbolCheckTitle      model.MessageID = "symbol.check.title"
+	MsgSymbolCheckStart      model.MessageID = "symbol.check.start"
+	MsgSymbolCheckIntro      model.MessageID = "symbol.check.intro"
+	MsgSymbolCheckPreset     model.MessageID = "symbol.check.preset"
+	MsgSymbolCheckUse        model.MessageID = "symbol.check.use"
+	MsgSymbolCheckClose      model.MessageID = "symbol.check.close"
+	MsgSymbolCheckSaved      model.MessageID = "symbol.check.saved"
+	MsgSymbolCheckSaveFailed model.MessageID = "symbol.check.save_failed"
+	MsgSymbolCheckSummary    model.MessageID = "symbol.check.summary"
+	MsgSymbolCheckHidden     model.MessageID = "symbol.check.hidden"
+	MsgSymbolCheckSpace      model.MessageID = "symbol.check.space"
+	MsgSymbolCheckGuide      model.MessageID = "symbol.check.guide"
+	MsgSymbolCheckSample     model.MessageID = "symbol.check.sample"
+	MsgSymbolCheckColumn     model.MessageID = "symbol.check.column"
+	MsgSymbolCheckCustom     model.MessageID = "symbol.check.custom"
+	MsgSymbolCheckDefault    model.MessageID = "symbol.check.default"
+	MsgSymbolCheckEntryHint  model.MessageID = "symbol.check.entry_hint"
 
 	MsgBroadcastLoadFailed      model.MessageID = "broadcast.load_failed"
 	MsgBroadcastEmpty           model.MessageID = "broadcast.empty"
@@ -292,6 +316,9 @@ var zhMessages = map[model.MessageID]string{
 	MsgOperationCacheCleared:     "缓存已清除",
 	MsgOperationCacheClearFailed: "清除缓存失败",
 
+	MsgIntelligenceEmpty:  "我喜欢的音乐为空，请先收藏歌曲再开启心动模式",
+	MsgIntelligenceFailed: "开启心动模式失败，请稍后重试",
+
 	MsgMenuCurrentPlaylist:    "当前播放列表",
 	MsgMenuSimilarSongs:       "相似歌曲",
 	MsgMenuMyPlaylists:        "我的歌单",
@@ -363,6 +390,27 @@ var zhMessages = map[model.MessageID]string{
 	MsgStylePreferenceFailed:    "曲风偏好保存失败",
 	MsgStylePreferenceNeedLogin: "请先登录后再设置曲风偏好",
 	MsgStyleRecommendHint:       "右键设置曲风",
+
+	MsgRankEmpty:      "暂无榜单内容",
+	MsgRankLoadFailed: "榜单加载失败，请重试",
+
+	MsgSymbolCheckTitle:      "符号显示自检",
+	MsgSymbolCheckStart:      "进行自检",
+	MsgSymbolCheckIntro:      "请目视检查方框、缺字和错位；程序无法检测终端字体覆盖。",
+	MsgSymbolCheckPreset:     "当前字符集：%s",
+	MsgSymbolCheckUse:        "使用 %s",
+	MsgSymbolCheckClose:      "关闭",
+	MsgSymbolCheckSaved:      "已应用并保存 %s",
+	MsgSymbolCheckSaveFailed: "符号预设保存失败",
+	MsgSymbolCheckSummary:    "约束校验：%d 项通过 / %d 项异常；%d 项主题覆写",
+	MsgSymbolCheckHidden:     "隐藏",
+	MsgSymbolCheckSpace:      "空白",
+	MsgSymbolCheckGuide:      "图标异常可试 unicode；仍错位可试 ascii。下方按钮切换并保存，关闭不会修改字符集。",
+	MsgSymbolCheckSample:     "播放与网格参考（竖线应上下对齐）",
+	MsgSymbolCheckColumn:     "| 配置键 | 符号 | 列宽 | 来源 |",
+	MsgSymbolCheckCustom:     "主题覆写",
+	MsgSymbolCheckDefault:    "内置",
+	MsgSymbolCheckEntryHint:  "右键菜单底部可打开完整自检",
 
 	MsgBroadcastLoadFailed:      "广播加载失败",
 	MsgBroadcastEmpty:           "暂无广播",
