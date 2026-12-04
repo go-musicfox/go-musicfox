@@ -1,6 +1,8 @@
 package configs
 
 import (
+	"time"
+
 	"github.com/go-musicfox/netease-music/service"
 
 	"github.com/anhoder/foxful-cli/symbol"
@@ -263,7 +265,7 @@ type DesktopLyricsConfig struct {
 	SpectrumHeight    float64 `koanf:"spectrumHeight"`    // 频谱区域高度（像素）
 	SpectrumBarCount  int     `koanf:"spectrumBarCount"`  // 频段数量（≤64）
 	SpectrumBarGap    float64 `koanf:"spectrumBarGap"`    // 频段间距（像素）
-	SpectrumFPS       int     `koanf:"spectrumFPS"`       // 刷新帧率
+	SpectrumFPS       int     `koanf:"spectrumFPS"`       // Independent refresh rate (1–60, default 30).
 	SpectrumOpacity   float64 `koanf:"spectrumOpacity"`   // 频谱整体透明度
 	SpectrumStyle     string  `koanf:"spectrumStyle"`     // 样式："bar"(默认) / "mirror"
 	SpectrumColorLow  string  `koanf:"spectrumColorLow"`  // 低频颜色（hex）
@@ -293,6 +295,15 @@ type CoverConfig struct {
 type PprofConfig struct {
 	// pprof 端口
 	Port int `koanf:"port"`
+}
+
+// SpectrumInterval returns the desktop spectrum refresh interval, capped at 60 FPS.
+func (c DesktopLyricsConfig) SpectrumInterval() time.Duration {
+	fps := c.SpectrumFPS
+	if fps <= 0 {
+		fps = 30
+	}
+	return time.Second / time.Duration(min(fps, 60))
 }
 
 // SpectrumEffectiveHeight 返回有效频谱高度（启用时 > 0）

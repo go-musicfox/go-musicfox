@@ -31,15 +31,9 @@ type Controller interface {
 	// currentTimeMs is the current playback position in milliseconds.
 	// playing controls whether YRC highlight time may advance between updates.
 	Update(curLine, nextLine LyricLine, currentIndex int, currentTimeMs int64, playing bool)
-	// UpdateSpectrum updates the spectrum visualization with the latest FFT frame.
-	// Called periodically by the player to keep the spectrum in sync with audio.
-	UpdateSpectrum(frame player.SpectrumFrame)
-	// UpdateRawSamples provides raw PCM time-domain samples for waveform/oscilloscope rendering.
-	UpdateRawSamples(snap player.RawSampleFrame)
-	// SetSpectrumAvailable notifies the controller whether the current player supports
-	// spectrum visualization. When false, the desktop lyrics window does not reserve
-	// space for spectrum bars even if SpectrumEnabled is true in config.
-	SetSpectrumAvailable(available bool)
+	// SetSpectrumProvider binds the audio source for independent spectrum refreshes.
+	// A nil provider removes the spectrum area and stops refreshing it.
+	SetSpectrumProvider(provider player.SpectrumProvider)
 	Close()
 }
 

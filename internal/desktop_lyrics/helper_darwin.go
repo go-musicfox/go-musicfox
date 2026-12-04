@@ -29,16 +29,17 @@ var (
 	sel_windowDidMove         = objc.RegisterName("windowDidMove:")
 	sel_persistWindowPosition = objc.RegisterName("persistWindowPosition")
 	sel_clearWindowMoving     = objc.RegisterName("clearWindowMoving")
-	sel_syncSpectrumAvailable = objc.RegisterName("syncSpectrumAvailable")
+	sel_syncSpectrumProvider  = objc.RegisterName("syncSpectrumProvider")
+	sel_spectrumTick          = objc.RegisterName("spectrumTick")
 
 	// LyricsDragView mouse event selectors.
-	sel_mouseDown        = objc.RegisterName("mouseDown:")
-	sel_mouseDragged     = objc.RegisterName("mouseDragged:")
-	sel_mouseUp          = objc.RegisterName("mouseUp:")
-	sel_locationInWindow = objc.RegisterName("locationInWindow")
-	sel_convertPoint     = objc.RegisterName("convertPoint:fromView:")
-	sel_hitTest          = objc.RegisterName("hitTest:")
-	sel_addSublayer      = objc.RegisterName("addSublayer:")
+	sel_mouseDown              = objc.RegisterName("mouseDown:")
+	sel_mouseDragged           = objc.RegisterName("mouseDragged:")
+	sel_mouseUp                = objc.RegisterName("mouseUp:")
+	sel_locationInWindow       = objc.RegisterName("locationInWindow")
+	sel_convertPoint           = objc.RegisterName("convertPoint:fromView:")
+	sel_hitTest                = objc.RegisterName("hitTest:")
+	sel_addSublayer            = objc.RegisterName("addSublayer:")
 	sel_mouseDownCanMoveWindow = objc.RegisterName("mouseDownCanMoveWindow")
 
 	sel_performSelectorOnMainThread = objc.RegisterName("performSelectorOnMainThread:withObject:waitUntilDone:")
@@ -69,7 +70,8 @@ func init() {
 			{Cmd: sel_windowDidMove, Fn: handleWindowDidMove},
 			{Cmd: sel_persistWindowPosition, Fn: handlePersistWindowPosition},
 			{Cmd: sel_clearWindowMoving, Fn: handleClearWindowMoving},
-			{Cmd: sel_syncSpectrumAvailable, Fn: handleSyncSpectrumAvailable},
+			{Cmd: sel_syncSpectrumProvider, Fn: handleSyncSpectrumProvider},
+			{Cmd: sel_spectrumTick, Fn: handleSpectrumTick},
 		},
 	)
 	if err != nil {
@@ -197,10 +199,15 @@ func handleClearWindowMoving(id objc.ID, cmd objc.SEL) {
 	}
 }
 
-func handleSyncSpectrumAvailable(id objc.ID, cmd objc.SEL) {
+func handleSyncSpectrumProvider(id objc.ID, cmd objc.SEL) {
 	if ctrl := getDispatchCtrl(); ctrl != nil {
-		ctrl.ensureSpectrumLayers()
-		ctrl.layoutContent(true)
+		ctrl.syncSpectrumProvider()
+	}
+}
+
+func handleSpectrumTick(id objc.ID, cmd objc.SEL) {
+	if ctrl := getDispatchCtrl(); ctrl != nil {
+		ctrl.doSpectrumTick()
 	}
 }
 

@@ -60,7 +60,7 @@ func (*osxPlayer) Spectrum() SpectrumFrame {
 	return SpectrumFrame{}
 }
 
-func (*osxPlayer) RawSamples() RawSampleFrame {
+func (*osxPlayer) RawSamples(_ RawSampleFrame) RawSampleFrame {
 	return RawSampleFrame{}
 }
 

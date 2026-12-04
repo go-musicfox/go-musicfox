@@ -126,10 +126,11 @@ type darwinController struct {
 	visible bool
 	closed  bool
 
-	// spectrumAvailable tracks whether the current player engine supports
-	// spectrum visualization (only osxPlayer on macOS). When false, the window
-	// does not reserve space for spectrum even if SpectrumEnabled is true.
-	spectrumAvailable bool
+	// The provider and render buffers are owned by the AppKit main thread.
+	spectrumProvider        player.SpectrumProvider
+	pendingSpectrumProvider player.SpectrumProvider
+	spectrumAnimating       bool
+	nextSpectrumAt          time.Time
 
 	pendingMu               sync.Mutex
 	pendingCurLine          LyricLine
@@ -175,14 +176,12 @@ type darwinController struct {
 	nextFrameAt   time.Time // scheduled deadline of the next animation frame
 
 	// GPU spectrum visualization (Core Animation CALayer sublayers of bgView.layer)
-	spectrumBars      []cocoa.CALayer       // one CALayer per frequency band (bar/mirror style)
-	spectrumLineLayer cocoa.CAShapeLayer    // shape layer for line/curve style
-	spectrumLinePath  cocoa.NSBezierPath    // reusable bezier path for building the curve
-	spectrumFrame     player.SpectrumFrame  // latest FFT frame (immutable snapshot)
-	spectrumMu        sync.Mutex            // guards spectrumFrame
-	rawSamples        player.RawSampleFrame // latest raw PCM snapshot for waveform style
-	rawSampleMu       sync.Mutex            // guards rawSamples
-	dragOverlay       cocoa.NSView          // transparent overlay for mouse event capture
+	spectrumBars      []cocoa.CALayer    // one CALayer per frequency band (bar/mirror style)
+	spectrumLineLayer cocoa.CAShapeLayer // shape layer for line/curve style
+	spectrumLinePath  cocoa.NSBezierPath // reusable bezier path for building the curve
+	spectrumFrame     player.SpectrumFrame
+	rawSamples        player.RawSampleFrame
+	dragOverlay       cocoa.NSView // transparent overlay for mouse event capture
 	// Fire style: peak dots with acceleration falloff.
 	firePeakDots []cocoa.CALayer // small circle per band for peak indicator
 	firePeaks    [64]float64     // peak height per band (0–1)
@@ -224,20 +223,99 @@ func newController(cfg configs.DesktopLyricsConfig) Controller {
 // isSpectrumActive returns true when both the user has enabled spectrum in config
 // and the current player actually supports spectrum visualization.
 func (c *darwinController) isSpectrumActive() bool {
-	return c.cfg.SpectrumEnabled && c.spectrumAvailable
+	return c.cfg.SpectrumEnabled && c.spectrumProvider != nil
 }
 
-// SetSpectrumAvailable is called by the UI layer to inform the controller
-// whether the current player engine supports spectrum data.
-func (c *darwinController) SetSpectrumAvailable(available bool) {
-	if c.spectrumAvailable == available {
+// SetSpectrumProvider changes the audio source on the AppKit main thread.
+func (c *darwinController) SetSpectrumProvider(provider player.SpectrumProvider) {
+	c.pendingMu.Lock()
+	if c.closed {
+		c.pendingMu.Unlock()
 		return
 	}
-	c.spectrumAvailable = available
-	if c.closed || c.window.ID == 0 || c.currentWinW == 0 {
+	c.pendingSpectrumProvider = provider
+	c.pendingMu.Unlock()
+	dispatchAsync(sel_syncSpectrumProvider)
+}
+
+func (c *darwinController) syncSpectrumProvider() {
+	c.pendingMu.Lock()
+	closed := c.closed
+	provider := c.pendingSpectrumProvider
+	c.pendingMu.Unlock()
+	if closed {
 		return
 	}
-	dispatchAsync(sel_syncSpectrumAvailable)
+	wasActive := c.isSpectrumActive()
+	c.spectrumProvider = provider
+	if c.isSpectrumActive() && len(c.spectrumBars) == 0 && c.spectrumLineLayer.ID == 0 {
+		c.ensureSpectrumLayers()
+	}
+	if wasActive != c.isSpectrumActive() {
+		c.layoutContent(true)
+		cocoa.CATransaction_Begin()
+		cocoa.CATransaction_SetDisableActions(true)
+		opacity := float32(0)
+		if c.isSpectrumActive() {
+			opacity = 1
+		}
+		for _, bar := range c.spectrumBars {
+			bar.SetOpacity(opacity)
+		}
+		for _, dot := range c.firePeakDots {
+			dot.SetOpacity(opacity)
+		}
+		if c.spectrumLineLayer.ID != 0 {
+			c.spectrumLineLayer.SetOpacity(opacity)
+		}
+		cocoa.CATransaction_Commit()
+	}
+	c.syncSpectrumAnimation()
+}
+
+func (c *darwinController) spectrumShouldAnimate() bool {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	return !c.closed && c.visible && c.pendingPlaying && c.isSpectrumActive()
+}
+
+func (c *darwinController) stopSpectrumAnimation() {
+	c.spectrumAnimating = false
+	c.nextSpectrumAt = time.Time{}
+	cancelScheduled(sel_spectrumTick)
+}
+
+func (c *darwinController) syncSpectrumAnimation() {
+	if !c.spectrumShouldAnimate() {
+		c.stopSpectrumAnimation()
+		return
+	}
+	if !c.spectrumAnimating {
+		c.spectrumAnimating = true
+		c.doSpectrumTick()
+	}
+}
+
+func (c *darwinController) doSpectrumTick() {
+	if !c.spectrumShouldAnimate() {
+		c.stopSpectrumAnimation()
+		return
+	}
+	c.spectrumFrame = c.spectrumProvider.Spectrum()
+	if c.cfg.SpectrumStyle == "waveform" {
+		c.rawSamples = c.spectrumProvider.RawSamples(c.rawSamples)
+	}
+	c.renderSpectrum()
+	interval := c.cfg.SpectrumInterval()
+	now := time.Now()
+	if c.nextSpectrumAt.IsZero() {
+		c.nextSpectrumAt = now
+	}
+	c.nextSpectrumAt = c.nextSpectrumAt.Add(interval)
+	if !c.nextSpectrumAt.After(now) {
+		c.nextSpectrumAt = now.Add(interval)
+	}
+	scheduleAfter(sel_spectrumTick, c.nextSpectrumAt.Sub(now).Seconds())
 }
 
 // ensureSpectrumLayers creates the CALayer sublayers for spectrum visualization.
@@ -616,6 +694,7 @@ func (c *darwinController) doShow() {
 	c.pendingMu.Lock()
 	c.visible = true
 	c.pendingMu.Unlock()
+	c.syncSpectrumAnimation()
 }
 
 func (c *darwinController) doHide() {
@@ -629,6 +708,7 @@ func (c *darwinController) doHide() {
 	c.pendingMu.Lock()
 	c.visible = false
 	c.pendingMu.Unlock()
+	c.stopSpectrumAnimation()
 }
 
 func (c *darwinController) doClose() {
@@ -642,6 +722,7 @@ func (c *darwinController) doClose() {
 	c.animating = false
 	c.pendingMu.Unlock()
 	cancelScheduled(sel_scrollTick)
+	c.stopSpectrumAnimation()
 	cancelScheduled(sel_persistWindowPosition)
 
 	for i := range c.labels {
@@ -713,6 +794,7 @@ func (c *darwinController) doUpdateText() {
 	timeMs := c.pendingTimeMs
 	playing := c.pendingPlaying
 	c.pendingMu.Unlock()
+	c.syncSpectrumAnimation()
 
 	activeColor, inactiveColor := c.lyricColors()
 
@@ -732,9 +814,6 @@ func (c *darwinController) doUpdateText() {
 		if hasTrans != c.needLargeHeight {
 			c.needLargeHeight = hasTrans
 			c.layoutContent(true)
-		}
-		if c.isSpectrumActive() {
-			c.renderSpectrum()
 		}
 		return
 	}
@@ -772,9 +851,6 @@ func (c *darwinController) doUpdateText() {
 	if hasTrans != c.needLargeHeight {
 		c.needLargeHeight = hasTrans
 		c.layoutContent(true)
-	}
-	if c.isSpectrumActive() {
-		c.renderSpectrum()
 	}
 }
 
@@ -1491,12 +1567,9 @@ func catmullRomToCubicBezier(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y float64) (cp
 	return
 }
 
-// renderSpectrum updates all CALayer bar frames and colors from the latest spectrum data.
-// Must be called on the main thread (from doUpdateText).
+// renderSpectrum updates only spectrum layers on the AppKit main thread.
 func (c *darwinController) renderSpectrum() {
-	c.spectrumMu.Lock()
 	frame := c.spectrumFrame
-	c.spectrumMu.Unlock()
 
 	isLine := c.cfg.SpectrumStyle == "line"
 	isWaveform := c.cfg.SpectrumStyle == "waveform"
@@ -1922,9 +1995,7 @@ func (c *darwinController) renderWaveform(
 	padding, availableW, maxH float64,
 	r, g, b float64, opacityCg cocoa.CGFloat,
 ) {
-	c.rawSampleMu.Lock()
 	snap := c.rawSamples
-	c.rawSampleMu.Unlock()
 
 	if snap.Count < 2 {
 		return
@@ -2115,39 +2186,6 @@ func (c *darwinController) Update(curLine, nextLine LyricLine, currentIndex int,
 	c.pendingPlaying = playing
 	c.pendingMu.Unlock()
 
-	dispatchAsync(sel_updateText)
-}
-
-func (c *darwinController) UpdateSpectrum(frame player.SpectrumFrame) {
-	if c == nil {
-		return
-	}
-	c.spectrumMu.Lock()
-	c.spectrumFrame = frame
-	c.spectrumMu.Unlock()
-	// Trigger a main-thread render (reuse the existing updateText path)
-	c.pendingMu.Lock()
-	if c.closed || c.window.ID == 0 || !c.visible {
-		c.pendingMu.Unlock()
-		return
-	}
-	c.pendingMu.Unlock()
-	dispatchAsync(sel_updateText)
-}
-
-func (c *darwinController) UpdateRawSamples(snap player.RawSampleFrame) {
-	if c == nil || c.cfg.SpectrumStyle != "waveform" {
-		return
-	}
-	c.rawSampleMu.Lock()
-	c.rawSamples = snap
-	c.rawSampleMu.Unlock()
-	c.pendingMu.Lock()
-	if c.closed || c.window.ID == 0 || !c.visible {
-		c.pendingMu.Unlock()
-		return
-	}
-	c.pendingMu.Unlock()
 	dispatchAsync(sel_updateText)
 }
 

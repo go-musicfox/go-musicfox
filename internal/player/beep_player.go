@@ -82,8 +82,8 @@ func NewBeepPlayer() *beepPlayer {
 		p.gapless = newGaplessState()
 	}
 
-	if configs.AppConfig.Main.Visualizer.Enable || (configs.AppConfig.Main.Lyric.DesktopLyrics.SpectrumEnabled && desktopLyricsAvailable) {
-		p.spectrum = NewPCMAnalyzer(configs.AppConfig.Main.FrameRate.Interval())
+	if configs.AppConfig.Main.Visualizer.Enable || (configs.AppConfig.Main.Lyric.DesktopLyrics.Enable && configs.AppConfig.Main.Lyric.DesktopLyrics.SpectrumEnabled && desktopLyricsAvailable) {
+		p.spectrum = NewPCMAnalyzer(spectrumAnalysisInterval(configs.AppConfig.Main))
 	}
 
 	p.state.Store(uint32(types.Stopped))
@@ -675,9 +675,9 @@ func (p *beepPlayer) Spectrum() SpectrumFrame {
 	return p.spectrum.Spectrum()
 }
 
-func (p *beepPlayer) RawSamples() RawSampleFrame {
+func (p *beepPlayer) RawSamples(dst RawSampleFrame) RawSampleFrame {
 	if p.spectrum == nil {
 		return RawSampleFrame{}
 	}
-	return p.spectrum.RawSamples()
+	return p.spectrum.RawSamples(dst)
 }

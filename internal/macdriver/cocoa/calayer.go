@@ -24,10 +24,10 @@ var (
 	sel_setOpacity              = objc.RegisterName("setOpacity:")
 	sel_setContentsScale        = objc.RegisterName("setContentsScale:")
 	sel_layerNew                = objc.RegisterName("layer")
-	sel_layerShadowColor          = objc.RegisterName("setShadowColor:")
-	sel_layerShadowRadius         = objc.RegisterName("setShadowRadius:")
-	sel_layerShadowOpacity        = objc.RegisterName("setShadowOpacity:")
-	sel_layerShadowOffset         = objc.RegisterName("setShadowOffset:")
+	sel_layerShadowColor        = objc.RegisterName("setShadowColor:")
+	sel_layerShadowRadius       = objc.RegisterName("setShadowRadius:")
+	sel_layerShadowOpacity      = objc.RegisterName("setShadowOpacity:")
+	sel_layerShadowOffset       = objc.RegisterName("setShadowOffset:")
 )
 
 type CALayer struct {
@@ -64,7 +64,7 @@ func (l CALayer) SetFrame(x, y, w, h CGFloat) {
 }
 
 // SetOpacity sets the layer's opacity (0.0-1.0).
-func (l CALayer) SetOpacity(opacity CGFloat) {
+func (l CALayer) SetOpacity(opacity float32) {
 	l.Send(sel_setOpacity, opacity)
 }
 

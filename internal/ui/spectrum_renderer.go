@@ -178,6 +178,7 @@ func (l spectrumLayout) lines() int {
 // SpectrumRenderer draws an animated, height-responsive PCM spectrum.
 type SpectrumRenderer struct {
 	provider             player.SpectrumProvider
+	rawFrame             player.RawSampleFrame
 	progressLastWidth    float64
 	progressRamp         []color.Color
 	progressStyleGen     uint64 // style.StyleGeneration() at last ramp build
@@ -310,13 +311,15 @@ func (r *SpectrumRenderer) render(frame player.SpectrumFrame, width, height int)
 		}
 		return r.renderDot(frame, width, height)
 	case SpectrumStyleOscilloscope:
-		rawFrame := r.provider.RawSamples()
+		r.rawFrame = r.provider.RawSamples(r.rawFrame)
+		rawFrame := r.rawFrame
 		if configs.AppConfig.Main.Visualizer.OscilloscopeMode == "block" {
 			return r.renderOscilloscopeBlock(rawFrame, width, height)
 		}
 		return r.renderOscilloscopeBraille(rawFrame, width, height)
 	case SpectrumStyleVectorscope:
-		rawFrame := r.provider.RawSamples()
+		r.rawFrame = r.provider.RawSamples(r.rawFrame)
+		rawFrame := r.rawFrame
 		if configs.AppConfig.Main.Visualizer.VectorscopeMode == "block" {
 			return r.renderVectorscopeBlock(rawFrame, width, height)
 		}

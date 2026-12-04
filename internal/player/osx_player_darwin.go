@@ -50,8 +50,8 @@ func NewOsxPlayer() *osxPlayer {
 		volume:    100,
 	}
 	p.renderInterval = configs.AppConfig.Main.FrameRate.Interval()
-	if configs.AppConfig.Main.Visualizer.Enable || (configs.AppConfig.Main.Lyric.DesktopLyrics.SpectrumEnabled && desktopLyricsAvailable) {
-		p.spectrum = NewPCMAnalyzer(p.renderInterval)
+	if configs.AppConfig.Main.Visualizer.Enable || (configs.AppConfig.Main.Lyric.DesktopLyrics.Enable && configs.AppConfig.Main.Lyric.DesktopLyrics.SpectrumEnabled) {
+		p.spectrum = NewPCMAnalyzer(spectrumAnalysisInterval(configs.AppConfig.Main))
 	}
 
 	handler := playerHandler_new(p)
@@ -309,11 +309,11 @@ func (p *osxPlayer) Spectrum() SpectrumFrame {
 	return p.spectrum.Spectrum()
 }
 
-func (p *osxPlayer) RawSamples() RawSampleFrame {
+func (p *osxPlayer) RawSamples(dst RawSampleFrame) RawSampleFrame {
 	if p.spectrum == nil {
 		return RawSampleFrame{}
 	}
-	return p.spectrum.RawSamples()
+	return p.spectrum.RawSamples(dst)
 }
 
 func (p *osxPlayer) UpVolume() {

@@ -654,7 +654,7 @@ func (spectrumTestProvider) Spectrum() player.SpectrumFrame {
 	return player.SpectrumFrame{}
 }
 
-func (spectrumTestProvider) RawSamples() player.RawSampleFrame {
+func (spectrumTestProvider) RawSamples(player.RawSampleFrame) player.RawSampleFrame {
 	return player.RawSampleFrame{}
 }
 
@@ -758,8 +758,10 @@ type visualizerFrameProvider struct {
 	raw player.RawSampleFrame
 }
 
-func (p visualizerFrameProvider) Spectrum() player.SpectrumFrame    { return player.SpectrumFrame{} }
-func (p visualizerFrameProvider) RawSamples() player.RawSampleFrame { return p.raw }
+func (p visualizerFrameProvider) Spectrum() player.SpectrumFrame { return player.SpectrumFrame{} }
+func (p visualizerFrameProvider) RawSamples(player.RawSampleFrame) player.RawSampleFrame {
+	return p.raw
+}
 
 func assertVisualizerDimensions(t *testing.T, view string, width, height int, preset symbol.Preset) []string {
 	t.Helper()

@@ -218,7 +218,7 @@ spectrumHeight = 60
 spectrumBarCount = 64
 # 频段间距（像素，默认 1）
 spectrumBarGap = 1
-# 频谱刷新帧率（默认 30）
+# 桌面频谱独立刷新帧率（1-60，默认 30；不受 main.frameRate 限制）
 spectrumFPS = 30
 # 频谱渲染样式："bar" / "line" / "capsule" / "dot" / "mirror" / "waveform" / "fire" / "led" / "circular" / "ring_arc" / "ripple"
 spectrumStyle = "line"
@@ -248,7 +248,7 @@ neteaseCookie = ""
 # 主题文件存放于 embed/themes/（内置）和 ~/.config/go-musicfox/themes/（用户自定义）
 activeTheme = "Default"
 # Semantic symbol set: nerd-font (default, Nerd Font v3), unicode (no special font), ascii.
-# Preset changes apply after restart. The first-run symbol hint can switch to unicode immediately.
+# Manual preset edits apply after restart; the symbol diagnostics popup applies and saves immediately.
 # Theme files can override keys in [symbols] and [symbols.<preset>].
 symbolPreset = "nerd-font"
 # 是否在界面顶部显示标题

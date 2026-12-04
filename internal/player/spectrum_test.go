@@ -176,8 +176,9 @@ func TestPCMAnalyzerRawRingConcurrentReadWriteNoRace(t *testing.T) {
 		}
 	}()
 
+	var frame RawSampleFrame
 	for i := 0; i < 2000; i++ {
-		frame := analyzer.RawSamples()
+		frame = analyzer.RawSamples(frame)
 		if frame.Count > len(frame.SamplesL) {
 			t.Fatalf("RawSamples returned count %d > buffer %d", frame.Count, len(frame.SamplesL))
 		}
@@ -199,8 +200,9 @@ func TestPCMAnalyzerRawRingResetConcurrent(t *testing.T) {
 			consumer(44100, []float32{0.1, 0.2, 0.3}, nil)
 		}
 	}()
+	var frame RawSampleFrame
 	for i := 0; i < 200; i++ {
-		_ = analyzer.RawSamples()
+		frame = analyzer.RawSamples(frame)
 	}
 	<-done
 }

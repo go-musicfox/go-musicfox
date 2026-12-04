@@ -15,9 +15,7 @@ func (stubController) Show()                                         {}
 func (stubController) Hide()                                         {}
 func (stubController) IsVisible() bool                               { return false }
 func (stubController) Update(_, _ LyricLine, _ int, _ int64, _ bool) {}
-func (stubController) UpdateSpectrum(_ player.SpectrumFrame)         {}
-func (stubController) UpdateRawSamples(_ player.RawSampleFrame)      {}
-func (stubController) SetSpectrumAvailable(_ bool)                   {}
+func (stubController) SetSpectrumProvider(_ player.SpectrumProvider) {}
 func (stubController) Close()                                        {}
 
 // newController returns a stub on non-macOS platforms. Enable check is handled

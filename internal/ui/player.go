@@ -121,6 +121,10 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 	ctx, p.cancel = context.WithCancel(context.Background())
 
 	p.Player = player.NewPlayerFromConfig()
+	if dl := n.DesktopLyrics(); dl != nil {
+		provider, _ := p.Player.(player.SpectrumProvider)
+		dl.SetSpectrumProvider(provider)
+	}
 	var gaplessTransitions <-chan player.GaplessTransition
 	if gapless, ok := p.Player.(player.GaplessPlayer); ok {
 		gaplessTransitions = gapless.GaplessTransitionChan()
@@ -783,19 +787,5 @@ func (p *Player) updateDesktopLyrics() {
 		}
 	case types.Stopped:
 		dl.Hide()
-	}
-
-	// Notify desktop lyrics whether the current player supports spectrum.
-	// When false, the desktop lyrics window does not reserve background space
-	// for spectrum bars even if SpectrumEnabled is true in config.
-	_, hasSpectrum := p.Player.(player.SpectrumProvider)
-	dl.SetSpectrumAvailable(hasSpectrum)
-
-	// Pass spectrum data to desktop lyrics for GPU visualization
-	if state == types.Playing || state == types.Paused {
-		if provider, ok := p.Player.(player.SpectrumProvider); ok {
-			dl.UpdateSpectrum(provider.Spectrum())
-			dl.UpdateRawSamples(provider.RawSamples())
-		}
 	}
 }

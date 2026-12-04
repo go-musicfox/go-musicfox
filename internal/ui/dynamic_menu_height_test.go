@@ -11,8 +11,10 @@ import (
 
 type silentSpectrumProvider struct{}
 
-func (silentSpectrumProvider) Spectrum() player.SpectrumFrame    { return player.SpectrumFrame{} }
-func (silentSpectrumProvider) RawSamples() player.RawSampleFrame { return player.RawSampleFrame{} }
+func (silentSpectrumProvider) Spectrum() player.SpectrumFrame { return player.SpectrumFrame{} }
+func (silentSpectrumProvider) RawSamples(player.RawSampleFrame) player.RawSampleFrame {
+	return player.RawSampleFrame{}
+}
 
 func TestDynamicMenuBottomHeightCountsEnabledComponents(t *testing.T) {
 	previousConfig := configs.AppConfig
