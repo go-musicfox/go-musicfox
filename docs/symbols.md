@@ -36,13 +36,20 @@ primary = "#EA403F"
 - 写 `" "`：显示一格空白。
 - 多字符普通符号完整显示，不截取首个字符；动作图标按最大图标宽度对齐，返回按钮、播放栏和评论按实际显示宽度计算命中区域。
 - 同一主题的明暗变体共用符号定义。切换主题同步更新符号；切换到未配置符号的主题恢复对应内置预设，不继承上一个主题的覆写。
-- 编辑磁盘上的主题文件后重启加载；手动修改预设也在重启后生效。以 `nerd-font` 首次启动时的一次性提示可直接点「切换为 unicode」，立即生效并写回配置。
+- 编辑磁盘上的主题文件或手动修改预设后重启加载。「符号显示自检」Markdown 弹窗可查看完整符号目录与显示列宽，底部按钮切换字符集并保存，立即生效；关闭不修改配置，保存失败保留原预设。
 
 旧式进度条、频谱字符留空时继承；明暗主题分隔符省略时继承，显式 `""` 时隐藏。
 
 完整示例见 [`utils/filex/embed/themes/default.toml`](../utils/filex/embed/themes/default.toml)，其中列出所有符号配置键，默认不启用覆写。
 
 配置范围仅限 musicfox 与 foxful-cli 自身的展示。Glamour 的 Markdown 装饰、bubbles 内部帮助分隔符与 spinner、huh 内部加载图标、Lipgloss table 内部省略号保持依赖默认值，不支持主题覆写。共享键仅影响调用方明确读取它的展示点，例如 `spinnerFrames` 只影响 foxful-cli 启动动画，不修改依赖 spinner；`ellipsis` 不修改依赖表格内部省略号。ASCII 模式不强制转换这些依赖内部字符。
+
+## 符号显示自检
+
+首次启动提示仅提供「进行自检」按钮；该按钮和右键菜单底部的「符号显示自检」打开与帮助相同的 Markdown 弹窗，不增加主菜单项。上下键、PageUp / PageDown、Home / End 或鼠标滚轮浏览内容，Tab / 左右键选择底部字符集按钮，Enter 确认；也可鼠标点击。Esc / q 关闭。
+
+弹窗展示当前字符集的主题符号、隐藏/空白状态、程序计算的列宽、与内置预设不同的覆写值，以及播放图标和网格参考。点击「使用 nerd-font」「使用 unicode」或「使用 ascii」后切换并保存，弹窗刷新显示结果；自动校验只检查字符与网格约束，字体缺字和实际字宽仍需目视确认。切换预设不影响歌曲名等用户内容或依赖内部符号。
+
 
 ## 类型与校验
 
@@ -63,6 +70,8 @@ ASCII 模式的最终有效符号必须全部为可打印 ASCII。公共表若�
 边框、进度条、滚动条和频谱是真正的终端单元网格，不能用 `"##"` 替换一个单元。动画序列 `spinnerFrames = "|/-\\"` 表示四帧，不表示一个四字符图标。普通图标没有这项限制，例如 `menuSelection = "[选中]"`、`back = "<< 返回"`、`favorite = "♥♥"`。
 
 `qrDark` / `qrLight` 用于 ASCII 全高二维码，`qrFull` / `qrBlank`、`qrUpper` / `qrLower` 用于 Unicode/Nerd Font 压缩二维码。改变这些字符会影响实际扫码对比度，建议保留默认值。频谱字符与二维码字符独立。
+
+一起听状态栏按房间类型使用 `togetherDouble` / `togetherMulti`，后接在线人数。Nerd Font 预设分别使用 `md-account_multiple` / `fa-users`；两项均支持主题覆写与隐藏，不影响分享操作的 `share` 图标。
 
 ## 完整语义目录
 
@@ -186,3 +195,5 @@ ASCII 模式的最终有效符号必须全部为可打印 ASCII。公共表若�
 | `scrollDown` | 多字符文本，可隐藏 |
 | `tabNotchLeft` | 单显示列 |
 | `tabNotchRight` | 单显示列 |
+| `togetherDouble` | 多字符文本，可隐藏 |
+| `togetherMulti` | 多字符文本，可隐藏 |
