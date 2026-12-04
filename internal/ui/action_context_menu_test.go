@@ -37,14 +37,17 @@ func TestBuildGroupItems(t *testing.T) {
 
 func TestGenericContextMenuItemsExcludePlaybackControls(t *testing.T) {
 	items := appendContextMenuGlobalItems(nil, false)
-	if len(items) != 2 {
-		t.Fatalf("empty-playlist generic item count = %d, want refresh + switchTheme", len(items))
+	if len(items) != 3 {
+		t.Fatalf("empty-playlist generic item count = %d, want refresh + switchTheme + symbolCheck", len(items))
 	}
 	if got, want := items[0].ID, "generic:refresh"; got != want {
 		t.Fatalf("first generic item ID = %q, want %q", got, want)
 	}
 	if got, want := items[1].ID, "generic:switchTheme"; got != want {
 		t.Fatalf("second generic item ID = %q, want %q", got, want)
+	}
+	if got := items[len(items)-1]; got.ID != "generic:symbolCheck" || got.Navigate {
+		t.Fatalf("last utility should open symbol popup without page navigation: %+v", got)
 	}
 
 	withPlaylist := appendContextMenuGlobalItems(nil, true)

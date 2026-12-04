@@ -19,9 +19,8 @@ import (
 const (
 	// nerdFontHintTimeout is only used when mouse events are disabled: the
 	// notification is then undismissable, so it must not persist forever.
-	nerdFontHintTimeout   = 15 * time.Second
-	nerdFontHintUnicodeID = "switch-symbol-unicode"
-	nerdFontHintASCIIID   = "switch-symbol-ascii"
+	nerdFontHintTimeout = 15 * time.Second
+	nerdFontHintOpenID  = "open-symbol-check"
 
 	nerdFontHintHead        = "图标显示异常？"
 	nerdFontHintInstruction = "把 theme.symbolPreset 改为 unicode 或 ascii"
@@ -63,60 +62,62 @@ func (n *Netease) maybeNotifyNerdFontHint(table kvStore, loading time.Duration) 
 		slog.Warn("persist nerd-font hint state failed", slogx.Error(err))
 	}
 
-	app := n.App
 	time.AfterFunc(max(loading, time.Second), func() {
-		spec := model.NotificationSpec{
-			Level:   model.NotificationInfo,
-			Title:   "符号显示自检",
-			Message: nerdFontHintMessage(app.WindowWidth()),
-		}
-		// The close button and action buttons are mouse-only. Keep the hint
-		// until the user closes it when mouse events are available; otherwise
-		// fall back to a timeout so it cannot block the screen forever.
-		if configs.AppConfig != nil && configs.AppConfig.Main.EnableMouseEvent {
-			spec.Actions = []model.NotificationAction{
-				{ID: nerdFontHintUnicodeID, Label: "切换为 unicode"},
-				{ID: nerdFontHintASCIIID, Label: "切换为 ascii"},
-			}
-			spec.OnAction = func(result model.NotificationActionResult) {
-				switch result.ActionID {
-				case nerdFontHintUnicodeID:
-					n.switchSymbolPreset(symbol.Unicode)
-				case nerdFontHintASCIIID:
-					n.switchSymbolPreset(symbol.ASCII)
-				}
-			}
-		} else {
-			spec.Timeout = nerdFontHintTimeout
-		}
-		app.Notify(spec)
+		n.App.Notify(n.nerdFontHintSpec())
 	})
+}
+
+func (n *Netease) nerdFontHintSpec() model.NotificationSpec {
+	spec := model.NotificationSpec{
+		Level:   model.NotificationInfo,
+		Title:   model.T(MsgSymbolCheckTitle),
+		Message: nerdFontHintMessage(n.WindowWidth()) + "\n" + model.T(MsgSymbolCheckEntryHint),
+	}
+	if configs.AppConfig != nil && configs.AppConfig.Main.EnableMouseEvent {
+		spec.Actions = []model.NotificationAction{
+			{ID: nerdFontHintOpenID, Label: model.T(MsgSymbolCheckStart)},
+		}
+		spec.OnAction = func(result model.NotificationActionResult) {
+			if result.ActionID == nerdFontHintOpenID {
+				showSymbolCheckPopup(n)
+			}
+		}
+	} else {
+		spec.Timeout = nerdFontHintTimeout
+	}
+	return spec
 }
 
 // switchSymbolPreset applies a preset at runtime and persists it. It mirrors the
 // theme switch path so the active theme's symbol overrides are resolved for the
 // new preset and both the global and app-scoped style sets are republished.
-func (n *Netease) switchSymbolPreset(preset symbol.Preset) {
+func (n *Netease) switchSymbolPreset(preset symbol.Preset) error {
+	if _, err := resolveSymbolCheckPreset(preset); err != nil {
+		return err
+	}
+	if err := configs.SetTOMLValue(mfoxapp.ConfigFilePath(), []string{"theme", "symbolPreset"}, string(preset)); err != nil {
+		n.App.Notify(model.NotificationSpec{
+			Level: model.NotificationWarning, Title: model.T(MsgSymbolCheckSaveFailed),
+			Message: err.Error(), Timeout: 8 * time.Second,
+		})
+		return err
+	}
 	symbol.SetPreset(preset)
 	if configs.AppConfig != nil {
 		configs.AppConfig.Theme.SymbolPreset = preset
 	}
-
 	registry := configs.CurrentThemeRegistry()
 	syncActiveThemePair(n.App, registry)
 	if ss := registry.CurrentStyleSet(style.HasDarkBackground()); ss != nil {
 		style.SetStyleSet(*ss)
 		n.App.SetStyleSet(*ss)
+	} else {
+		ss := style.CurrentStyleSet()
+		ss.Symbols = symbol.Current()
+		style.SetStyleSet(ss)
+		n.App.SetStyleSet(ss)
 	}
 	n.Rerender(true)
 
-	if err := configs.SetTOMLValue(mfoxapp.ConfigFilePath(), []string{"theme", "symbolPreset"}, string(preset)); err != nil {
-		slog.Warn("persist symbol preset failed", "preset", preset, slogx.Error(err))
-		n.App.Notify(model.NotificationSpec{
-			Level:   model.NotificationWarning,
-			Title:   "符号预设保存失败",
-			Message: "本次运行已切换，重启后会恢复",
-			Timeout: 8 * time.Second,
-		})
-	}
+	return nil
 }

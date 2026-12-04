@@ -161,6 +161,9 @@ func handleGenericContextAction(n *Netease, a *model.App, id string) (model.Page
 		}
 	}
 	switch id {
+	case "generic:symbolCheck":
+		showSymbolCheckPopup(n)
+		return nil, a.RerenderCmd(true)
 	case "generic:refresh":
 		main.RefreshMenuWithLoading()
 		return nil, nil

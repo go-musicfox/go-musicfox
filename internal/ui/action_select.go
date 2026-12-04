@@ -281,6 +281,7 @@ func genericContextMenuItems() []model.ContextMenuItem {
 	return []model.ContextMenuItem{
 		{ID: "generic:refresh", Label: actionIconPrefix(symbol.Refresh) + "刷新当前列表"},
 		{ID: "generic:switchTheme", Label: actionIconPrefix(symbol.Controls) + "切换主题"},
+		{ID: "generic:symbolCheck", Label: actionIconPrefix(symbol.Info) + model.T(MsgSymbolCheckTitle)},
 	}
 }
 
@@ -288,7 +289,7 @@ func appendContextMenuGlobalItems(items []model.ContextMenuItem, hasPlaylist boo
 	if hasPlaylist {
 		items = append(items, buildGenericGroupItems(len(items) > 0)...)
 	}
-	// 「刷新当前列表」作为独立菜单项追加到末尾（无分组、无缩进）。
+	// Global utilities stay at the bottom, after resource and playback actions.
 	if len(items) > 0 {
 		items = append(items, model.ContextMenuItem{Separator: true})
 	}
