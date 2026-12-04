@@ -220,7 +220,7 @@ func (p *CommentInputPage) View(a *model.App) string {
 	p.submitStartX = p.inputStartX
 	submitView := p.submit
 	if p.hoveredSubmit {
-		submitView = themeButtonHoverView(pageSubmitText())
+		submitView = themeButtonHoverView(pageSubmitText(), true)
 	}
 	p.submitEndX = p.submitStartX + lipgloss.Width(submitView) - 1
 	write(submitView)

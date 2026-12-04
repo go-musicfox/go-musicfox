@@ -341,7 +341,7 @@ func (s *SearchPage) View(a *model.App) string {
 	s.submitStartX = max(0, main.MenuStartColumn())
 	submitButtonView := s.submitButton
 	if s.hoveredSubmit {
-		submitButtonView = pageButtonHoverView(pageSubmitText())
+		submitButtonView = pageButtonHoverView(pageSubmitText(), true)
 	}
 	s.submitEndX = s.submitStartX + lipgloss.Width(submitButtonView) - 1
 	write(submitButtonView)

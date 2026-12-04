@@ -10,6 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
+	"github.com/anhoder/foxful-cli/style"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/anhoder/foxful-cli/symbol"
@@ -427,6 +429,75 @@ func TestPreferenceSelectionAlignsAcrossPresets(t *testing.T) {
 		}
 		if got := lipgloss.Width(strings.TrimSuffix(selected, "tag")); got != stylePreferenceArrowIndent() {
 			t.Errorf("%s overflow arrow indent=%d, tag prefix=%d", preset, stylePreferenceArrowIndent(), got)
+		}
+	}
+}
+
+func TestPreferenceHoverKeepsTabsAndTagsInPlace(t *testing.T) {
+	previous := style.CurrentStyleSet()
+	t.Cleanup(func() { style.SetStyleSet(previous) })
+	page := &StylePreferencePage{
+		categories: []ne.StyleRecommendCategory{
+			{Name: "曲风", Tags: []ne.StyleRecommendTag{{TagID: 1, Name: "tag"}}},
+			{Name: "语种"},
+		},
+		hoveredTab: 1,
+		hoveredTag: 0,
+	}
+	for _, color := range []string{"#12AB34", "#CB4567"} {
+		ss := previous
+		ss.MenuItemHover = lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Background(lipgloss.Color("#142536")).Underline(true).Bold(false)
+		ss.SelectedItem = lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Underline(true)
+		ss.Muted = ss.Muted.Underline(true)
+		style.SetStyleSet(ss)
+		for _, active := range []int{0, 1} {
+			page.active = active
+			view := page.tabsView(0, 80)
+			x := visibleColumnContaining(t, view, 0, "语种")
+			cell := formStyledScreen(view).CellAt(x, 0)
+			assertCellForeground(t, cell, lipgloss.Color(color))
+			if cell.Style.Underline != uv.UnderlineNone {
+				t.Fatalf("active=%d hovered tab retained theme underline: %v", active, cell)
+			}
+		}
+		page.active = 0
+		for _, selected := range [][]int64{nil, {1}} {
+			page.selected = selected
+			view := page.tagRowView(0, 1)
+			screen := formStyledScreen(view)
+			for x := range lipgloss.Width(view) {
+				if cell := screen.CellAt(x, 0); cell != nil && cell.Style.Underline != uv.UnderlineNone {
+					t.Fatalf("selected=%v hovered tag retained theme underline: %v", selected, cell)
+				}
+			}
+			x := visibleColumnContaining(t, view, 0, "tag")
+			cell := screen.CellAt(x, 0)
+			assertCellForeground(t, cell, lipgloss.Color(color))
+			if len(selected) == 0 && (cell.Style.Attrs&uv.AttrBold != 0 || !colorsEqual(cell.Style.Bg, lipgloss.Color("#142536"))) {
+				t.Fatalf("tag hover discarded theme weight/background: %v", cell)
+			}
+		}
+	}
+}
+
+func TestPageBackHoverAlwaysSignalsNavigation(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	previous := style.CurrentStyleSet()
+	t.Cleanup(func() { style.SetStyleSet(previous) })
+	page := NewSearchPage(n)
+	page.backBtnHovered = true
+	for _, color := range []string{"#12AB34", "#CB4567"} {
+		ss := previous
+		ss.BackButtonHover = lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Background(lipgloss.Color("#142536")).Underline(false).Bold(false)
+		style.SetStyleSet(ss)
+		view := page.View(app)
+		cell := formStyledScreen(view).CellAt(page.backBtnStartX, page.backBtnRowY)
+		assertCellForeground(t, cell, lipgloss.Color(color))
+		if cell.Style.Underline != uv.UnderlineSingle {
+			t.Fatalf("back hover underline=%v, want navigation underline", cell.Style.Underline)
+		}
+		if cell.Style.Attrs&uv.AttrBold != 0 || !colorsEqual(cell.Style.Bg, lipgloss.Color("#142536")) {
+			t.Fatalf("back hover discarded theme weight/background: %v", cell)
 		}
 	}
 }

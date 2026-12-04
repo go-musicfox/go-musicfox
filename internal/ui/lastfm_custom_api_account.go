@@ -294,15 +294,15 @@ func (l *LastfmCustomApiPage) View(a *model.App) string {
 	l.buttonsRowY = lineCount
 	submitButtonView := l.submitButton
 	if l.hoveredButton == 0 {
-		submitButtonView = pageButtonHoverView(pageSubmitText())
+		submitButtonView = pageButtonHoverView(pageSubmitText(), false)
 	}
 	reloadButtonView := l.reloadButton
 	if l.hoveredButton == 1 {
-		reloadButtonView = pageButtonHoverView(l.reloadText)
+		reloadButtonView = pageButtonHoverView(l.reloadText, false)
 	}
 	clearButtonView := l.clearButton
 	if l.hoveredButton == 2 {
-		clearButtonView = pageButtonHoverView(l.clearText)
+		clearButtonView = pageButtonHoverView(l.clearText, false)
 	}
 	buttonGap := "    "
 	l.submitStartX = l.inputStartX

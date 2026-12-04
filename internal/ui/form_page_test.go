@@ -20,6 +20,7 @@ import (
 	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 )
 
 func TestStandaloneFormsUseLocalizedSubmitText(t *testing.T) {
@@ -236,9 +237,151 @@ func TestHoveredInputsHaveNoUnderline(t *testing.T) {
 	}
 }
 
-func TestActiveButtonsUsePrimaryColor(t *testing.T) {
+func TestHoveredInputsClearThemeUnderlineAndPreserveStyle(t *testing.T) {
+	for _, focused := range []bool{false, true} {
+		for _, value := range []string{"", "hover"} {
+			input := textinput.New()
+			input.SetWidth(20)
+			input.Prompt = "> "
+			input.Placeholder = "placeholder"
+			input.SetValue(value)
+			styles := pageInputStyles()
+			decorated := lipgloss.NewStyle().Underline(true).Bold(true).Background(lipgloss.Color("#123456"))
+			styles.Focused.Text = decorated
+			styles.Focused.Prompt = decorated
+			styles.Focused.Placeholder = decorated
+			styles.Blurred = styles.Focused
+			input.SetStyles(styles)
+			if focused {
+				input.Focus()
+			}
+			for _, render := range []func(textinput.Model, bool) string{pageInputView, themeInputView} {
+				screen := formStyledScreen(render(input, true))
+				for _, x := range []int{0, 3} {
+					cell := screen.CellAt(x, 0)
+					if cell == nil || cell.Style.Underline != uv.UnderlineNone {
+						t.Fatalf("focused=%v value=%q input hover retained underline: %v", focused, value, cell)
+					}
+					if cell.Style.Attrs&uv.AttrBold == 0 || !colorsEqual(cell.Style.Bg, lipgloss.Color("#123456")) {
+						t.Fatalf("input hover discarded theme weight/background: %v", cell)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestFormHoverNavigationUsesCurrentTheme(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	previous := style.CurrentStyleSet()
+	t.Cleanup(func() { style.SetStyleSet(previous) })
+	search := NewSearchPage(n)
+	login := NewLoginPage(n)
+	login.webviewAvailable = true
+	lastfm := NewLastfmAuthPage(n)
+	api := newLastfmCustomApiPage(n)
+	comment := NewCommentInputPage(n, CommentTarget{}, nil)
+	preference := NewStylePreferencePage(n, nil, ne.StyleRecommendConfig{
+		Categories: []ne.StyleRecommendCategory{{ID: 1, Name: "曲风", Tags: []ne.StyleRecommendTag{{TagID: 1, Name: "tag"}}}},
+		CategoryID: 1,
+	})
+	tests := []struct {
+		name     string
+		navigate bool
+		render   func() (string, string)
+	}{
+		{"search results", true, func() (string, string) {
+			search.hoveredSubmit = true
+			return search.View(app), pageSubmitText()
+		}},
+		{"account login", true, func() (string, string) {
+			login.tabs.SetActive(tabAccount)
+			login.hoveredButton = 0
+			return login.View(app), pageSubmitText()
+		}},
+		{"cookie login", true, func() (string, string) {
+			login.tabs.SetActive(tabCookie)
+			login.hoveredButton = 0
+			return login.View(app), pageSubmitText()
+		}},
+		{"QR login", true, func() (string, string) {
+			login.tabs.SetActive(tabAccount)
+			login.hoveredButton = 1
+			return login.View(app), login.qrButtonTextByStep()
+		}},
+		{"web login", true, func() (string, string) {
+			login.hoveredButton = 2
+			return login.View(app), model.T(MsgLoginWebviewButton)
+		}},
+		{"LastFM account", true, func() (string, string) {
+			lastfm.hoveredButton = 0
+			return lastfm.View(app), pageSubmitText()
+		}},
+		{"LastFM QR", true, func() (string, string) {
+			lastfm.hoveredButton = 1
+			return lastfm.View(app), lastfm.qrButtonTextByStep()
+		}},
+		{"LastFM browser URL", true, func() (string, string) {
+			lastfm.browserAuthStep = 0
+			lastfm.hoveredButton = 2
+			return lastfm.View(app), lastfm.browserButtonTextByStep()
+		}},
+		{"LastFM authorized return", true, func() (string, string) {
+			lastfm.browserAuthStep = 1
+			lastfm.hoveredButton = 2
+			return lastfm.View(app), lastfm.browserButtonTextByStep()
+		}},
+		{"API save", false, func() (string, string) {
+			api.hoveredButton = 0
+			return api.View(app), pageSubmitText()
+		}},
+		{"API reload", false, func() (string, string) {
+			api.hoveredButton = 1
+			return api.View(app), api.reloadText
+		}},
+		{"API clear", false, func() (string, string) {
+			api.hoveredButton = 2
+			return api.View(app), api.clearText
+		}},
+		{"comment submit", true, func() (string, string) {
+			comment.hoveredSubmit = true
+			return comment.View(app), pageSubmitText()
+		}},
+		{"preference save", true, func() (string, string) {
+			preference.saveHovered = true
+			return preference.View(app), model.T(MsgStylePreferenceSave)
+		}},
+	}
+	for _, color := range []string{"#12AB34", "#CB4567"} {
+		ss := previous
+		ss.Button = lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Background(lipgloss.Color("#142536")).Bold(false).Underline(true)
+		ss.SelectedItem = lipgloss.NewStyle().Foreground(lipgloss.Color("#887766"))
+		style.SetStyleSet(ss)
+		for _, test := range tests {
+			t.Run(color+"/"+test.name, func(t *testing.T) {
+				view, label := test.render()
+				row := visibleRowContaining(t, view, label, app.WindowHeight())
+				x := visibleColumnContaining(t, view, row, label)
+				cell := formStyledScreen(view).CellAt(x, row)
+				assertCellForeground(t, cell, lipgloss.Color(color))
+				want := uv.UnderlineNone
+				if test.navigate {
+					want = uv.UnderlineSingle
+				}
+				if cell.Style.Underline != want {
+					t.Fatalf("hover underline=%v, want %v", cell.Style.Underline, want)
+				}
+				if cell.Style.Attrs&uv.AttrBold != 0 || !colorsEqual(cell.Style.Bg, lipgloss.Color("#142536")) {
+					t.Fatalf("hover discarded theme weight/background: %v", cell)
+				}
+			})
+		}
+	}
+}
+
+func TestActiveButtonsUseThemeButtonColor(t *testing.T) {
 	app, netease := newFormPageTestApp(t)
-	want := util.GetPrimaryColor()
+	want := style.CurrentStyleSet().Button.GetForeground()
 
 	search := NewSearchPage(netease)
 	search.submitButton = pageSubmitButton(true)

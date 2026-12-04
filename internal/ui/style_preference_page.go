@@ -102,7 +102,7 @@ func stylePreferencePrimaryStyle() lipgloss.Style {
 
 func stylePreferenceButton(text string, hovered bool) string {
 	if hovered {
-		return themeButtonHoverView(text)
+		return themeButtonHoverView(text, true)
 	}
 	return themeButton(text, false)
 }
@@ -322,7 +322,6 @@ func (p *StylePreferencePage) tabsView(startX, maxWidth int) string {
 
 	var builder strings.Builder
 	x := startX
-	primary := stylePreferencePrimaryStyle()
 
 	for i, category := range p.categories {
 
@@ -330,7 +329,10 @@ func (p *StylePreferencePage) tabsView(startX, maxWidth int) string {
 		if i == p.active {
 			titleStyle = ss.SelectedItem
 		} else if i == p.hoveredTab {
-			titleStyle = primary
+			titleStyle = ss.MenuItemHover
+		}
+		if i == p.hoveredTab {
+			titleStyle = titleStyle.Underline(false)
 		}
 
 		label := pageSymbolPrefix(stylePreferenceCategoryKey(category.Name)) + category.Name
@@ -436,8 +438,15 @@ func (p *StylePreferencePage) tagRowView(index int, cursorTag int64) string {
 	textStyle := ss.MenuItem
 	if selected {
 		textStyle = primary.Bold(true)
-	} else if cursor || hovered {
+	} else if hovered {
+		textStyle = ss.MenuItemHover
+	} else if cursor {
 		textStyle = primary
+	}
+	if hovered {
+		selectorStyle = selectorStyle.Underline(false)
+		prefixStyle = prefixStyle.Underline(false)
+		textStyle = textStyle.Underline(false)
 	}
 
 	return selectorStyle.Render(selector) + prefixStyle.Render(prefix) + textStyle.Render(tag.Name)

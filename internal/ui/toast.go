@@ -61,7 +61,7 @@ func buildToastNotificationSpec(content notify.NotifyContent, level notify.Toast
 	}
 
 	url := content.Url
-	spec.Actions = []model.NotificationAction{{ID: toastOpenURLActionID, Label: content.ActionLabel}}
+	spec.Actions = []model.NotificationAction{{ID: toastOpenURLActionID, Label: content.ActionLabel, Navigate: true}}
 	spec.OnAction = func(result model.NotificationActionResult) {
 		if result.ActionID == toastOpenURLActionID {
 			_ = openURL(url)

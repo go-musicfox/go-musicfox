@@ -27,7 +27,7 @@ func TestCustomSymbolContextMenusFitAndPreserveText(t *testing.T) {
 		theme := style.DefaultDarkTheme()
 		theme.Symbols = set
 		style.SetStyleSet(style.NewStyleSet(theme))
-		items := buildGroupItems("song", "当前播放：「用户♥原文」", buildSongActions(nil, true), false)
+		items := buildGroupItems("song", "当前播放：「用户♥原文」", buildSongActions(&Netease{}, true), false)
 		items = appendContextMenuGlobalItems(items, true)
 		menu := &actionSymbolTestMenu{items: items}
 		app, _ := newFormPageTestApp(t, func(opts *model.Options) { opts.MainMenu = menu; opts.DarkTheme = theme; opts.LightTheme = theme })

@@ -165,7 +165,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 			icolor = heartUnlikedColor
 		}
 		heartBold := hoveredElement == PlaybarElementHeart
-		if heartBold && !isLike {
+		if heartBold {
 			icolor = hoverColor
 		}
 		addSegment(playbarFavoriteText(), icolor, false, heartBold)
@@ -185,18 +185,23 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		// 优先保留歌曲名，歌手名用剩余空间
 		songMaxWidth := max(0, availableWidth-prefixUsedWidth-1) // -1 for space between
 		songName = runewidth.Truncate(songName, songMaxWidth, "")
-		addSegment(songName, songColor, false, false)
+		songHovered := hoveredElement == PlaybarElementSongName
+		c := songColor
+		if songHovered {
+			c = hoverColor
+		}
+		addSegment(songName, c, songHovered, false)
 		addText(" ")
 
 		// 剩余空间全部给歌手名
 		artistMaxWidth := max(0, availableWidth-prefixUsedWidth-runewidth.StringWidth(songName)-1)
 		artistString = runewidth.Truncate(artistString, artistMaxWidth, "")
-		c := artistColor
+		c = artistColor
 		artistHovered := hoveredElement == PlaybarElementArtist
 		if artistHovered {
 			c = hoverColor
 		}
-		addSegment(artistString, c, false, false)
+		addSegment(artistString, c, artistHovered, false)
 	}
 
 	if main.CenterEverything() {

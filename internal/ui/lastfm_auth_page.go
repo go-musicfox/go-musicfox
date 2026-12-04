@@ -329,15 +329,15 @@ func (l *LastfmAuthPage) View(a *model.App) string {
 	l.buttonsRowY = lineCount
 	submitButtonView := l.submitButton
 	if l.hoveredButton == 0 {
-		submitButtonView = pageButtonHoverView(pageSubmitText())
+		submitButtonView = pageButtonHoverView(pageSubmitText(), true)
 	}
 	qrAuthButtonView := l.qrAuthButton
 	if l.hoveredButton == 1 {
-		qrAuthButtonView = pageButtonHoverView(l.qrButtonTextByStep())
+		qrAuthButtonView = pageButtonHoverView(l.qrButtonTextByStep(), true)
 	}
 	browserButtonView := l.browserButton
 	if l.hoveredButton == 2 {
-		browserButtonView = pageButtonHoverView(l.browserButtonTextByStep())
+		browserButtonView = pageButtonHoverView(l.browserButtonTextByStep(), true)
 	}
 
 	buttonGap := "    "
@@ -533,7 +533,7 @@ func (l *LastfmAuthPage) authByBrower() (model.Page, tea.Cmd) {
 		}
 		l.tips = util.SetFgStyle("请在浏览器中授权后继续，若未正确跳转，请更换认证方式", lipgloss.BrightBlue)
 		l.browserAuthStep++
-		l.browserButton = util.GetFocusedButton(l.browserButtonTextByStep())
+		l.browserButton = pageButton(l.browserButtonTextByStep(), true)
 		return l, nil
 	}
 

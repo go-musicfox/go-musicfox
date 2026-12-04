@@ -28,12 +28,13 @@ func TestSongInfoHoverDoesNotLeakANSISequences(t *testing.T) {
 	renderer := NewSongInfoRenderer(netease, state)
 
 	tests := []struct {
-		name    string
-		hovered PlaybarElement
-		want    string
+		name      string
+		hovered   PlaybarElement
+		want      string
+		navigates bool
 	}{
-		{name: "song name", hovered: PlaybarElementSongName, want: song.Name},
-		{name: "artist", hovered: PlaybarElementArtist, want: song.Artists[0].Name},
+		{name: "song name", hovered: PlaybarElementSongName, want: song.Name, navigates: true},
+		{name: "artist", hovered: PlaybarElementArtist, want: song.Artists[0].Name, navigates: true},
 		{name: "heart", hovered: PlaybarElementHeart, want: playbarFavoriteText()},
 	}
 	for _, tt := range tests {
@@ -53,8 +54,8 @@ func TestSongInfoHoverDoesNotLeakANSISequences(t *testing.T) {
 			if cell == nil {
 				t.Fatal("hovered text cell is missing")
 			}
-			if cell.Style.Underline != ansi.UnderlineNone {
-				t.Fatalf("hovered text underline = %v, want none", cell.Style.Underline)
+			if got := cell.Style.Underline != ansi.UnderlineNone; got != tt.navigates {
+				t.Fatalf("hovered text underline = %v, navigation=%v", cell.Style.Underline, tt.navigates)
 			}
 		})
 	}

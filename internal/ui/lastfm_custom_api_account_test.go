@@ -6,7 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
-	"github.com/anhoder/foxful-cli/util"
+	"github.com/anhoder/foxful-cli/style"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
@@ -72,8 +72,8 @@ func TestLastfmCustomAPIPageMouseControlsAndActiveStyles(t *testing.T) {
 			t.Fatalf("%s mouse pointer = %q, want pointer", label, page.mousePointer)
 		}
 		cell := formStyledScreen(page.View(app)).CellAt(x, buttonRow)
-		if cell == nil || cell.Style.Underline != uv.UnderlineSingle {
-			t.Fatalf("%s hover underline = %v, want single", label, cell)
+		if cell == nil || cell.Style.Underline != uv.UnderlineNone {
+			t.Fatalf("%s hover underline = %v, want none", label, cell)
 		}
 	}
 
@@ -85,7 +85,7 @@ func TestLastfmCustomAPIPageMouseControlsAndActiveStyles(t *testing.T) {
 	activeView := activePage.View(app)
 	activeButtonRow := visibleRowContaining(t, activeView, pageSubmitText(), app.WindowHeight())
 	activeSubmitX := visibleColumnContaining(t, activeView, activeButtonRow, pageSubmitText())
-	assertCellForeground(t, formStyledScreen(activeView).CellAt(activeSubmitX, activeButtonRow), util.GetPrimaryColor())
+	assertCellForeground(t, formStyledScreen(activeView).CellAt(activeSubmitX, activeButtonRow), style.CurrentStyleSet().Button.GetForeground())
 
 	_, _ = page.Update(tea.MouseClickMsg(tea.Mouse{X: visibleColumnContaining(t, view, buttonRow, pageSubmitText()), Y: buttonRow, Button: tea.MouseLeft}), app)
 	if !strings.Contains(ansi.Strip(page.tips), "请输入正确的 API 账号或密码") {

@@ -94,8 +94,9 @@ func (m *DailyStyleRecommendMenu) ContextMenuItems(a *model.App, index int) []mo
 		return items
 	}
 	preference := model.ContextMenuItem{
-		ID:    "style:daily_config",
-		Label: actionIconPrefix(symbol.Controls) + model.T(MsgStylePreference),
+		ID:       "style:daily_config",
+		Label:    actionIconPrefix(symbol.Controls) + model.T(MsgStylePreference),
+		Navigate: true,
 	}
 	return append([]model.ContextMenuItem{preference, {Separator: true}}, items...)
 }

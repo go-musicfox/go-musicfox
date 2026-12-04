@@ -8,7 +8,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/util"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
 
@@ -51,7 +50,7 @@ func pageBackButtonHit(windowWidth, startX, x int) bool {
 func pageBackButtonIcon(hovered bool) string {
 	ss := style.CurrentStyleSet()
 	if hovered {
-		return ss.BackButtonHover.Render(symbol.Get(symbol.Back))
+		return ss.BackButtonHover.Underline(true).Render(symbol.Get(symbol.Back))
 	}
 	return ss.BackButton.Render(symbol.Get(symbol.Back))
 }
@@ -82,10 +81,7 @@ func pageSubmitButton(focused bool) string {
 }
 
 func pageButton(text string, focused bool) string {
-	if focused {
-		return "[ " + util.GetPrimaryFontStyle(false).Render(text) + " ]"
-	}
-	return util.GetBlurredButton(text)
+	return themeButton(text, focused)
 }
 
 func pageInputStyles() textinput.Styles {
@@ -124,28 +120,30 @@ func pageInputView(input textinput.Model, hovered bool) string {
 	}
 
 	styles := input.Styles()
-	hoverStyle := themePrimaryStyle()
-	styles.Focused.Text = hoverStyle
-	styles.Focused.Prompt = hoverStyle
-	styles.Blurred.Text = hoverStyle
-	styles.Blurred.Prompt = hoverStyle
+	hoverColor := themePrimaryStyle().GetForeground()
+	styles.Focused.Text = styles.Focused.Text.Foreground(hoverColor).Underline(false)
+	styles.Focused.Prompt = styles.Focused.Prompt.Foreground(hoverColor).Underline(false)
+	styles.Focused.Suggestion = styles.Focused.Suggestion.Underline(false)
+	styles.Focused.Placeholder = styles.Focused.Placeholder.Underline(false)
+	styles.Blurred.Text = styles.Blurred.Text.Foreground(hoverColor).Underline(false)
+	styles.Blurred.Prompt = styles.Blurred.Prompt.Foreground(hoverColor).Underline(false)
+	styles.Blurred.Suggestion = styles.Blurred.Suggestion.Underline(false)
+	styles.Blurred.Placeholder = styles.Blurred.Placeholder.Underline(false)
 	input.SetStyles(styles)
 	return input.View()
 }
 
-func pageButtonHoverView(text string) string {
-	return "[ " + util.GetPrimaryFontStyle(true).Underline(true).Render(text) + " ]"
+func pageButtonHoverView(text string, navigate bool) string {
+	return themeButtonHoverView(text, navigate)
 }
 
-// themePrimaryStyle follows the active StyleSet instead of the legacy
-// util.PrimaryColor. Custom pages that need to adapt to theme files should use
-// these helpers rather than pageButton/pageInputStyles.
+// themePrimaryStyle follows the active StyleSet's input accent.
 func themePrimaryStyle() lipgloss.Style {
 	ss := style.CurrentStyleSet()
 	if fg := ss.SelectedItem.GetForeground(); fg != nil {
 		return lipgloss.NewStyle().Foreground(fg)
 	}
-	return util.GetPrimaryFontStyle(false)
+	return lipgloss.NewStyle().Foreground(ss.Button.GetForeground())
 }
 
 func themeButton(text string, focused bool) string {
@@ -157,8 +155,8 @@ func themeButton(text string, focused bool) string {
 	return "[ " + buttonStyle.Render(text) + " ]"
 }
 
-func themeButtonHoverView(text string) string {
-	return "[ " + style.CurrentStyleSet().Button.Underline(true).Render(text) + " ]"
+func themeButtonHoverView(text string, navigate bool) string {
+	return "[ " + style.CurrentStyleSet().Button.Underline(navigate).Render(text) + " ]"
 }
 
 func themeInputStyles() textinput.Styles {
@@ -180,17 +178,7 @@ func themeFocusInput(input *textinput.Model) {
 }
 
 func themeInputView(input textinput.Model, hovered bool) string {
-	if !hovered {
-		return input.View()
-	}
-	styles := input.Styles()
-	hoverStyle := themePrimaryStyle()
-	styles.Focused.Text = hoverStyle
-	styles.Focused.Prompt = hoverStyle
-	styles.Blurred.Text = hoverStyle
-	styles.Blurred.Prompt = hoverStyle
-	input.SetStyles(styles)
-	return input.View()
+	return pageInputView(input, hovered)
 }
 
 func themeErrorText(text string) string {

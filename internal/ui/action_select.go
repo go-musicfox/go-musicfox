@@ -12,6 +12,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/composer"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
 const actionMenuKey = "action_menu"
@@ -53,8 +54,9 @@ type ActionItem struct {
 	title  model.MenuItem
 	action func()
 	// menu   model.Menu
-	page  func() model.Page
-	group string
+	page     func() model.Page
+	group    string
+	navigate bool
 }
 
 type ActionMenu struct {
@@ -166,7 +168,8 @@ func actionItemsForMenu(n *Netease, from string, playing bool, selectedIndex int
 				page: func() model.Page {
 					return openCommentListPage(n, ne.CommentResourceAlbum, m.albumId, currentResourceName(n))
 				},
-				group: "nav",
+				group:    "nav",
+				navigate: true,
 			})
 		case *PlaylistDetailMenu:
 			actions = append(actions, ActionItem{
@@ -174,7 +177,8 @@ func actionItemsForMenu(n *Netease, from string, playing bool, selectedIndex int
 				page: func() model.Page {
 					return openCommentListPage(n, ne.CommentResourcePlaylist, m.playlistId, currentResourceName(n))
 				},
-				group: "nav",
+				group:    "nav",
+				navigate: true,
 			})
 		}
 	}
@@ -197,9 +201,10 @@ func actionItemsForMenu(n *Netease, from string, playing bool, selectedIndex int
 
 	if playing || canOpenInWeb(menu) {
 		actions = append(actions, ActionItem{
-			title:  model.MenuItem{Title: actionIconPrefix(symbol.ExternalLink) + "在网页打开"},
-			action: func() { openInWeb(n, isSelected, selectedIndex) },
-			group:  "share",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.ExternalLink) + "在网页打开"},
+			action:   func() { openInWeb(n, isSelected, selectedIndex) },
+			group:    "share",
+			navigate: true,
 		})
 	}
 
@@ -217,8 +222,9 @@ func buildGroupItems(prefix, headerTitle string, actions []ActionItem, leadSepar
 	items = append(items, model.ContextMenuItem{Header: true, Label: headerTitle})
 	for i, action := range actions {
 		items = append(items, model.ContextMenuItem{
-			ID:    prefix + ":" + strconv.Itoa(i),
-			Label: itemIndent + action.title.OriginString(),
+			ID:       prefix + ":" + strconv.Itoa(i),
+			Label:    itemIndent + action.title.OriginString(),
+			Navigate: action.navigate,
 		})
 	}
 	return items
@@ -292,13 +298,15 @@ func appendContextMenuGlobalItems(items []model.ContextMenuItem, hasPlaylist boo
 func buildPlaylistActions(n *Netease) []ActionItem {
 	items := []ActionItem{
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Favorite) + "收藏"},
-			page:  func() model.Page { return collectSelectedPlaylist(n, true) },
-			group: "subscribe",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Favorite) + "收藏"},
+			page:     func() model.Page { return collectSelectedPlaylist(n, true) },
+			group:    "subscribe",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		}, {
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Unfavorite) + "取消收藏"},
-			page:  func() model.Page { return collectSelectedPlaylist(n, false) },
-			group: "subscribe",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Unfavorite) + "取消收藏"},
+			page:     func() model.Page { return collectSelectedPlaylist(n, false) },
+			group:    "subscribe",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		}, {
 			title: model.MenuItem{Title: actionIconPrefix(symbol.Comment) + model.T(MsgCommentOpenPlaylist)},
 			page: func() model.Page {
@@ -308,7 +316,8 @@ func buildPlaylistActions(n *Netease) []ActionItem {
 				}
 				return openCommentListPage(n, ne.CommentResourcePlaylist, playlist.Id, playlist.Name)
 			},
-			group: "nav",
+			group:    "nav",
+			navigate: true,
 		},
 	}
 	return items
@@ -325,7 +334,8 @@ func buildAlbumActions(n *Netease) []ActionItem {
 				}
 				return openCommentListPage(n, ne.CommentResourceAlbum, album.Id, album.Name)
 			},
-			group: "nav",
+			group:    "nav",
+			navigate: true,
 		},
 	}
 }
@@ -333,14 +343,16 @@ func buildAlbumActions(n *Netease) []ActionItem {
 func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 	items := []ActionItem{
 		{
-			title:  model.MenuItem{Title: actionIconPrefix(symbol.Album) + "所属专辑"},
-			action: func() { goToAlbumOfSong(n, isSelected) },
-			group:  "nav",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Album) + "所属专辑"},
+			action:   func() { goToAlbumOfSong(n, isSelected) },
+			group:    "nav",
+			navigate: true,
 		},
 		{
-			title:  model.MenuItem{Title: actionIconPrefix(symbol.Artist) + "所属歌手"},
-			action: func() { goToArtistOfSong(n, isSelected) },
-			group:  "nav",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Artist) + "所属歌手"},
+			action:   func() { goToArtistOfSong(n, isSelected) },
+			group:    "nav",
+			navigate: true,
 		},
 		{
 			title: model.MenuItem{Title: actionIconPrefix(symbol.Comment) + model.T(MsgCommentOpenSong)},
@@ -351,27 +363,32 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 				}
 				return openCommentListPage(n, ne.CommentResourceSong, song.Id, song.Name)
 			},
-			group: "nav",
+			group:    "nav",
+			navigate: true,
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Favorite) + "收藏专辑"},
-			page:  func() model.Page { return subscribeAlbum(n, true, isSelected) },
-			group: "subscribe",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Favorite) + "收藏专辑"},
+			page:     func() model.Page { return subscribeAlbum(n, true, isSelected) },
+			group:    "subscribe",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Unfavorite) + "取消收藏专辑"},
-			page:  func() model.Page { return subscribeAlbum(n, false, isSelected) },
-			group: "subscribe",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Unfavorite) + "取消收藏专辑"},
+			page:     func() model.Page { return subscribeAlbum(n, false, isSelected) },
+			group:    "subscribe",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Favorite) + "收藏歌手"},
-			page:  func() model.Page { return subscribeArtist(n, true, isSelected) },
-			group: "subscribe",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Favorite) + "收藏歌手"},
+			page:     func() model.Page { return subscribeArtist(n, true, isSelected) },
+			group:    "subscribe",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Unfavorite) + "取消收藏歌手"},
-			page:  func() model.Page { return subscribeArtist(n, false, isSelected) },
-			group: "subscribe",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Unfavorite) + "取消收藏歌手"},
+			page:     func() model.Page { return subscribeArtist(n, false, isSelected) },
+			group:    "subscribe",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		},
 		{
 			title:  model.MenuItem{Title: actionIconPrefix(symbol.Download) + "下载"},
@@ -384,14 +401,16 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 			group:  "download",
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Like) + "添加到喜欢"},
-			page:  func() model.Page { return likeSong(n, true, isSelected) },
-			group: "like",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Like) + "添加到喜欢"},
+			page:     func() model.Page { return likeSong(n, true, isSelected) },
+			group:    "like",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Unlike) + "从喜欢移除"},
-			page:  func() model.Page { return likeSong(n, false, isSelected) },
-			group: "like",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Unlike) + "从喜欢移除"},
+			page:     func() model.Page { return likeSong(n, false, isSelected) },
+			group:    "like",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		},
 		{
 			title:  model.MenuItem{Title: actionIconPrefix(symbol.Dislike) + "标记为不喜欢"},
@@ -399,24 +418,28 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 			group:  "like",
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.AddToPlaylist) + "添加至歌单"},
-			page:  func() model.Page { return openAddSongToUserPlaylistMenu(n, isSelected, true) },
-			group: "playlist",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.AddToPlaylist) + "添加至歌单"},
+			page:     func() model.Page { return openAddSongToUserPlaylistMenu(n, isSelected, true) },
+			group:    "playlist",
+			navigate: true,
 		},
 		{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.RemoveFromPlaylist) + "从歌单移除"},
-			page:  func() model.Page { return openAddSongToUserPlaylistMenu(n, isSelected, false) },
-			group: "playlist",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.RemoveFromPlaylist) + "从歌单移除"},
+			page:     func() model.Page { return openAddSongToUserPlaylistMenu(n, isSelected, false) },
+			group:    "playlist",
+			navigate: true,
 		},
 		{
-			title:  model.MenuItem{Title: actionIconPrefix(symbol.Similar) + "相似的歌曲"},
-			action: func() { findSimilarSongs(n, isSelected) },
-			group:  "discover",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Similar) + "相似的歌曲"},
+			action:   func() { findSimilarSongs(n, isSelected) },
+			group:    "discover",
+			navigate: true,
 		},
 		{
-			title:  model.MenuItem{Title: actionIconPrefix(symbol.Search) + "搜索歌名"},
-			action: func() { searchSong(n, isSelected) },
-			group:  "discover",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Search) + "搜索歌名"},
+			action:   func() { searchSong(n, isSelected) },
+			group:    "discover",
+			navigate: true,
 		},
 	}
 	showLyricMark := !isSelected
@@ -427,9 +450,10 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 	}
 	if showLyricMark {
 		items = append(items, ActionItem{
-			title: model.MenuItem{Title: actionIconPrefix(symbol.Lyrics) + model.T(MsgLyricMarkTitle)},
-			page:  func() model.Page { return markCurrentLyric(n) },
-			group: "lyric",
+			title:    model.MenuItem{Title: actionIconPrefix(symbol.Lyrics) + model.T(MsgLyricMarkTitle)},
+			page:     func() model.Page { return markCurrentLyric(n) },
+			group:    "lyric",
+			navigate: _struct.CheckUserInfo(n.user) == _struct.NeedLogin,
 		})
 	}
 	return items

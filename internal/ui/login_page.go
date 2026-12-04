@@ -492,11 +492,11 @@ func (l *LoginPage) renderAccountLoginView(a *model.App, builder *strings.Builde
 	}
 	submitButtonView := l.submitButton
 	if l.hoveredButton == 0 {
-		submitButtonView = pageButtonHoverView(pageSubmitText())
+		submitButtonView = pageButtonHoverView(pageSubmitText(), true)
 	}
 	qrButtonView := l.qrLoginButton
 	if l.hoveredButton == 1 {
-		qrButtonView = pageButtonHoverView(l.qrButtonTextByStep())
+		qrButtonView = pageButtonHoverView(l.qrButtonTextByStep(), true)
 	}
 
 	submitW := lipgloss.Width(submitButtonView)
@@ -520,7 +520,7 @@ func (l *LoginPage) renderAccountLoginView(a *model.App, builder *strings.Builde
 	if l.webviewAvailable {
 		webviewButtonView := l.webviewLoginButton
 		if l.hoveredButton == 2 {
-			webviewButtonView = pageButtonHoverView(model.T(MsgLoginWebviewButton))
+			webviewButtonView = pageButtonHoverView(model.T(MsgLoginWebviewButton), true)
 		}
 		write(btnBlank)
 		// 网页登录按钮坐标
@@ -576,7 +576,7 @@ func (l *LoginPage) renderCookieLoginView(a *model.App, builder *strings.Builder
 	}
 	submitButtonView := l.submitButton
 	if l.hoveredButton == 0 {
-		submitButtonView = pageButtonHoverView(pageSubmitText())
+		submitButtonView = pageButtonHoverView(pageSubmitText(), true)
 	}
 
 	submitW := lipgloss.Width(submitButtonView)

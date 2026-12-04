@@ -1167,13 +1167,13 @@ func (p *CommentListPage) showActions(a *model.App, row int) {
 	if hasComment {
 		content = commentOneLine(comment.Content)
 		actions = append(actions,
-			model.PopupAction{ID: "detail", Label: model.T(MsgCommentActionDetail)},
-			model.PopupAction{ID: "reply", Label: model.T(MsgCommentReply)},
+			model.PopupAction{ID: "detail", Label: model.T(MsgCommentActionDetail), Navigate: true},
+			model.PopupAction{ID: "reply", Label: model.T(MsgCommentReply), Navigate: true},
 		)
 		if comment.Liked {
-			actions = append(actions, model.PopupAction{ID: "unlike", Label: model.T(MsgCommentUnlike)})
+			actions = append(actions, model.PopupAction{ID: "unlike", Label: model.T(MsgCommentUnlike), Navigate: _struct.CheckUserInfo(p.netease.user) == _struct.NeedLogin})
 		} else {
-			actions = append(actions, model.PopupAction{ID: "like", Label: model.T(MsgCommentLike)})
+			actions = append(actions, model.PopupAction{ID: "like", Label: model.T(MsgCommentLike), Navigate: _struct.CheckUserInfo(p.netease.user) == _struct.NeedLogin})
 		}
 		actions = append(actions, model.PopupAction{ID: "copy", Label: model.T(MsgCommentCopy)})
 		if p.isOwnComment(comment) {
