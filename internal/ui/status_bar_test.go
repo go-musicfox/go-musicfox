@@ -30,7 +30,8 @@ func TestFormatQueueAndQualityIncludesMusicfox(t *testing.T) {
 
 	statusTextStyle := style.CurrentStyleSet().StatusBarText
 	want := statusTextStyle.Foreground(util.GetPrimaryColor()).Render("musicfox") +
-		statusTextStyle.Render(" "+symbol.Get(symbol.Separator)+" [1/2] "+symbol.Get(symbol.Separator)+" 无损")
+		statusTextStyle.Render(" "+symbol.Get(symbol.Separator)+" ") + statusTextStyle.Render("[1/2]") +
+		statusTextStyle.Render(" "+symbol.Get(symbol.Separator)+" 无损")
 	if got := formatQueueAndQuality(player); got != want {
 		t.Fatalf("formatQueueAndQuality() = %q, want %q", got, want)
 	}
@@ -53,7 +54,8 @@ func TestFormatQueueAndQualityUsesThemeLogoColor(t *testing.T) {
 
 	statusTextStyle := style.CurrentStyleSet().StatusBarText
 	want := statusTextStyle.Foreground(logoColor).Render("musicfox") +
-		statusTextStyle.Render(" "+symbol.Get(symbol.Separator)+" [1/2] "+symbol.Get(symbol.Separator)+" 无损")
+		statusTextStyle.Render(" "+symbol.Get(symbol.Separator)+" ") + statusTextStyle.Render("[1/2]") +
+		statusTextStyle.Render(" "+symbol.Get(symbol.Separator)+" 无损")
 	if got := formatQueueAndQuality(player); got != want {
 		t.Fatalf("formatQueueAndQuality() = %q, want themed logo %q", got, want)
 	}

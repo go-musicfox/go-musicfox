@@ -639,6 +639,9 @@ func subscribeArtist(n *Netease, isSub bool, isSelected bool) model.Page {
 // appendSongsToCurPlaylist 添加歌曲到播放列表
 func appendSongsToCurPlaylist(n *Netease, addToNext bool) {
 	op := NewOperation(n, func(n *Netease) model.Page {
+		if n.blockLocalPlayback() {
+			return nil
+		}
 		main := n.MustMain()
 		menu := main.CurMenu()
 		selectedIndex := menu.RealDataIndex(main.SelectedIndex())
@@ -807,6 +810,9 @@ func addSongToUserPlaylist(n *Netease, isAdd bool) model.Page {
 // delSongFromPlaylist 从播放列表删除选中歌曲,仅在当前播放列表界面有效
 func delSongFromPlaylist(n *Netease) model.Page {
 	op := NewOperation(n, func(n *Netease) model.Page {
+		if n.blockLocalPlayback() {
+			return nil
+		}
 		main := n.MustMain()
 		menu, ok := main.CurMenu().(*CurPlaylist)
 		if !ok {
@@ -877,6 +883,10 @@ func clearSongCache(n *Netease) {
 func action(n *Netease, curPlaying bool) {
 	main := n.MustMain()
 	menu := main.CurMenu()
+	if queue, ok := menu.(*TogetherQueueMenu); ok && !curPlaying {
+		queue.Action(n.App, main.SelectedIndex())
+		return
+	}
 
 	menuKey := menu.GetMenuKey()
 	if menuKey == actionMenuKey {

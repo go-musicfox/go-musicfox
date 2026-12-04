@@ -42,7 +42,7 @@ func TestSymbolPresetPlaybarWidthsAndHitRegions(t *testing.T) {
 						if got := runewidth.StringWidth(line); got != width {
 							t.Fatalf("rendered width = %d, want %d: %q", got, width, line)
 						}
-						regions := playbarRegions(s, main.MenuStartColumn(), width, centered)
+						regions := playbarRegions(s, main.MenuStartColumn(), width, centered, false)
 						for _, region := range regions {
 							if region.end <= region.start {
 								continue

@@ -35,7 +35,8 @@ type multiSnapshotJSON struct {
 	} `json:"multiRoomInfoDTO"`
 	RoomPlaySongInfo struct {
 		PlaySong struct {
-			SongID int64 `json:"songId"`
+			SongID    int64      `json:"songId"`
+			SongBizID roomIDJSON `json:"songBizId"`
 		} `json:"playSong"`
 		PlayedTime   int64 `json:"playedTime"`
 		StartTime    int64 `json:"startTime"`
@@ -60,6 +61,7 @@ func (raw multiSnapshotJSON) snapshot() RoomSnapshot {
 		Kind:        KindMulti,
 		OnlineCount: raw.MultiLtRoomUserAgg.OnlineNums,
 		SongID:      raw.RoomPlaySongInfo.PlaySong.SongID,
+		SongBizID:   string(raw.RoomPlaySongInfo.PlaySong.SongBizID),
 		Progress:    progress,
 		Playing:     true,
 	}

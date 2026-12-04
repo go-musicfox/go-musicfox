@@ -203,39 +203,49 @@ const (
 	MsgLyricMarkNeedLogin   model.MessageID = "lyric.mark.need_login"
 	MsgLyricMarkUnsupported model.MessageID = "lyric.mark.unsupported"
 
-	MsgTogetherTitle           model.MessageID = "together.title"
-	MsgTogetherCreate          model.MessageID = "together.create"
-	MsgTogetherJoin            model.MessageID = "together.join"
-	MsgTogetherLeave           model.MessageID = "together.leave"
-	MsgTogetherCreateOK        model.MessageID = "together.create.success"
-	MsgTogetherCreateFailed    model.MessageID = "together.create.failed"
-	MsgTogetherJoinOK          model.MessageID = "together.join.success"
-	MsgTogetherJoinFailed      model.MessageID = "together.join.failed"
-	MsgTogetherLeaveOK         model.MessageID = "together.leave.success"
-	MsgTogetherLeaveFailed     model.MessageID = "together.leave.failed"
-	MsgTogetherNeedLogin       model.MessageID = "together.need_login"
-	MsgTogetherRoom            model.MessageID = "together.room"
-	MsgTogetherMembers         model.MessageID = "together.members"
-	MsgTogetherNoRoom          model.MessageID = "together.no_room"
-	MsgTogetherJoinPage        model.MessageID = "together.join.page"
-	MsgTogetherJoinHint        model.MessageID = "together.join.hint"
-	MsgTogetherInvalidInput    model.MessageID = "together.invalid_input"
-	MsgTogetherCopyLink        model.MessageID = "together.copy_link"
-	MsgTogetherCopyOK          model.MessageID = "together.copy.success"
-	MsgTogetherCopyFailed      model.MessageID = "together.copy.failed"
-	MsgTogetherCreateDouble    model.MessageID = "together.create.double"
-	MsgTogetherCreateMulti     model.MessageID = "together.create.multi"
-	MsgTogetherJoinClipboard   model.MessageID = "together.join.clipboard"
-	MsgTogetherClipboardEmpty  model.MessageID = "together.clipboard.empty"
-	MsgTogetherCurrentSong     model.MessageID = "together.current_song"
-	MsgTogetherRefresh         model.MessageID = "together.refresh"
-	MsgTogetherKindDouble      model.MessageID = "together.kind.double"
-	MsgTogetherKindMulti       model.MessageID = "together.kind.multi"
-	MsgTogetherPlaying         model.MessageID = "together.playing"
-	MsgTogetherPaused          model.MessageID = "together.paused"
-	MsgTogetherOnline          model.MessageID = "together.online"
-	MsgTogetherStatusBar       model.MessageID = "together.status_bar"
-	MsgTogetherRoomUnavailable model.MessageID = "together.room.unavailable"
+	MsgTogetherTitle            model.MessageID = "together.title"
+	MsgTogetherCreate           model.MessageID = "together.create"
+	MsgTogetherJoin             model.MessageID = "together.join"
+	MsgTogetherLeave            model.MessageID = "together.leave"
+	MsgTogetherCreateOK         model.MessageID = "together.create.success"
+	MsgTogetherCreateFailed     model.MessageID = "together.create.failed"
+	MsgTogetherJoinOK           model.MessageID = "together.join.success"
+	MsgTogetherJoinFailed       model.MessageID = "together.join.failed"
+	MsgTogetherLeaveOK          model.MessageID = "together.leave.success"
+	MsgTogetherLeaveFailed      model.MessageID = "together.leave.failed"
+	MsgTogetherNeedLogin        model.MessageID = "together.need_login"
+	MsgTogetherRoom             model.MessageID = "together.room"
+	MsgTogetherMembers          model.MessageID = "together.members"
+	MsgTogetherNoRoom           model.MessageID = "together.no_room"
+	MsgTogetherJoinPage         model.MessageID = "together.join.page"
+	MsgTogetherJoinHint         model.MessageID = "together.join.hint"
+	MsgTogetherInvalidInput     model.MessageID = "together.invalid_input"
+	MsgTogetherCopyLink         model.MessageID = "together.copy_link"
+	MsgTogetherCopyOK           model.MessageID = "together.copy.success"
+	MsgTogetherCopyFailed       model.MessageID = "together.copy.failed"
+	MsgTogetherCreateDouble     model.MessageID = "together.create.double"
+	MsgTogetherCreateMulti      model.MessageID = "together.create.multi"
+	MsgTogetherJoinClipboard    model.MessageID = "together.join.clipboard"
+	MsgTogetherClipboardEmpty   model.MessageID = "together.clipboard.empty"
+	MsgTogetherCurrentSong      model.MessageID = "together.current_song"
+	MsgTogetherRefresh          model.MessageID = "together.refresh"
+	MsgTogetherKindDouble       model.MessageID = "together.kind.double"
+	MsgTogetherKindMulti        model.MessageID = "together.kind.multi"
+	MsgTogetherPlaying          model.MessageID = "together.playing"
+	MsgTogetherPaused           model.MessageID = "together.paused"
+	MsgTogetherOnline           model.MessageID = "together.online"
+	MsgTogetherRoomUnavailable  model.MessageID = "together.room.unavailable"
+	MsgTogetherPlaybackLocked   model.MessageID = "together.playback.locked"
+	MsgTogetherPlaybackReadOnly model.MessageID = "together.playback.read_only"
+	MsgTogetherSkip             model.MessageID = "together.skip"
+	MsgTogetherSkipHint         model.MessageID = "together.skip.hint"
+	MsgTogetherSkipOK           model.MessageID = "together.skip.success"
+	MsgTogetherSkipFailed       model.MessageID = "together.skip.failed"
+	MsgTogetherQueue            model.MessageID = "together.queue"
+	MsgTogetherRecommend        model.MessageID = "together.recommend"
+	MsgTogetherRecommendHint    model.MessageID = "together.recommend.hint"
+	MsgTogetherRecommendOK      model.MessageID = "together.recommend.success"
+	MsgTogetherRecommendFailed  model.MessageID = "together.recommend.failed"
 )
 
 // zhMessages 覆盖 foxful-cli 内置组件（帮助提示、表格、文件选择器、表单、弹窗等）
@@ -440,39 +450,49 @@ var zhMessages = map[model.MessageID]string{
 	MsgLyricMarkNeedLogin:   "请先登录后再摘录歌词",
 	MsgLyricMarkUnsupported: "当前歌曲不支持歌词摘录",
 
-	MsgTogetherTitle:           "一起听",
-	MsgTogetherCreate:          "创建房间",
-	MsgTogetherJoin:            "加入房间",
-	MsgTogetherLeave:           "退出房间",
-	MsgTogetherCreateOK:        "房间已创建，分享房间号给好友",
-	MsgTogetherCreateFailed:    "创建一起听房间失败",
-	MsgTogetherJoinOK:          "已加入一起听房间",
-	MsgTogetherJoinFailed:      "加入一起听房间失败",
-	MsgTogetherLeaveOK:         "已退出一起听",
-	MsgTogetherLeaveFailed:     "退出一起听房间失败",
-	MsgTogetherNeedLogin:       "请先登录后再使用一起听",
-	MsgTogetherRoom:            "房间：%s",
-	MsgTogetherMembers:         "成员：%s",
-	MsgTogetherNoRoom:          "当前未加入一起听",
-	MsgTogetherJoinPage:        "加入一起听",
-	MsgTogetherJoinHint:        "粘贴分享链接，或输入：roomId inviterId [multi]",
-	MsgTogetherInvalidInput:    "分享链接或房间信息格式错误",
-	MsgTogetherCopyLink:        "复制邀请链接",
-	MsgTogetherCopyOK:          "邀请链接已复制",
-	MsgTogetherCopyFailed:      "复制邀请链接失败",
-	MsgTogetherCreateDouble:    "创建双人房",
-	MsgTogetherCreateMulti:     "创建多人房",
-	MsgTogetherJoinClipboard:   "从剪贴板加入",
-	MsgTogetherClipboardEmpty:  "剪贴板中没有邀请链接",
-	MsgTogetherCurrentSong:     "当前歌曲",
-	MsgTogetherRefresh:         "刷新房间信息",
-	MsgTogetherKindDouble:      "双人房",
-	MsgTogetherKindMulti:       "多人房",
-	MsgTogetherPlaying:         "播放中",
-	MsgTogetherPaused:          "已暂停",
-	MsgTogetherOnline:          "%d 人在线",
-	MsgTogetherStatusBar:       "一起听·%d人",
-	MsgTogetherRoomUnavailable: "一起听已失效或房间已满，请让好友重新邀请",
+	MsgTogetherTitle:            "一起听",
+	MsgTogetherCreate:           "创建房间",
+	MsgTogetherJoin:             "加入房间",
+	MsgTogetherLeave:            "退出房间",
+	MsgTogetherCreateOK:         "房间已创建，分享房间号给好友",
+	MsgTogetherCreateFailed:     "创建一起听房间失败",
+	MsgTogetherJoinOK:           "已加入一起听房间",
+	MsgTogetherJoinFailed:       "加入一起听房间失败",
+	MsgTogetherLeaveOK:          "已退出一起听",
+	MsgTogetherLeaveFailed:      "退出一起听房间失败",
+	MsgTogetherNeedLogin:        "请先登录后再使用一起听",
+	MsgTogetherRoom:             "房间：%s",
+	MsgTogetherMembers:          "成员：%s",
+	MsgTogetherNoRoom:           "当前未加入一起听",
+	MsgTogetherJoinPage:         "加入一起听",
+	MsgTogetherJoinHint:         "粘贴分享链接，或输入：roomId inviterId [multi]",
+	MsgTogetherInvalidInput:     "分享链接或房间信息格式错误",
+	MsgTogetherCopyLink:         "复制邀请链接",
+	MsgTogetherCopyOK:           "邀请链接已复制",
+	MsgTogetherCopyFailed:       "复制邀请链接失败",
+	MsgTogetherCreateDouble:     "创建双人房",
+	MsgTogetherCreateMulti:      "创建多人房",
+	MsgTogetherJoinClipboard:    "从剪贴板加入",
+	MsgTogetherClipboardEmpty:   "剪贴板中没有邀请链接",
+	MsgTogetherCurrentSong:      "当前歌曲",
+	MsgTogetherRefresh:          "刷新房间信息",
+	MsgTogetherKindDouble:       "双人房",
+	MsgTogetherKindMulti:        "多人房",
+	MsgTogetherPlaying:          "播放中",
+	MsgTogetherPaused:           "已暂停",
+	MsgTogetherOnline:           "%d 人在线",
+	MsgTogetherRoomUnavailable:  "一起听已失效或房间已满，请让好友重新邀请",
+	MsgTogetherPlaybackLocked:   "多人房间正在同步播放，退出房间后可控制播放",
+	MsgTogetherPlaybackReadOnly: "房间同步·只读",
+	MsgTogetherSkip:             "想切歌",
+	MsgTogetherSkipHint:         "向房间请求切歌，不直接切换本地播放",
+	MsgTogetherSkipOK:           "已提交想切歌请求",
+	MsgTogetherSkipFailed:       "想切歌请求失败",
+	MsgTogetherQueue:            "房间待播歌曲",
+	MsgTogetherRecommend:        "推歌到房间",
+	MsgTogetherRecommendHint:    "搜索歌曲后，从歌曲操作菜单推歌",
+	MsgTogetherRecommendOK:      "已推歌到房间",
+	MsgTogetherRecommendFailed:  "推歌失败",
 }
 
 // Resolve interface symbols at lookup time, not when the catalog is registered.

@@ -74,8 +74,10 @@ func (m *PersonalFmMenu) BottomOutHook() model.Hook {
 
 		m.menus = append(m.menus, menus...)
 		m.songs = append(m.songs, songs...)
-		_ = m.netease.player.playlistManager.Initialize(m.netease.player.CurSongIndex(), m.songs)
-		m.netease.player.playlistUpdateAt = time.Now()
+		if !m.netease.localPlaybackLocked() {
+			_ = m.netease.player.playlistManager.Initialize(m.netease.player.CurSongIndex(), m.songs)
+			m.netease.player.playlistUpdateAt = time.Now()
+		}
 
 		return true, nil
 	}

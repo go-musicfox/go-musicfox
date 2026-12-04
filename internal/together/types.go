@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/go-musicfox/go-musicfox/internal/structs"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
@@ -43,11 +44,30 @@ type RoomSnapshot struct {
 	Members     []RoomUser
 	OnlineCount int
 	SongID      int64
+	SongBizID   string
 	NextSongIDs []int64
 	SongName    string
 	Artists     string
 	Progress    time.Duration
 	Playing     bool
+}
+
+// RoomQueueEntry identifies one recommendation, including repeated songs.
+type RoomQueueEntry struct {
+	BizID           string
+	Song            structs.Song
+	Recommender     string
+	UserID          int64
+	Uped            bool
+	UpCount         int64
+	SelfRecommended bool
+}
+
+// RoomQueuePage is one server-ordered page of waiting recommendations.
+type RoomQueuePage struct {
+	Entries []RoomQueueEntry
+	Cursor  string
+	HasMore bool
 }
 
 // Invite is a parsed Listen Together share link.

@@ -377,8 +377,16 @@ func (p *Player) CurSong() structs.Song {
 	return p.Playlist()[index]
 }
 
+// PlayingSongID returns the track loaded by the audio engine, not the queue selection.
+func (p *Player) PlayingSongID() int64 {
+	return p.Player.CurMusic().Id
+}
+
 // NextSong 下一曲
 func (p *Player) NextSong(manual bool) {
+	if manual && p.netease.blockLocalPlayback() {
+		return
+	}
 	index := p.CurSongIndex()
 	playlistLen := len(p.Playlist())
 
@@ -410,6 +418,9 @@ func (p *Player) NextSong(manual bool) {
 
 // PreviousSong 上一曲
 func (p *Player) PreviousSong(manual bool) {
+	if manual && p.netease.blockLocalPlayback() {
+		return
+	}
 	index := p.CurSongIndex()
 	playlistLen := len(p.Playlist())
 	if playlistLen == 0 || index >= playlistLen-1 {
@@ -440,6 +451,9 @@ func (p *Player) Seek(duration time.Duration) {
 
 // SetMode 设置播放模式
 func (p *Player) SetMode(playMode types.Mode) {
+	if p.netease.blockLocalPlayback() {
+		return
+	}
 	p.cancelGaplessPreload()
 	if p.lastMode != p.netease.player.Mode() {
 		p.lastMode = p.netease.player.Mode()
@@ -681,6 +695,9 @@ func (p *Player) toggleOrStart() {
 }
 
 func (p *Player) handleControlSignal(signal CtrlSignal) {
+	if p.netease.localPlaybackLocked() && signal.Type != CtrlRerender {
+		return
+	}
 	switch signal.Type {
 	case CtrlPaused:
 		p.Pause()

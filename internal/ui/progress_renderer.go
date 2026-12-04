@@ -33,6 +33,7 @@ type ProgressRenderer struct {
 	cachedWidth     int
 	cachedStyleGen  uint64
 	cachedSymbolGen uint64
+	cachedLocked    bool
 }
 
 // NewProgressRenderer creates a new progress bar renderer component.
@@ -92,8 +93,9 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	// Output caching: skip rebuild when progress has not ticked to the next second.
 	// styleGen guards against replaying stale-colored output after a theme switch.
 	styleGen := style.StyleGeneration()
+	locked := r.netease.localPlaybackLocked()
 	if passedDuration == r.cachedPassedSec && allDuration == r.cachedDuration &&
-		width == r.cachedWidth && styleGen == r.cachedStyleGen && r.cachedSymbolGen == symbol.Generation() {
+		width == r.cachedWidth && styleGen == r.cachedStyleGen && r.cachedSymbolGen == symbol.Generation() && locked == r.cachedLocked {
 		return r.cachedView, r.cachedLines
 	}
 
@@ -104,14 +106,25 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	animationTime := r.state.PassedTime().Seconds()
 
 	var progressView string
-	switch mode {
-	case progressRenderModeWave, progressRenderModeGlow:
+	switch {
+	case locked:
+		if width != len(r.progressRamp) || styleGen != r.progressRampGen || !r.cachedLocked {
+			if cap(r.progressRamp) < width {
+				r.progressRamp = make([]color.Color, width)
+			} else {
+				r.progressRamp = r.progressRamp[:width]
+			}
+			for i := range r.progressRamp {
+				r.progressRamp[i] = style.CurrentStyleSet().Muted.GetForeground()
+			}
+			r.progressRampGen = styleGen
+		}
+		progressView = model.Progress(&progressOptions, width, fullSize, r.progressRamp)
+	case mode == progressRenderModeWave || mode == progressRenderModeGlow:
 		ramp := progressRampForMode(width, fullSize, animationTime, mode)
 		progressView = model.Progress(&progressOptions, width, fullSize, ramp)
-	case progressRenderModeSmooth:
-		fallthrough
 	default:
-		if float64(width) != r.progressLastWidth || styleGen != r.progressRampGen || len(r.progressRamp) == 0 {
+		if float64(width) != r.progressLastWidth || styleGen != r.progressRampGen || len(r.progressRamp) == 0 || r.cachedLocked {
 			ramp := progressSmoothRamp(width)
 			if ramp == nil {
 				// No theme progress colors: keep the legacy random ramp.
@@ -164,6 +177,7 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	r.cachedWidth = width
 	r.cachedStyleGen = styleGen
 	r.cachedSymbolGen = symbol.Generation()
+	r.cachedLocked = locked
 
 	return r.cachedView, r.cachedLines
 }

@@ -641,6 +641,10 @@ visualizerColorEnd = "random"
 # tabNotchLeft = "┘"
 # Tab 右缺口
 # tabNotchRight = "└"
+# Listen Together double room
+# togetherDouble = "󰀎"
+# Listen Together multiroom
+# togetherMulti = ""
 
 [symbols.unicode]
 # 播放
@@ -873,6 +877,10 @@ visualizerColorEnd = "random"
 # tabNotchLeft = "┘"
 # Tab 右缺口
 # tabNotchRight = "└"
+# Listen Together double room
+# togetherDouble = "♬♬"
+# Listen Together multiroom
+# togetherMulti = "♬+"
 
 [symbols.ascii]
 # 播放
@@ -1105,3 +1113,7 @@ visualizerColorEnd = "random"
 # tabNotchLeft = "+"
 # Tab 右缺口
 # tabNotchRight = "+"
+# Listen Together double room
+# togetherDouble = "oo"
+# Listen Together multiroom
+# togetherMulti = "ooo"

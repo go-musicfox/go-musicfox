@@ -65,6 +65,9 @@ type fakePlayer struct {
 	state  types.State
 	passed time.Duration
 	seeks  []time.Duration
+	loaded int64
+	async  bool
+	starts int
 }
 
 func (f *fakePlayer) CurSong() structs.Song {
@@ -74,6 +77,7 @@ func (f *fakePlayer) CurSong() structs.Song {
 	return f.songs[f.index]
 }
 func (f *fakePlayer) CurSongIndex() int                       { return f.index }
+func (f *fakePlayer) PlayingSongID() int64                    { return f.loaded }
 func (f *fakePlayer) Playlist() []structs.Song                { return f.songs }
 func (f *fakePlayer) State() types.State                      { return f.state }
 func (f *fakePlayer) PassedTime() time.Duration               { return f.passed }
@@ -81,7 +85,14 @@ func (f *fakePlayer) Seek(d time.Duration)                    { f.seeks = append
 func (f *fakePlayer) Pause()                                  { f.state = types.Paused }
 func (f *fakePlayer) Resume()                                 { f.state = types.Playing }
 func (f *fakePlayer) InitSongManager(i int, s []structs.Song) { f.index = i; f.songs = s }
-func (f *fakePlayer) StartPlay()                              { f.state = types.Playing }
+func (f *fakePlayer) StartPlay() {
+	f.starts++
+	if !f.async {
+		f.loaded = f.CurSong().Id
+		f.state = types.Playing
+		f.passed = 0
+	}
+}
 
 func TestApplyRemoteGOTO(t *testing.T) {
 	player := &fakePlayer{songs: []structs.Song{{Id: 1}, {Id: 2}}, state: types.Paused}
@@ -102,7 +113,7 @@ func TestApplyRemoteGOTO(t *testing.T) {
 }
 
 func TestApplyRemotePause(t *testing.T) {
-	player := &fakePlayer{songs: []structs.Song{{Id: 1}}, index: 0, state: types.Playing}
+	player := &fakePlayer{songs: []structs.Song{{Id: 1}}, index: 0, loaded: 1, state: types.Playing}
 	m := New(player)
 	m.applyRemote(PlayCommand{
 		CommandType: "PAUSE", PlayStatus: "PAUSE", Progress: 7000,
@@ -136,7 +147,7 @@ func TestParseMultiSnapshot(t *testing.T) {
 		"multiLtRoomUserAgg":{"onlineNums":2,"onlineUserInfos":[
 			{"uid":7,"nickname":"host"},{"uid":8,"nickname":"guest"}
 		]},
-		"roomPlaySongInfo":{"playSong":{"songId":123},"playedTime":4500,
+		"roomPlaySongInfo":{"playSong":{"songId":123,"songBizId":"98765432101234567890"},"playedTime":4500,
 			"songDuration":200000,"nextSongs":[{"songId":456},{"songId":789}]}
 	}}}`)
 	room, snapshot, err := parseMultiSnapshot(body)
@@ -146,7 +157,7 @@ func TestParseMultiSnapshot(t *testing.T) {
 	if room.RoomID != "room_m" || room.CreatorID != 7 || room.ChatRoomID != "chat_1" || room.Kind != KindMulti {
 		t.Fatalf("unexpected room: %+v", room)
 	}
-	if snapshot.SongID != 123 || snapshot.Progress != 4500*time.Millisecond || snapshot.OnlineCount != 2 {
+	if snapshot.SongID != 123 || snapshot.SongBizID != "98765432101234567890" || snapshot.Progress != 4500*time.Millisecond || snapshot.OnlineCount != 2 {
 		t.Fatalf("unexpected snapshot: %+v", snapshot)
 	}
 	if !sameIDs(snapshot.NextSongIDs, []int64{456, 789}) {

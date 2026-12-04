@@ -26,6 +26,46 @@ func notifyTogether(title model.MessageID, level notify.ToastLevel) {
 	notify.Notify(notify.NotifyContent{Title: model.T(title), Level: level})
 }
 
+func (n *Netease) localPlaybackLocked() bool {
+	if n == nil || n.together == nil {
+		return false
+	}
+	room, ok := n.together.RoomInfo()
+	return ok && room.Kind == togetherpkg.KindMulti
+}
+
+func (n *Netease) blockLocalPlayback() bool {
+	if !n.localPlaybackLocked() {
+		return false
+	}
+	notifyTogether(MsgTogetherPlaybackLocked, notify.ToastInfo)
+	return true
+}
+
+func (n *Netease) requestTogetherSkip() {
+	message, code := n.together.RequestSkip()
+	if code != _struct.Success {
+		if message == "" {
+			message = model.T(MsgTogetherSkipFailed)
+		}
+		notify.Notify(notify.NotifyContent{Title: commentFlat(message), Level: notify.ToastError})
+		return
+	}
+	notifyTogether(MsgTogetherSkipOK, notify.ToastSuccess)
+}
+
+func (n *Netease) recommendTogetherSong(songID int64) {
+	message, code := n.together.RecommendSong(songID)
+	if code != _struct.Success {
+		if message == "" {
+			message = model.T(MsgTogetherRecommendFailed)
+		}
+		notify.Notify(notify.NotifyContent{Title: commentFlat(message), Level: notify.ToastError})
+		return
+	}
+	notifyTogether(MsgTogetherRecommendOK, notify.ToastSuccess)
+}
+
 // TogetherMenu creates, joins or leaves a Listen Together room.
 type TogetherMenu struct {
 	baseMenu
@@ -133,6 +173,9 @@ func (m *TogetherMenu) Action(a *model.App, index int) (model.Page, tea.Cmd) {
 	}
 
 	switch index {
+	case 0:
+		main.EnterMenu(NewTogetherRoomMenu(newBaseMenu(m.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)})
+		return main, a.RerenderCmd(true)
 	case 1:
 		link := m.netease.together.ShareLink()
 		if link == "" || clipboard.Write(link) != nil {
@@ -207,7 +250,8 @@ func (m *TogetherMenu) joinFromClipboard(a *model.App, main *model.Main) (model.
 		return nil, nil
 	}
 	notifyTogether(MsgTogetherJoinOK, notify.ToastSuccess)
-	return main.EnterMenu(NewTogetherMenu(newBaseMenu(m.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)}), m.netease.Tick(time.Nanosecond)
+	main.EnterMenu(NewTogetherRoomMenu(newBaseMenu(m.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)})
+	return main, m.netease.Tick(time.Nanosecond)
 }
 
 // TogetherRoomMenu is the full room detail page.
@@ -274,11 +318,34 @@ func (m *TogetherRoomMenu) buildMenus() {
 		{Title: model.T(MsgTogetherRefresh)},
 		{Title: model.T(MsgTogetherLeave)},
 	}
+	if snapshot.Kind == togetherpkg.KindMulti {
+		m.menus = append(m.menus,
+			model.MenuItem{Title: model.T(MsgTogetherSkip), Subtitle: model.T(MsgTogetherSkipHint)},
+			model.MenuItem{Title: model.T(MsgTogetherQueue)},
+			model.MenuItem{Title: model.T(MsgTogetherRecommend), Subtitle: model.T(MsgTogetherRecommendHint)},
+		)
+	}
 }
 
 func (m *TogetherRoomMenu) Action(a *model.App, index int) (model.Page, tea.Cmd) {
 	main := m.netease.MustMain()
 	switch index {
+	case 6:
+		if m.netease.localPlaybackLocked() {
+			m.netease.requestTogetherSkip()
+			return main, a.RerenderCmd(true)
+		}
+	case 7:
+		if m.netease.localPlaybackLocked() {
+			main.EnterMenu(NewTogetherQueueMenu(newBaseMenu(m.netease)), &model.MenuItem{Title: model.T(MsgTogetherQueue)})
+			return main, a.RerenderCmd(true)
+		}
+	case 8:
+		if m.netease.localPlaybackLocked() {
+			page := NewSearchPage(m.netease)
+			page.searchType = StSingleSong
+			return page, nil
+		}
 	case 3:
 		link := m.netease.together.ShareLink()
 		if link == "" || clipboard.Write(link) != nil {

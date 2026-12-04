@@ -41,7 +41,7 @@ func TestCustomPlaybackSymbolsInvalidateCachesAndHitboxes(t *testing.T) {
 		if favorite == "" && playbarFavoriteText() != "" {
 			t.Fatalf("hidden favorite retains spacing")
 		}
-		regions := playbarRegions(state, app.MustMain().MenuStartColumn(), app.WindowWidth(), false)
+		regions := playbarRegions(state, app.MustMain().MenuStartColumn(), app.WindowWidth(), false, false)
 		textIndex := strings.Index(plain, state.song.Name)
 		if textIndex < 0 {
 			t.Fatalf("song missing: %q", plain)

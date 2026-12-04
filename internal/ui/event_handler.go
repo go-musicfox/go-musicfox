@@ -56,10 +56,28 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 		menu   = main.CurMenu()
 	)
 
+	if h.netease.localPlaybackLocked() {
+		switch op {
+		case keybindings.OpPlayOrToggle, keybindings.OpToggle,
+			keybindings.OpSeekForward5s, keybindings.OpSeekForward10s,
+			keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s,
+			keybindings.OpPrevious, keybindings.OpNext,
+			keybindings.OpSwitchPlayMode, keybindings.OpIntelligence,
+			keybindings.OpDeleteSongFromPlaylist,
+			keybindings.OpAppendSongsToNext, keybindings.OpAppendSongsToEnd:
+			h.netease.blockLocalPlayback()
+			return true, nil, nil
+		}
+	}
+
 	switch op {
 	case keybindings.OpEnter:
 		return h.enterKeyHandle()
 	case keybindings.OpCurPlaylist:
+		if h.netease.localPlaybackLocked() {
+			main.EnterMenu(NewTogetherQueueMenu(newBaseMenu(h.netease)), &model.MenuItem{Title: model.T(MsgTogetherQueue)})
+			return true, main, app.RerenderCmd(true)
+		}
 		if _, ok := menu.(*CurPlaylist); !ok {
 			var subTitle string
 			if !player.playlistUpdateAt.IsZero() {
@@ -331,6 +349,9 @@ func (h *EventHandler) playOrToggleHandle() {
 }
 
 func playOrToggle(netease *Netease, selectedIndex int) {
+	if netease.blockLocalPlayback() {
+		return
+	}
 	var (
 		songs         []structs.Song
 		main          = netease.MustMain()
@@ -406,6 +427,11 @@ func (h *EventHandler) MouseMsgHandle(msg tea.MouseMsg, a *model.App) (stopPropa
 		main   = a.MustMain()
 	)
 
+	if _, ok := msg.(tea.MouseClickMsg); ok && pageHasTopBreadcrumb(main) {
+		if cmd, handled := main.HandleStatusBarClick(msg.Mouse(), a); handled {
+			return true, main, cmd
+		}
+	}
 	// 登录页需要自己处理鼠标点击（输入框/按钮），这里不要吞掉事件
 	if _, ok := a.CurPage().(*LoginPage); ok {
 		return false, nil, nil
@@ -492,8 +518,11 @@ func (h *EventHandler) handlePlayerBarClick(msg tea.MouseMsg, a *model.App, main
 // handlePlayModeClick 播放模式点击
 func (h *EventHandler) handlePlayModeClick(msg tea.MouseMsg, a *model.App, main *model.Main) (bool, model.Page, tea.Cmd) {
 	player := h.netease.player
-	regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything())
+	regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything(), h.netease.localPlaybackLocked())
 	if playbarElementAt(regions, msg.Mouse().X) == PlaybarElementMode {
+		if h.netease.blockLocalPlayback() {
+			return true, main, nil
+		}
 		player.SwitchMode()
 		return true, main, a.Tick(time.Nanosecond)
 	}
@@ -512,7 +541,7 @@ func (h *EventHandler) handlePlayerBarElementsClick(msg tea.MouseMsg, a *model.A
 	}
 
 	liked := likelist.IsLikeSong(curSong.Id)
-	regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything())
+	regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything(), h.netease.localPlaybackLocked())
 	switch playbarElementAt(regions, mouse.X) {
 	case PlaybarElementState:
 		h.playOrToggleHandle()
@@ -545,9 +574,13 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 		newHover = PlaybarElementProgressBar
 		needsPointer = true
 	} else if mouse.Y == playModeRow {
-		regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything())
+		regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything(), h.netease.localPlaybackLocked())
 		newHover = playbarElementAt(regions, mouse.X)
 		needsPointer = newHover != PlaybarElementNone
+	}
+	if h.netease.localPlaybackLocked() && (newHover == PlaybarElementMode || newHover == PlaybarElementState || newHover == PlaybarElementProgressBar) {
+		newHover = PlaybarElementNone
+		needsPointer = false
 	}
 
 	if newHover != h.netease.playbarHoveredElement {
@@ -574,6 +607,9 @@ func (h *EventHandler) handleProgressBarSeek(msg tea.MouseMsg, a *model.App, mai
 	x, y := msg.Mouse().X, msg.Mouse().Y
 	progressBarWidth := a.WindowWidth() - ProgressTimeDisplayWidth
 	if y+1 == main.EffectiveWindowHeight(a) && x+1 <= progressBarWidth {
+		if h.netease.blockLocalPlayback() {
+			return true, main, nil
+		}
 		allDuration := int(player.CurMusic().Duration.Seconds())
 		if allDuration == 0 {
 			return true, main, nil

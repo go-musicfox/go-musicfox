@@ -81,7 +81,8 @@ func (p *TogetherJoinPage) submit(a *model.App) (model.Page, tea.Cmd) {
 	}
 	notifyTogether(MsgTogetherJoinOK, notify.ToastSuccess)
 	p.input.SetValue("")
-	return p.netease.MustMain().EnterMenu(NewTogetherMenu(newBaseMenu(p.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)}), p.netease.Tick(time.Nanosecond)
+	p.netease.MustMain().EnterMenu(NewTogetherRoomMenu(newBaseMenu(p.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)})
+	return p.netease.MustMain(), p.netease.Tick(time.Nanosecond)
 }
 
 func (p *TogetherJoinPage) View(a *model.App) string {

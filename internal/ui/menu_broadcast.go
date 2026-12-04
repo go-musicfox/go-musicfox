@@ -344,6 +344,9 @@ func (m *BroadcastChannelDetailMenu) liveSong() (structs.Song, bool) {
 }
 
 func playBroadcastLive(n *Netease, song structs.Song) {
+	if n.blockLocalPlayback() {
+		return
+	}
 	p := n.player
 	if p == nil {
 		return

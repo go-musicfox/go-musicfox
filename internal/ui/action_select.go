@@ -183,7 +183,7 @@ func actionItemsForMenu(n *Netease, from string, playing bool, selectedIndex int
 		}
 	}
 
-	if isSelected && from == CurPlaylistKey {
+	if isSelected && from == CurPlaylistKey && !n.localPlaybackLocked() {
 		actions = append(actions, ActionItem{
 			title: model.MenuItem{Title: actionIconPrefix(symbol.RemoveFromPlaylist) + "从播放列表移除"},
 			page:  func() model.Page { return delSongFromPlaylist(n) },
@@ -441,6 +441,15 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 			group:    "discover",
 			navigate: true,
 		},
+	}
+	if n.localPlaybackLocked() {
+		if song, ok := getTargetSong(n, isSelected); ok && song.Id > 0 && song.DirectURL == "" {
+			items = append(items, ActionItem{
+				title:  model.MenuItem{Title: actionIconPrefix(symbol.AddToPlaylist) + model.T(MsgTogetherRecommend)},
+				action: func() { n.recommendTogetherSong(song.Id) },
+				group:  "together",
+			})
+		}
 	}
 	showLyricMark := !isSelected
 	if !showLyricMark {

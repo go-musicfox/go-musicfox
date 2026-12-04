@@ -5,6 +5,7 @@ import (
 
 	"github.com/mattn/go-runewidth"
 
+	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
@@ -29,7 +30,10 @@ func symbolWithGap(key symbol.Key) string {
 	return value + " "
 }
 
-func playbarModeText(mode types.Mode) string {
+func playbarModeText(mode types.Mode, locked bool) string {
+	if locked {
+		return "[" + model.T(MsgTogetherPlaybackReadOnly) + "] "
+	}
 	return fmt.Sprintf("[%s] ", mode.Name())
 }
 
@@ -40,7 +44,7 @@ type playbarRegion struct {
 }
 
 // playbarRegions mirrors the displayed segment widths, including clipping and centering.
-func playbarRegions(state playerRendererState, column, width int, centered bool) [5]playbarRegion {
+func playbarRegions(state playerRendererState, column, width int, centered, locked bool) [5]playbarRegion {
 	var regions [5]playbarRegion
 	left, used, limit := 0, 0, width
 	if centered {
@@ -54,8 +58,8 @@ func playbarRegions(state playerRendererState, column, width int, centered bool)
 		used = start + runewidth.StringWidth(runewidth.Truncate(text, max(0, limit-start), ""))
 		regions[index] = playbarRegion{element: element, start: start, end: used}
 	}
-	if column > MenuArrowWidth {
-		add(0, PlaybarElementMode, playbarModeText(state.Mode()))
+	if column > MenuArrowWidth || locked {
+		add(0, PlaybarElementMode, playbarModeText(state.Mode(), locked))
 		used = min(limit, used+runewidth.StringWidth(fmt.Sprintf("%d%% ", state.Volume())))
 	}
 	add(1, PlaybarElementState, playbarStateText(state.State()))

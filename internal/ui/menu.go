@@ -106,7 +106,7 @@ func (e *baseMenu) ContextMenuItems(a *model.App, index int) []model.ContextMenu
 		}
 	}
 
-	return appendContextMenuGlobalItems(items, len(e.netease.Player().Playlist()) > 0)
+	return appendContextMenuGlobalItems(items, len(e.netease.Player().Playlist()) > 0 && !e.netease.localPlaybackLocked())
 }
 
 func (e *baseMenu) ContextMenuAction(a *model.App, index int, item model.ContextMenuItem) (model.Page, tea.Cmd) {
@@ -155,6 +155,11 @@ func runContextAction(actions []ActionItem, i int, a *model.App) (model.Page, te
 
 func handleGenericContextAction(n *Netease, a *model.App, id string) (model.Page, tea.Cmd) {
 	main := a.MustMain()
+	if id == "generic:toggle" || id == "generic:prev" || id == "generic:next" {
+		if n.blockLocalPlayback() {
+			return nil, nil
+		}
+	}
 	switch id {
 	case "generic:refresh":
 		main.RefreshMenuWithLoading()
