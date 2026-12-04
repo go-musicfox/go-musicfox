@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
+	neteaseapi "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/playlist"
 	control "github.com/go-musicfox/go-musicfox/internal/remote_control"
@@ -391,7 +393,7 @@ func (p *Player) NextSong(manual bool) {
 	playlistLen := len(p.Playlist())
 
 	// 到达底部，则触发翻页或加载更多
-	if playlistLen == 0 || index >= playlistLen-1 {
+	if p.Mode() != types.PmIntelligent && (playlistLen == 0 || index >= playlistLen-1) {
 		main := p.netease.MustMain()
 		if p.InPlayingMenu() {
 			if main.IsDualColumn() && index%2 == 0 {
@@ -409,6 +411,10 @@ func (p *Player) NextSong(manual bool) {
 	// 尝试获取下一首歌曲
 	song, err := p.playlistManager.NextSong(manual)
 	if err != nil {
+		if p.Mode() == types.PmIntelligent && errors.Is(err, playlist.ErrNoNextSong) {
+			p.Intelligence(true)
+			return
+		}
 		slog.Error("Get next song error", slog.Any("err", err), slog.String("play_mode", p.playlistManager.GetPlayMode().Name()))
 		return
 	}
@@ -587,46 +593,85 @@ func (p *Player) getPlayInfo(song structs.Song) (string, string, error) {
 
 // Intelligence 智能/心动模式
 func (p *Player) Intelligence(appendMode bool) model.Page {
-	var (
-		main    = p.netease.MustMain()
-		curMenu = main.CurMenu()
-	)
-	playlist, ok := curMenu.(*PlaylistDetailMenu)
-	if !ok {
+	if p.netease.blockLocalPlayback() {
 		return nil
 	}
-
-	selectedIndex := curMenu.RealDataIndex(main.SelectedIndex())
-	if selectedIndex >= len(playlist.songs) {
+	fail := func() model.Page {
+		notify.Notify(notify.NotifyContent{Title: model.T(MsgIntelligenceFailed), Level: notify.ToastError})
 		return nil
 	}
-
-	if _struct.CheckUserInfo(p.netease.user) == _struct.NeedLogin {
-		page, _ := p.netease.ToLoginPage(nil)
+	login := func() model.Page {
+		if appendMode {
+			return fail()
+		}
+		page, _ := p.netease.ToLoginPage(func() model.Page {
+			return p.Intelligence(appendMode)
+		})
 		return page
+	}
+	if _struct.CheckUserInfo(p.netease.user) == _struct.NeedLogin {
+		return login()
+	}
+
+	user := p.netease.user
+	if user.MyLikePlaylistID == 0 {
+		code, playlists, _ := neteaseapi.FetchUserPlaylists(user.UserId, 1, 0)
+		if code == _struct.NeedLogin {
+			return login()
+		}
+		if code != _struct.Success || len(playlists) == 0 {
+			return fail()
+		}
+		user.MyLikePlaylistID = playlists[0].Id
+	}
+
+	songID := likelist.RandomSongID(user.UserId)
+	if songID == 0 {
+		code := likelist.RefreshLikeList(user.UserId)
+		if code == _struct.NeedLogin {
+			return login()
+		}
+		if code != _struct.Success {
+			return fail()
+		}
+		songID = likelist.RandomSongID(user.UserId)
+		if songID == 0 {
+			notify.Notify(notify.NotifyContent{Title: model.T(MsgIntelligenceEmpty), Level: notify.ToastWarning})
+			return nil
+		}
+	}
+	var seedSongs []structs.Song
+	if !appendMode {
+		var seedCode _struct.ResCode
+		seedSongs, seedCode = neteaseapi.FetchSongsByIDs([]int64{songID})
+		if seedCode == _struct.NeedLogin {
+			return login()
+		}
+		if seedCode != _struct.Success || len(seedSongs) == 0 {
+			return fail()
+		}
 	}
 
 	// 获取智能推荐歌曲
 	intelligenceService := service.PlaymodeIntelligenceListService{
-		SongId:       strconv.FormatInt(playlist.songs[selectedIndex].Id, 10),
-		PlaylistId:   strconv.FormatInt(playlist.playlistId, 10),
-		StartMusicId: strconv.FormatInt(playlist.songs[selectedIndex].Id, 10),
+		SongId:       strconv.FormatInt(songID, 10),
+		PlaylistId:   strconv.FormatInt(user.MyLikePlaylistID, 10),
+		StartMusicId: strconv.FormatInt(songID, 10),
 	}
 	code, response := intelligenceService.PlaymodeIntelligenceList()
 	codeType := _struct.CheckCode(code)
 	if codeType == _struct.NeedLogin {
-		page, _ := p.netease.ToLoginPage(func() model.Page {
-			p.Intelligence(appendMode)
-			return nil
-		})
-		return page
+		return login()
 	} else if codeType != _struct.Success {
-		return nil
+		return fail()
 	}
 	songs := _struct.GetIntelligenceSongs(response)
 
 	var song structs.Song
 	if appendMode {
+		if len(songs) == 0 {
+			return fail()
+		}
 		_ = p.playlistManager.Initialize(p.CurSongIndex(), append(p.Playlist(), songs...))
 		p.playlistUpdateAt = time.Now()
 		var err error
@@ -637,7 +682,7 @@ func (p *Player) Intelligence(appendMode bool) model.Page {
 	} else {
 		p.SetMode(types.PmIntelligent)
 		p.playingMenuKey = "Intelligent"
-		_ = p.playlistManager.Initialize(0, append([]structs.Song{playlist.songs[selectedIndex]}, songs...))
+		_ = p.playlistManager.Initialize(0, append(seedSongs[:1:1], songs...))
 		p.playlistUpdateAt = time.Now()
 		song = p.Playlist()[0]
 	}
