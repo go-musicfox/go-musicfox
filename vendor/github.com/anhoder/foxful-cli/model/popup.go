@@ -46,6 +46,7 @@ type PopupAction struct {
 	ID       string
 	Label    string
 	IsCancel bool
+	Navigate bool // Left-click opens a page, menu, or URL.
 }
 
 // PopupDismissCause describes how a popup was dismissed.
@@ -842,11 +843,11 @@ func (p *Popup) renderActions(styles style.PopupStyleSet, maxWidth int) popupAct
 		buttonStyle := styles.Action
 		switch {
 		case i == p.focusedAction && i == p.hoveredAction:
-			buttonStyle = styles.ActionFocused.Underline(true)
+			buttonStyle = styles.ActionHover.Inherit(styles.ActionFocused).Underline(action.Navigate)
 		case i == p.focusedAction:
 			buttonStyle = styles.ActionFocused
 		case i == p.hoveredAction:
-			buttonStyle = styles.ActionHover
+			buttonStyle = styles.ActionHover.Underline(action.Navigate)
 		}
 		button := buttonStyle.Render(action.Label)
 		buttonWidth := lipgloss.Width(button)

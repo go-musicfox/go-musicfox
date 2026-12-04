@@ -1060,7 +1060,7 @@ func (m *Main) backButtonIcon() string {
 	ss := style.CurrentStyleSet()
 	st := ss.BackButton
 	if m.hoveredBackButton {
-		st = ss.BackButtonHover
+		st = ss.BackButtonHover.Underline(true)
 	}
 	// Paint the icon cell explicitly: its foreground SGR resets any background
 	// inherited from the enclosing row, which would leave a transparent cell
@@ -1466,9 +1466,9 @@ func (m *Main) menuItemView(a *App, index int) (string, int) {
 	titleStyle := ss.MenuItem
 	switch {
 	case isHovered && isSelected:
-		titleStyle = ss.SelectedItemHover
+		titleStyle = ss.SelectedItemHover.Underline(false)
 	case isHovered:
-		titleStyle = ss.MenuItemHover
+		titleStyle = ss.MenuItemHover.Underline(false)
 	case isSelected:
 		titleStyle = ss.SelectedItem
 	}
@@ -2892,9 +2892,17 @@ func (m *Main) mouseMotionHandle(mouse tea.Mouse, a *App) (Page, tea.Cmd) {
 	oldTabHover := m.hoveredTabIdx
 	oldPointerActive := m.hoverPointerActive
 	oldBackButtonHover := m.hoveredBackButton
+	componentHoverChanged := false
+	if statusBar, ok := m.statusBar.(*DefaultStatusBar); ok {
+		x, y := mouse.X, mouse.Y
+		if m.inSearching {
+			x, y = -1, -1
+		}
+		componentHoverChanged = statusBar.updateComponentHover(x, y, a, m)
+	}
 
 	if m.inSearching {
-		stateChanged := false
+		stateChanged := componentHoverChanged
 		if oldBreadcrumbHover != -1 {
 			m.hoveredBreadcrumbIdx = -1
 			stateChanged = true
@@ -2962,7 +2970,7 @@ func (m *Main) mouseMotionHandle(mouse tea.Mouse, a *App) (Page, tea.Cmd) {
 
 	// Compute commands for state changes
 	var cmds []tea.Cmd
-	if m.hoveredBreadcrumbIdx != oldBreadcrumbHover || m.hoveredMenuItemIdx != oldMenuItemHover || m.hoveredBackButton != oldBackButtonHover || m.hoveredTabIdx != oldTabHover {
+	if componentHoverChanged || m.hoveredBreadcrumbIdx != oldBreadcrumbHover || m.hoveredMenuItemIdx != oldMenuItemHover || m.hoveredBackButton != oldBackButtonHover || m.hoveredTabIdx != oldTabHover {
 		// Hover rendering is merged into the frame-rate render cycle: a mouse
 		// sweep changes the hovered row every frame, and rendering the full
 		// view per change drives CPU to a single core. State updates are
@@ -3009,13 +3017,19 @@ const hoverRenderInterval = 50 * time.Millisecond
 // top status bar is actually rendered on their page.
 func (m *Main) UpdateBreadcrumbHover(x, y int, a *App) (changed bool, over bool) {
 	old := m.hoveredBreadcrumbIdx
+	if statusBar, ok := m.statusBar.(*DefaultStatusBar); ok {
+		changed = statusBar.updateComponentHover(x, y, a, m)
+	}
 	segIdx, _, ok := m.breadcrumbSegmentAt(x, y, a)
 	if ok {
 		m.hoveredBreadcrumbIdx = segIdx
 	} else {
 		m.hoveredBreadcrumbIdx = -1
 	}
-	return m.hoveredBreadcrumbIdx != old, ok
+	if statusBar, isDefault := m.statusBar.(*DefaultStatusBar); isDefault {
+		over = statusBar.isOverComponent(x, y, a, m)
+	}
+	return changed || m.hoveredBreadcrumbIdx != old, ok || over
 }
 
 // HandleBreadcrumbClick is the exported entry point for custom pages to
@@ -3024,6 +3038,14 @@ func (m *Main) UpdateBreadcrumbHover(x, y int, a *App) (changed bool, over bool)
 // hit.
 func (m *Main) HandleBreadcrumbClick(x, y int, a *App) Page {
 	return m.handleBreadcrumbClick(x, y, a)
+}
+
+// HandleStatusBarClick dispatches component clicks for custom pages rendering the bar.
+func (m *Main) HandleStatusBarClick(mouse tea.Mouse, a *App) (tea.Cmd, bool) {
+	if statusBar, ok := m.statusBar.(*DefaultStatusBar); ok {
+		return statusBar.handleComponentClick(mouse, a, m)
+	}
+	return nil, false
 }
 
 func (m *Main) handleBreadcrumbClick(x, y int, a *App) Page {

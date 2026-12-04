@@ -42,6 +42,12 @@ type InteractiveStatusBarComponent interface {
 	IsMouseOver(x, y int) bool
 }
 
+// HoverableStatusBarComponent tracks local pointer coordinates; (-1, -1) clears hover.
+type HoverableStatusBarComponent interface {
+	StatusBarComponent
+	UpdateHover(x, y int) bool
+}
+
 // DefaultStatusBar shows a "PATH" nugget, the breadcrumb path on bar background,
 // injected centered components, and the current time on the right.
 type DefaultStatusBar struct {
@@ -278,6 +284,29 @@ func (d *DefaultStatusBar) isOverComponent(x, y int, a *App, m *Main) bool {
 	return false
 }
 
+func (d *DefaultStatusBar) updateComponentHover(x, y int, a *App, m *Main) bool {
+	changed := false
+	for _, component := range d.Components {
+		hoverable, ok := component.(HoverableStatusBarComponent)
+		if !ok {
+			continue
+		}
+		localX, localY := -1, -1
+		if y == m.statusBarRowY(a) {
+			for _, bounds := range d.componentBounds {
+				if bounds.component == component && x >= bounds.start && x < bounds.end {
+					localX, localY = x-bounds.start, 0
+					break
+				}
+			}
+		}
+		if hoverable.UpdateHover(localX, localY) {
+			changed = true
+		}
+	}
+	return changed
+}
+
 // breadcrumbSegmentInfo describes a single segment in the breadcrumb display.
 type breadcrumbSegmentInfo struct {
 	// DisplayTitle is the title after truncation (may include ellipsis suffix).
@@ -391,7 +420,7 @@ func buildBreadcrumbPath(m *Main, ss style.StyleSet, maxWidth int) string {
 		case seg.IsLast:
 			styled = breadcrumbBase.Bold(true).Render(seg.DisplayTitle)
 		case isHovered:
-			styled = ss.StatusBarBreadcrumbHover.Render(seg.DisplayTitle)
+			styled = ss.StatusBarBreadcrumbHover.Underline(true).Render(seg.DisplayTitle)
 		default:
 			styled = breadcrumbBase.Render(seg.DisplayTitle)
 		}

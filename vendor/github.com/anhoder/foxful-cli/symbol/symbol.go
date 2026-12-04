@@ -133,6 +133,8 @@ const (
 	TabNotchRight
 	QRFull
 	QRBlank
+	TogetherDouble
+	TogetherMulti
 	keyCount
 )
 
@@ -160,6 +162,7 @@ var unicodeSymbols = [keyCount]string{
 	PlaybackActive: "♫ ♪ ♫ ♪", PlaybackIdle: "_ z Z Z", PathLabel: "»", Particle: "·",
 	SuccessBadge: "✓", ErrorBadge: "✗",
 	ScrollUp: "▲", ScrollDown: "▾", TabNotchLeft: "┘", TabNotchRight: "└",
+	TogetherDouble: "♬♬", TogetherMulti: "♬+",
 }
 
 // Nerd Font retains the application's Material Design icons and Powerline edges.
@@ -186,6 +189,7 @@ var nerdFontSymbols = [keyCount]string{
 	PlaybackActive: "♫ ♪ ♫ ♪", PlaybackIdle: "_ z Z Z", PathLabel: "»", Particle: "·",
 	SuccessBadge: "✅", ErrorBadge: "❌",
 	ScrollUp: "▲", ScrollDown: "▾", TabNotchLeft: "┘", TabNotchRight: "└",
+	TogetherDouble: "\U000f000e", TogetherMulti: "\uf0c0",
 }
 
 var asciiSymbols = [keyCount]string{
@@ -212,6 +216,7 @@ var asciiSymbols = [keyCount]string{
 	PlaybackActive: ">", PlaybackIdle: "_ z Z Z", PathLabel: ">>", Particle: ".",
 	SuccessBadge: "+", ErrorBadge: "x",
 	ScrollUp: "^", ScrollDown: "v", TabNotchLeft: "+", TabNotchRight: "+",
+	TogetherDouble: "oo", TogetherMulti: "ooo",
 }
 
 func ParsePreset(value string) (Preset, error) {

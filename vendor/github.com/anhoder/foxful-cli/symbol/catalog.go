@@ -144,6 +144,8 @@ var definitions = [keyCount]Definition{
 	ScrollDown:          {ScrollDown, "scrollDown", KindText},
 	TabNotchLeft:        {TabNotchLeft, "tabNotchLeft", KindCell},
 	TabNotchRight:       {TabNotchRight, "tabNotchRight", KindCell},
+	TogetherDouble:      {TogetherDouble, "togetherDouble", KindText},
+	TogetherMulti:       {TogetherMulti, "togetherMulti", KindText},
 }
 
 var keysByName = func() map[string]Key {

@@ -23,6 +23,7 @@ type ContextMenuItem struct {
 	ID        string
 	Label     string
 	Disabled  bool
+	Navigate  bool // Left-click opens a page, menu, or URL.
 	Separator bool // when true, renders as a separator line; other fields ignored
 	Header    bool // 分组标题行：不可选中、加粗、显示 Label
 }
@@ -278,9 +279,9 @@ func (cm *ContextMenu) itemStyle(styles style.StyleSet, index int) lipgloss.Styl
 	item := cm.items[index]
 	switch {
 	case item.Disabled:
-		return styles.Popup.ContextMenuItemDisabled
+		return styles.Popup.ContextMenuItemDisabled.Underline(false)
 	case index == cm.hovered:
-		return styles.Popup.ContextMenuItemHover
+		return styles.Popup.ContextMenuItemHover.Underline(item.Navigate)
 	case index == cm.focused:
 		return styles.Popup.ContextMenuItemFocused
 	default:

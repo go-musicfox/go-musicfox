@@ -1019,7 +1019,7 @@ func renderNotificationActions(n *Notification, styles style.NotificationStyleSe
 	for i, action := range n.spec.Actions {
 		buttonStyle := styles.Action
 		if i == n.hoveredAction {
-			buttonStyle = styles.ActionHover
+			buttonStyle = styles.ActionHover.Underline(action.Navigate)
 		}
 		button := buttonStyle.Render(action.Label)
 		buttonWidth := lipgloss.Width(button)

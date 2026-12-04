@@ -23,8 +23,9 @@ type NotificationID uint64
 // NotificationAction is an explicit action rendered in a notification's action area.
 // ID and Label must be non-empty; Label must be plain, single-line text.
 type NotificationAction struct {
-	ID    string
-	Label string
+	ID       string
+	Label    string
+	Navigate bool // Left-click opens a page, menu, or URL.
 }
 
 // NotificationActionResult identifies the notification action selected by the user.

@@ -179,11 +179,18 @@ func (t *Tabs) renderTabBar(ss style.StyleSet, hoveredIdx int) string {
 		// Simple rendering without borders
 		var parts []string
 		for i, title := range t.titles {
+			titleStyle := ss.MenuItem
 			if i == t.active {
-				parts = append(parts, ss.SelectedItem.Render(title))
-			} else {
-				parts = append(parts, ss.MenuItem.Render(title))
+				titleStyle = ss.SelectedItem
 			}
+			if i == hoveredIdx {
+				if i == t.active {
+					titleStyle = ss.SelectedItemHover.Underline(false)
+				} else {
+					titleStyle = ss.MenuItemHover.Underline(false)
+				}
+			}
+			parts = append(parts, titleStyle.Render(title))
 		}
 		return strings.Join(parts, ss.AppBackground.Render(" "))
 	}
@@ -221,9 +228,18 @@ func (t *Tabs) renderTabBar(ss style.StyleSet, hoveredIdx int) string {
 	var renderedTabs []string
 	for i, title := range t.titles {
 		titleStyle := ss.MenuItem
-		if (i == t.active && t.focused) || i == hoveredIdx {
-			// 聚焦和 hover 仅使用主色前景，避免 SelectedItem 的背景色。
+		if i == t.active && t.focused {
+			// Focus uses the selected foreground without its row background.
 			titleStyle = lipgloss.NewStyle().Foreground(ss.SelectedItem.GetForeground())
+		}
+		if i == hoveredIdx {
+			if i == t.active {
+				titleStyle = ss.SelectedItemHover
+			} else {
+				titleStyle = ss.MenuItemHover
+			}
+			// Tab switches stay on the same page; keep the border-only surface.
+			titleStyle = titleStyle.UnsetBackground().Underline(false)
 		}
 		tabContent := titleStyle.Render(title)
 		if i == t.active {
