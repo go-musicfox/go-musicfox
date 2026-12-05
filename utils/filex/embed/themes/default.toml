@@ -90,6 +90,21 @@ surface = "#383838"
 # 弹窗边框色
 border = "#5C5C5C"
 
+# 未选中动作按钮
+[dark.popup.action]
+fg = "#FFFFFF"
+bg = "#4A4A4A"
+
+# 键盘聚焦动作按钮
+[dark.popup.actionFocused]
+fg = "#FFFFFF"
+bg = "#EA403F"
+
+# 悬停动作按钮；持久选中状态复用该背景
+[dark.popup.actionHover]
+fg = "#FFFFFF"
+bg = "#EA403F"
+
 # ── 通知组件配色 ─────────────────────────────────────────
 [dark.notification]
 # 通知背景色
@@ -281,6 +296,21 @@ menuTitle = "BrightGreen"
 surface = "#E8E8E8"
 # 弹窗边框色
 border = "#A8A8A8"
+
+# 未选中动作按钮
+[light.popup.action]
+fg = "#1F1F1F"
+bg = "#D0D0D0"
+
+# 键盘聚焦动作按钮
+[light.popup.actionFocused]
+fg = "#FFFFFF"
+bg = "#EA403F"
+
+# 悬停动作按钮；持久选中状态复用该背景
+[light.popup.actionHover]
+fg = "#FFFFFF"
+bg = "#EA403F"
 
 # ── 通知组件配色 ─────────────────────────────────────────
 [light.notification]

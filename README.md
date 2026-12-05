@@ -422,12 +422,12 @@ DLNA 引擎允许你将音乐投送到兼容 DLNA 的设备（如智能电视、
 
 #### 内置主题
 
-- **Default** - 经典浅色主题
-- **Transparent** - 透明主题，适配终端背景
-- **Dark Transparent** - 深色透明主题
+- **Default** - 经典网易云红主题，含深色/浅色变体
+- **Transparent** - 沿用 Default 调色板，表面背景透明，适配终端背景
 - **Dracula** - 流行的 Dracula 配色
 - **Nord** - 北欧冷色调
 - **Gruvbox** - 复古暖色调
+- **GitHub** - GitHub 风格配色
 
 #### 使用方式
 
@@ -452,6 +452,8 @@ DLNA 引擎允许你将音乐投送到兼容 DLNA 的设备（如智能电视、
      `playbarSong`、`playbarTime`、`playbarHover`、`statusBarLogo`、`playbarProgressStart`、`playbarProgressEnd`；
      未设置时继承主题调色板（`primary`、`accent`、`info`、`success`、`warning`、`error`、`muted`），
      不再回落到固定的 ANSI 颜色；所有内置主题均已显式配置这些颜色，可直接参考
+   - 弹窗动作按钮可在 `[dark.popup]` / `[light.popup]` 下用 `action`、`actionFocused`、`actionHover`
+     的 `fg` / `bg` 覆写；默认主题的非选中按钮使用中性背景，聚焦与持久选中使用主色背景
    - `default.toml` 是完整注释模板，列出全部主题配置项、默认值与回退规则
    - 详细配置参见 [内置主题示例](./utils/filex/embed/themes/)
 

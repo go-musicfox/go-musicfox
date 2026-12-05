@@ -1,6 +1,11 @@
-# Transparent - Default theme colors on terminal default background
+# Transparent - Default palette on the terminal background
+#
+# 保留 Default 主题的调色板与语义色，移除实体表面背景。
+# [dark]/[light] 的 background 仍使用真实明暗色，供对比度计算与默认回退使用；
+# 实际整窗、弹窗、通知、状态栏与右键菜单背景由各表的 "transparent" 控制。
+
 name = "Transparent"
-description = "Default color palette without any background colors — the terminal background shows through"
+description = "Default palette with transparent surfaces — the terminal background shows through"
 
 # ── Dark Variant ───────────────────────────────────────────
 [dark]
@@ -13,11 +18,13 @@ error = "#FF0000"
 info = "#00FFFF"
 muted = "#808080"
 hintKey = "#6E6E6E"
-background = "transparent"
+# 用于明暗判断与对比度计算；实际整窗背景见 [dark.app]
+background = "#1A1A1A"
 foreground = "#FFFFFF"
 border = "#333333"
 surface = "transparent"
 
+# Powerline 弧形分隔符会在透明背景上留下色块，改用空格
 menuSelectedSepLeft = " "
 menuSelectedSepRight = " "
 
@@ -28,6 +35,21 @@ selectedItemBg = "transparent"
 [dark.popup]
 surface = "transparent"
 border = "#5C5C5C"
+
+# 未选中动作按钮保持透明背景
+[dark.popup.action]
+fg = "#FFFFFF"
+bg = "transparent"
+
+# 键盘聚焦动作按钮
+[dark.popup.actionFocused]
+fg = "#FFFFFF"
+bg = "#EA403F"
+
+# 悬停动作按钮；持久选中状态复用该背景
+[dark.popup.actionHover]
+fg = "#FFFFFF"
+bg = "#EA403F"
 
 [dark.notification]
 surface = "transparent"
@@ -48,6 +70,7 @@ lyricActive = "#7EC8E3"
 lyricTransition = "#C9B1D4"
 lyricInactive = "#6B6B6B"
 lyricHighlight = "#E8E8E8"
+
 playbarMode = "BrightMagenta"
 playbarVolume = "BrightBlue"
 playbarPlaying = "BrightYellow"
@@ -61,8 +84,10 @@ playbarHover = "#EA403F"
 statusBarLogo = "#EA403F"
 playbarProgressStart = "#EA403F"
 playbarProgressEnd = "#0000FF"
+
 visualizerColorStart = "random"
 visualizerColorEnd = "random"
+
 background = "transparent"
 contextMenuBg = "transparent"
 spectrumVerticalBg = "transparent"
@@ -80,11 +105,13 @@ error = "#CC0000"
 info = "#008080"
 muted = "#808080"
 hintKey = "#8E8E8E"
-background = "transparent"
+# 用于明暗判断与对比度计算；实际整窗背景见 [light.app]
+background = "#FAFAFA"
 foreground = "#1A1A1A"
 border = "#CCCCCC"
 surface = "transparent"
 
+# Powerline 弧形分隔符会在透明背景上留下色块，改用空格
 menuSelectedSepLeft = " "
 menuSelectedSepRight = " "
 
@@ -95,6 +122,21 @@ selectedItemBg = "transparent"
 [light.popup]
 surface = "transparent"
 border = "#A8A8A8"
+
+# 未选中动作按钮保持透明背景
+[light.popup.action]
+fg = "#1F1F1F"
+bg = "transparent"
+
+# 键盘聚焦动作按钮
+[light.popup.actionFocused]
+fg = "#FFFFFF"
+bg = "#EA403F"
+
+# 悬停动作按钮；持久选中状态复用该背景
+[light.popup.actionHover]
+fg = "#FFFFFF"
+bg = "#EA403F"
 
 [light.notification]
 surface = "transparent"
@@ -115,6 +157,7 @@ lyricActive = "#3A8FB7"
 lyricTransition = "#8B5E9E"
 lyricInactive = "#808080"
 lyricHighlight = "#E8E8E8"
+
 playbarMode = "BrightMagenta"
 playbarVolume = "BrightBlue"
 playbarPlaying = "BrightYellow"
@@ -128,8 +171,10 @@ playbarHover = "#EA403F"
 statusBarLogo = "#EA403F"
 playbarProgressStart = "#EA403F"
 playbarProgressEnd = "#0000FF"
+
 visualizerColorStart = "random"
 visualizerColorEnd = "random"
+
 background = "transparent"
 contextMenuBg = "transparent"
 spectrumVerticalBg = "transparent"
