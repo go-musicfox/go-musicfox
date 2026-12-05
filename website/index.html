@@ -152,12 +152,12 @@
     .terminal-wrap:hover{transform:rotateY(0)}
     .terminal{background:var(--bg-surface);border:1px solid var(--border-default);border-radius:var(--radius-lg);overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.03),0 4px 24px rgba(0,0,0,.4),0 0 80px var(--accent-glow);transform:rotateX(2deg);transition:transform 400ms var(--ease-out)}
     .terminal-hd{display:flex;align-items:center;padding:12px 16px;background:var(--bg-elevated);border-bottom:1px solid var(--border-subtle)}
-    .win-dots{display:flex;gap:7px;margin-right:10px}
+    .win-dots{display:flex;gap:7px;position:absolute}
     .win-dot{width:11px;height:11px;border-radius:50%}
     .win-dot.r{background:#FF5F57}
     .win-dot.y{background:#FEBC2E}
     .win-dot.g{background:#28C840}
-    .win-title{font-size:.6875rem;color:var(--text-tertiary);font-weight:500}
+    .win-title{font-size:.6875rem;color:var(--text-tertiary);font-weight:500;margin-inline:auto}
     .terminal-wrap{flex:1 1 auto;max-width:720px;min-width:400px;perspective:1000px;transform:rotateY(3deg);transition:transform 400ms var(--ease-out)}
 
 
@@ -344,7 +344,7 @@
           <div class="terminal">
             <div class="terminal-hd">
               <span class="win-dots"><span class="win-dot r"></span><span class="win-dot y"></span><span class="win-dot g"></span></span>
-              <span class="win-title">musicfox — zsh — 104×25</span>
+              <span id="winTitle" class="win-title">musicfox — zsh — 104×25</span>
             </div>
             <div class="terminal-body">
               <div class="cast-wrap" id="demo"></div>
@@ -824,12 +824,93 @@
 
   <script src="asciinema-player.js"></script>
   <script>
-    AsciinemaPlayer.create('./demo.cast', document.getElementById('demo'), {
+    const player = AsciinemaPlayer.create('./demo.cast', document.getElementById('demo'), {
       cols: 104, rows: 25,
       autoPlay: true, loop: true, preload: true,
       idleTimeLimit: 0.5, speed: 1.2, fontSize: '11px',
       theme: 'monokai'
     });
+
+    const windowTitleTickInterval = 200;
+    const windowTitleMarqueeGap = 4;
+
+    let step = 0;
+    let marqueeTimer = null;
+
+    function startMarquee(title) {
+      stopMarquee();
+    
+      step = 0;
+      winTitle.textContent = title;
+    
+      marqueeTimer = setInterval(() => {
+        winTitle.textContent = marqueeWindowTitle(title, step++);
+      }, windowTitleTickInterval);
+    }
+
+    function stopMarquee() {
+      if (marqueeTimer !== null) {
+        clearInterval(marqueeTimer);
+        marqueeTimer = null;
+      }
+    }
+
+    function marqueeWindowTitle(title, step) {
+      const runes = Array.from(title);
+    
+      if (!runes.length) return '';
+    
+      const cycle = [...runes, ...Array(windowTitleMarqueeGap).fill(' ')];
+    
+      step = ((step % cycle.length) + cycle.length) % cycle.length;
+    
+      return [...cycle.slice(step), ...cycle.slice(0, step)].join('');
+    }
+
+    const idle = 'musicfox';
+    const song1 = '出雨林记 - 许嵩';
+    const song2 = '忽略不计 - 许嵩';
+    const defaultTitle = 'musicfox — zsh — 104×25';
+
+    let currentPhase = '';
+
+    function updateTitle(time) {
+      let phase;
+    
+      if (time >= 1.9 && time < 4) {
+        phase = 'startup';
+      } else if (time >= 4 && time < 8) {
+        phase = 'postStartup';
+      } else if (time >= 8 && time < 33) {
+        phase = 'trackChange';
+      } else {
+        phase = 'end';
+      }
+    
+      if (phase === currentPhase) return;
+      currentPhase = phase;
+    
+      stopMarquee();
+    
+      switch (phase) {
+        case 'startup':
+          startMarquee(idle);
+          break;
+        case 'postStartup':
+          winTitle.textContent = song1;
+          break;
+        case 'trackChange':
+          winTitle.textContent = song2;
+          break;
+        case 'end':
+          winTitle.textContent = defaultTitle;
+          break;
+      }
+    }
+
+    setInterval(()=> {
+      updateTitle(player.getCurrentTime());
+    }, 100)
   </script>
   <script>
     const installData = {
