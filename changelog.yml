@@ -1,3 +1,708 @@
+- semver: 5.3.0
+  date: 2026-12-05T10:00:36+08:00
+  packager: go-musicfox
+  changes:
+    - commit: 2439607f42eed5c34e0db44d8c33f436e67a3e91
+      note: |-
+        feat(theme): refresh popup and transparent themes
+
+        Add fg/bg overrides for popup action states and apply them to the default theme. Redesign the transparent theme around the default palette with transparent surfaces and real background colors for contrast computation. Fix theme loader lint issues surfaced by the changed file.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 24559eada55cdd74397c0de74d96355c953b14aa
+      note: |-
+        chore(lint): use vendored modules
+
+        Run golangci-lint against the vendor directory now that the module uses vendored dependencies.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 8ef8b333b65b98c71556ae4c864ccfad2d5e695d
+      note: |-
+        docs: refresh embedded changelog
+
+        Summarize user-visible changes since v5.1.0 for the in-app popup.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 7903b5b727aefcaae65f8a3de232309af8971b15
+      note: |-
+        docs: align symbol check popup wording
+
+        Update the architecture notes and symbol guide to the new label.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 96c6ebaf4c2cf1fe50608fe968c0b386a2576afa
+      note: |-
+        feat(ui): mark the active symbol preset
+
+        Show a selected marker on the current preset and focus it when the symbol check popup opens. Keep the new label in the popup title and cover the behavior with tests.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 562722ba68ff0c2f4a6c5944614e0b42d075fe36
+      note: |-
+        chore(deps): bump foxful-cli to v1.2.4
+
+        Pick up the selected popup action state and update the vendored module metadata.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: a18cff0ef98457137be9365060c811b4481214a8
+      note: |-
+        chore(deps): bump foxful-cli to v1.2.3
+
+        - Match the vendored hover and symbol changes with a released tag.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 70f82b4822f75a2306fe851ec83ecaaba843ab39
+      note: 'docs: remove obsolete feature roadmap'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 6a24eff2bae869a7f5452f84bec0af745e4e345d
+      note: 'docs: describe playback and interaction features'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: d7d7df4322851dcc61821cdbdc0d00a97a762314
+      note: |-
+        feat(ui): add symbol display diagnostics
+
+        Open the symbol catalog from the first-run hint or context menu and
+        persist preset changes before applying them.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 4315604de6a6ea6a797b1927519a3cacd17e031e
+      note: |-
+        feat(player): start and extend intelligent queues
+
+        Seed intelligent playback from liked songs in any menu, resume after
+        login, and append recommendations when the current queue ends.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 73b4b943d4d28bd79a9f7c19bd4ea618af0f4d43
+      note: |-
+        feat(together): add room queue controls
+
+        Follow multi-room playback without local queue mutations, expose
+        recommendation voting and deletion, and make room and queue status
+        indicators interactive. Preserve double-room playback controls.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 700df06b1acf4792827c31915c460fd0a17cdf3a
+      note: |-
+        feat(ui): page ranks and queue full snapshots
+
+        Load modern and legacy rankings in order, preserve playlist actions,
+        and complete rank snapshots before playback or whole-rank queueing.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: f15831c597526f13cbaafd7b2767e94097cc7698
+      note: |-
+        fix(ui): align hover styles with navigation
+
+        Reserve hover underlines for navigation, preserve configured theme
+        styles, and mark page and URL actions explicitly.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 9b754af84f14379ec9cfc07830735cfa3dd302c0
+      note: |-
+        feat(ui): add feature action messages
+
+        Add localized labels for rank loading, intelligent playback, and symbol
+        display diagnostics.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 3799c8c004a35d7bc5479b8054b74d5f223c862f
+      note: |-
+        feat(lyric): refresh desktop spectrum independently
+
+        Drive desktop spectrum rendering at its configured frame rate and keep
+        PCM snapshots in reusable buffers owned by each consumer.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 63a61a047480afaa7f0c242b126c083cd4dbd2d7
+      note: |-
+        fix(deps): refine foxful hover interactions
+
+        Distinguish navigation from in-place actions and dispatch status bar
+        hover events. Add symbols for double and multi-user listening rooms.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 092cd283dd91bd3f42928d7155114f93d243ecfa
+      note: |-
+        feat(together): add multi-room sync and status
+
+        - Create double and multi-person rooms, parse invite links and join from clipboard.
+        - Poll room snapshots, sync playback, show room status and a detail page.
+        - Guard macOS Player.Seek until AVPlayerItem is ready and defer early seeks.
+        - Update roadmap and architecture docs.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 069cb87d98e3f9b4255f1aa3d40875d0cb981664
+      note: |-
+        feat(lyric): add lyric excerpt support
+
+        - Request YRC explicitly; the lyric API returns it whenever available.
+        - Add a current-song action that saves the active lyric line with its
+          translation to the account lyric book.
+        - Show readable messages for missing lyrics, login and API failures.
+        - Cover YRC parsing, LRC fallback and excerpt payload construction.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 2b7fa2ccf7730c7545bcc4c9a10048809593bff9
+      note: |-
+        feat(ui): add podcast and broadcast menus
+
+        - Add broadcast radio channels with category/region filters,
+          current program details and login-backed subscriptions.
+        - Add DIFM music channels, podcast recommendations, categories
+          and voicelist search.
+        - Play direct media URLs for live streams and DIFM tracks, and
+          keep transient entries out of playlist snapshots.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: a847e079ca15aff7eedbf655ec65b11c4693f123
+      note: |-
+        fix(player): disable duplicate mpv media controls (#722)
+
+        Refs #714
+      author:
+        name: Sqhao-O
+        email: 163410123+Sqhao-O@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 7fde0a880461a087b2c5707a2e0606debe810fad
+      note: |-
+        fix(deps): patch ASCII-led grapheme truncation
+
+        Replace x/ansi with go-musicfox/x at v0.11.7-foxful.1, which
+        resolves printable ASCII and following marks as one grapheme
+        cluster in truncate and truncateLeft. Keycaps such as "1\ufe0f\u20e3"
+        now measure two cells consistently with StringWidth.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 1578ae29ff1aae77c39d16287faf2c3e94e94662
+      note: |-
+        chore(deps): bump bubbletea fork and foxful-cli
+
+        Point the bubbletea replace at v2.0.8-foxful-1.3 and require
+        foxful-cli v1.2.2 so the grapheme-width fixes come from tagged
+        upstream releases instead of vendor-only edits.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: ec8a18cba703a7dfae529d167ad778e1f9aa9a47
+      note: |-
+        fix(ui): preserve grapheme display widths (#720)
+
+        Keep renderer truncation and padding on grapheme widths.
+        Treat ASCII-led clusters atomically during ANSI truncation and
+        startup animation styling.
+
+        Close #720.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 654ee0dfb6a840d987e4fe6bac70f699c61325b3
+      note: |-
+        chore(deps): bump foxful-cli to v1.2.1
+
+        - Pick up the full popup title rendering fix for wide CJK glyphs.
+        - Regenerate vendor with make vendor.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: c52630fa135e49dbd3f017de74e640c438ffd8f6
+      note: |-
+        feat(ui): add one-time nerd-font symbol hint
+
+        - Show a hint on first nerd-font start. Terminals expose no font
+          coverage query, so the user verifies the glyphs visually.
+        - Offer runtime switches to unicode or ascii that persist to
+          [theme].symbolPreset immediately.
+        - Keep the hint until closed; fall back to a 15s timeout when mouse
+          events are disabled.
+        - Record the shown state in BoltDB so it appears only once.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: db5149143fd05b1240c3b8a326bebc1ceeecf893
+      note: |-
+        docs(configs): annotate theme symbol entries
+
+        Describe each symbol key above its nerd-font, unicode, and ascii
+        default so the template explains itself without leaving the file.
+        Entry values remain commented defaults.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: d968a61373f81fba2bf445327cee2dfc11cf2d7c
+      note: |-
+        fix(configs): complete default theme template
+
+        Restore legacy selectedItemBg and nuggetLabel mappings that the
+        Highlight-based model dropped, then list every theme-level key in the
+        default template with comments describing defaults, fallbacks, color
+        formats, and symbol override precedence. Point README at the template.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: fa30c7baa22130cf9d5ee92909a21fff3e165e5f
+      note: |-
+        chore(deps): upgrade foxful-cli to v1.2.0
+
+        foxful-cli v1.2.0 now owns the semantic symbol catalog and preset
+        resolution, so musicfox imports the shared package and drops its local
+        copy. The vendored sources match the published tag, which makes
+        hack/symbol-presets.patch obsolete.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 47d65e3ae1a09fa72dc5dc2990f454402c067553
+      note: |-
+        feat(deps): adapt foxful-cli for theme symbols
+
+        Connect framework chrome to resolved theme symbol sets.
+        Preserve layout and hitboxes for variable-width symbols.
+        Record a reproducible patch limited to foxful-cli.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 103063a2e855d86b983b65d8d70518184b86b94a
+      note: |-
+        feat(theme): add configurable symbol presets
+
+        Add Nerd Font, Unicode, and ASCII presets with theme overrides.
+        Support multi-character symbols, hiding, and width-aware layouts.
+        Keep dependency-owned characters outside theme customization.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: f104553825c0ac39e0471704817ee05bfef69ea1
+      note: |-
+        fix(ui): refine comment selection and like icon
+
+        Use the shared heart icon for song likes and matching hit areas.
+
+        Keep reply controls highlighted only when directly selected, remove
+        selection backgrounds, and render comment lists without bold text.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 02117f56ee22c942044b195e821377ead0d7a2ae
+      note: |-
+        fix(build): base nightly versions on stable tags
+
+        Generate date-only nightly versions with short commit identifiers and
+        skip builds when the complete version tag already exists.
+
+        Compare numeric version components and prerelease identifiers while
+        checking nightlies against subsequent stable releases only.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 91f7f34dbdc9864651c6424ee3651c11e04bd432
+      note: 'fix(ui): center style preferences on resize'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 1193ee672565d114fc5318ea537ab0c111fbc335
+      note: |-
+        feat(build): add nightly Homebrew releases
+
+        Build the default branch daily with GoReleaser and publish
+        prereleases without replacing the latest stable release.
+
+        Publish separate nightly Formula and CLI/MacApp Casks while
+        keeping stable package-manager definitions isolated.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 20f15497e73942a0d53b05b5569dbe36e915ed41
+      note: |-
+        fix(ui): repaint style layout on resize
+
+        - Trigger a repaint when the terminal size changes.
+        - Keep the resize regression test centered on wide windows.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: e25abe401e2704a7aeb7eaaf01820fd8db9b3828
+      note: |-
+        fix(ui): resize style preference layout
+
+        - Cap the tag viewport to the available window height.
+        - Compact section gaps on short terminals.
+        - Truncate tabs and the shortcut hint on narrow terminals.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: e1afc0310eaa41c490cac05bc452ef3d074f3c15
+      note: |-
+        feat(ui): add style preference page
+
+        - Add a style preference page with category tabs and multi-select tags.
+        - Keep one category per save, matching the daily style API.
+        - Add theme-aware page helpers used by comment and custom pages.
+        - Add huh v2 dependencies and synchronize vendor.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: e6bc0d26d4ca4018726d0672ed3846113a4bb149
+      note: |-
+        feat(ui): add style browsing and recommendations
+
+        - Add a 曲风 menu with tag lists, songs, playlists and artists.
+        - Add 曲风推荐 with daily recommendations and preference settings.
+        - Use weapi for the recommendation-category endpoints.
+        - Document the feature and update the architecture notes.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: af629efd1b3d18768ba14b6a240680e186b73019
+      note: |-
+        fix(remote_control): fix-missing-icons-in-media-notifications (#685)
+
+        * fix(remote_control): Add a Desktop Entry property to ensure the application correctly matches its icon
+
+        * fix(docs): Add instructions for Linux desktop integration
+
+        * fix(notification): use default icon for notifications instead of content icon
+
+        * fix(ui): update icon size to keep the size consistent with MPRIS
+
+        * fix(notification): fix missing album cover and incorrect notification icon
+
+        * fix(notification): enable album cover as notification icon
+
+        * fix: restore default notification setting
+
+        * fix: restore to the original size to prevent image loading from affecting the notification
+      author:
+        name: Chen Pan
+        email: pan0xc@foxmail.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: b7b6d2b7a1a57eb8d8972568f11916675dc299f3
+      note: |-
+        chore(deps): bump foxful-cli to v1.1.9
+
+        - Pick up the resize hook, popup sizing and compact layout fixes
+        - Sync vendor with the tagged module
+        - Record v1.1.9 checksums after publishing the tag
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 676e262c52f83454980f89ff8d03c509505fe917
+      note: |-
+        fix(player): sync now playing progress and state
+
+        - The Now Playing dictionary never set MPNowPlayingInfoPropertyPlaybackRate,
+          so the system could not extrapolate elapsed time between updates and the
+          progress stayed at the last pushed snapshot.
+        - Set the runtime playback rate (1.0 while playing, 0.0 otherwise), push
+          duration and elapsed time as doubles, and drop the deprecated
+          PlaybackProgress key.
+        - Also sync queue position, external content and service identifiers,
+          repeat/shuffle state, and the like state so the system reflects the
+          actual player.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 8e6cc59722842dd5f09d2bd111f425b8cfde539e
+      note: |-
+        fix(ui): balance lyric padding above and below
+
+        - Round the lyric block's top padding up when the gap is odd
+        - Compensate for the section's trailing blank row
+        - Cover the padding math with a unit test
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 531e81a898ba9be45b4e1cf0ee203a705008068b
+      note: |-
+        fix(ui): align cover row with terminal cursor
+
+        - Kitty cursor rows are 1-based while lyric rows are 0-based
+        - Add the missing offset so the cover centers on the rendered lyrics
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: b1a3f683a7081458ff04cf4ddcf53a196e460a20
+      note: |-
+        fix(ui): center cover on the lyric block
+
+        - Align the cover's vertical center with the lyric lines' center
+        - Remove the drift that grew as lyric line count went from 3 to 5
+        - Clamp the cover inside the menu area and cover the helper with a test
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: c719e6cafdbac7fa713492e803130885d796bddc
+      note: |-
+        fix(ui): clear cover when lyric area is hidden
+
+        - Track whether a cover may still be on screen across resize resets
+        - Delete it when the lyric block disappears or no room remains
+        - Also treat the image as visible in Close so cleanup runs
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: cee97722274671d7cb3c0c12a995ca4fec168660
+      note: |-
+        feat(ui): prioritize menu rows over lyrics on small screens
+
+        - Reserve lyrics only when a full 10-entry page still fits
+        - Hide lyrics/spectrum before dropping menu rows in dynamic mode
+        - Use the tight playbar reserve and compact header regardless of mode
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 164ab6a7ef65cf05a13481cd04f843cee1df7a32
+      note: |-
+        fix(ui): keep one header blank line on small screens
+
+        - Cap menu start row on terminals up to 24 rows
+        - Render header padding as rows instead of newline-suffixed blocks
+        - Keep the progress bar on the last row after the compact header
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 06efafe61b81d2b09c62a94b883636a58c2cb128
+      note: |-
+        fix(ui): wire resize sync into App update loop
+
+        - App.Run uses App as the tea model, so Netease.Update never saw resizes
+        - Add Options.WindowResizeHook and call it before page dispatch
+        - Refresh Main layout while a custom page is active at App level
+        - Register the dynamic bottom-height hook from commands
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 79aaa2d6115a76f92e91393eb96151426d8c1385
+      note: |-
+        fix(ui): drop spectrum reserve on short screens
+
+        - Give short terminals' spectrum rows back to the menu
+        - Let the spectrum adapt or hide when there is no room
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 77f33fad3a4ac59b2f321d384e8857b8965b9d25
+      note: |-
+        fix(ui): clear cover and use tree reply lines
+
+        - clear the displayed cover before showing the comment page
+        - use tree-style connectors for floor replies
+        - keep likes and time right-aligned with the wider connector
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 80602e55f7f174daea62c57e7b059450a9ea54cb
+      note: |-
+        feat(ui): adapt layout to short terminals
+
+        - Cap menu page size and reserve playbar rows on short terminals
+        - Compute dynamic bottom height from enabled components only
+        - Sync resize to Main while a custom page is active
+        - Resize popups with the terminal and rewrap markdown content
+        - Keep toasts clear of status bars; skip now-playing toast on small screens
+        - Keep the title gap and lyric filler so progress stays on the last row
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: ffb8fe7b1e51b84f536837ad907f0639af1d5785
+      note: |-
+        feat(ui): add comment browsing pages
+
+        - add comment API wrappers, parsing, and paging
+        - add list, detail, and reply input pages
+        - support sorting, floors, like, reply, delete, and copy
+        - render root comments as Markdown blocks with compact replies
+        - add mouse actions, resize handling, and ANSI-safe text
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 084f130d577cd3b7473f9e75c917f2cb8af4d2cb
+      note: 'chore: update scoop config & changelog [skip ci]'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
 - semver: 5.2.1
   date: 2026-11-29T15:09:04+08:00
   packager: go-musicfox
