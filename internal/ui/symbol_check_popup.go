@@ -87,8 +87,13 @@ func (n *Netease) symbolCheckPopupSpec(message string) model.MarkdownPopupSpec {
 		MaxWidth: width, MaxHeight: height, ResizeFunc: responsivePopupSize,
 		Anchor: model.AnchorCenter, CloseKeys: []string{"esc", "q"},
 	}
+	activePreset := symbol.Current().Preset()
 	for _, preset := range symbolCheckPresets {
-		spec.Actions = append(spec.Actions, model.PopupAction{ID: string(preset), Label: model.Tf(MsgSymbolCheckUse, preset)})
+		label := model.Tf(MsgSymbolCheckUse, preset)
+		if preset == activePreset {
+			label = symbol.Get(symbol.Selected) + " " + label
+		}
+		spec.Actions = append(spec.Actions, model.PopupAction{ID: string(preset), Label: label, Selected: preset == activePreset})
 	}
 	spec.Actions = append(spec.Actions, model.PopupAction{ID: "close", Label: model.T(MsgSymbolCheckClose), IsCancel: true})
 	spec.OnResult = func(result model.PopupResult) {

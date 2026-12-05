@@ -404,7 +404,7 @@ var zhMessages = map[model.MessageID]string{
 	MsgRankEmpty:      "暂无榜单内容",
 	MsgRankLoadFailed: "榜单加载失败，请重试",
 
-	MsgSymbolCheckTitle:      "符号显示自检",
+	MsgSymbolCheckTitle:      "Symbol 自检",
 	MsgSymbolCheckStart:      "进行自检",
 	MsgSymbolCheckIntro:      "请目视检查方框、缺字和错位；程序无法检测终端字体覆盖。",
 	MsgSymbolCheckPreset:     "当前字符集：%s",

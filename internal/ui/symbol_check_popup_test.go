@@ -76,7 +76,7 @@ func TestSymbolCheckMarkdownCatalogAndScrolling(t *testing.T) {
 	}
 	symbol.Activate(set)
 	md := buildSymbolCheckMarkdown()
-	for _, text := range []string{"# 符号显示自检", "| 配置键 | 符号 | 列宽 | 来源 |", "隐藏", "主题覆写", "无法检测终端字体覆盖"} {
+	for _, text := range []string{"# Symbol 自检", "| 配置键 | 符号 | 列宽 | 来源 |", "隐藏", "主题覆写", "无法检测终端字体覆盖"} {
 		if !strings.Contains(md, text) {
 			t.Errorf("missing %q", text)
 		}
@@ -94,7 +94,7 @@ func TestSymbolCheckMarkdownCatalogAndScrolling(t *testing.T) {
 		app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		showSymbolCheckPopup(n)
 		view := ansi.Strip(app.View().Content)
-		if !strings.Contains(view, "符号显示自检") || !strings.Contains(view, "unicode") {
+		if !strings.Contains(view, "Symbol 自检") || !strings.Contains(view, "unicode") {
 			t.Fatalf("missing modal title or actions:\n%s", view)
 		}
 		_, _, w, h, ok := app.TopModalBounds()
@@ -166,7 +166,6 @@ func TestSymbolCheckPopupSwitchAndSave(t *testing.T) {
 		t.Fatalf("switch feedback missing:\n%s", view)
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if symbol.CurrentPreset() != symbol.ASCII || symbol.Get(symbol.Favorite) != "[like]" {
 		t.Fatal("ascii action failed")
@@ -199,5 +198,29 @@ func TestSymbolCheckPopupSwitchAndSave(t *testing.T) {
 	view = ansi.Strip(app.View().Content)
 	if !strings.Contains(view, "保存失败") {
 		t.Fatal("save error not shown inside popup")
+	}
+}
+
+func TestSymbolCheckPopupMarksActivePreset(t *testing.T) {
+	_, n := symbolCheckTestApp(t)
+	set, err := symbol.Resolve(symbol.Unicode, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	symbol.Activate(set)
+
+	spec := n.symbolCheckPopupSpec("")
+	selected := symbol.Get(symbol.Selected) + " "
+	for _, action := range spec.Actions {
+		if action.ID == "close" {
+			continue
+		}
+		marked := strings.HasPrefix(action.Label, selected)
+		if action.ID == string(symbol.Unicode) && (!marked || !action.Selected) {
+			t.Fatalf("active preset is not marked: %+v", action)
+		}
+		if action.ID != string(symbol.Unicode) && (marked || action.Selected) {
+			t.Fatalf("inactive preset is marked: %+v", action)
+		}
 	}
 }
