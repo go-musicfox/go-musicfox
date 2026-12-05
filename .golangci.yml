@@ -6,7 +6,7 @@ run:
   issues-exit-code: 1
   tests: true
   build-tags: []
-  modules-download-mode: readonly
+  modules-download-mode: vendor
   allow-parallel-runners: false
   go: "1.22"
 
