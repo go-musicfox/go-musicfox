@@ -1,10 +1,10 @@
 {
-    "version": "5.3.0",
+    "version": "5.3.1",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/go-musicfox/go-musicfox/releases/download/v5.3.0/go-musicfox_5.3.0_windows_amd64.zip",
-            "hash": "bae7401e537035ae512b0ed04f6376f2105641172dee9764cfca52d06ed67da8",
-            "extract_dir": "go-musicfox_5.3.0_windows_amd64"
+            "url": "https://github.com/go-musicfox/go-musicfox/releases/download/v5.3.1/go-musicfox_5.3.1_windows_amd64.zip",
+            "hash": "4eafe1c13e3542660ab236547a0b04576cf3c2016285f6376c0d2a1d74472c8a",
+            "extract_dir": "go-musicfox_5.3.1_windows_amd64"
         }
     },
     "bin": "musicfox.exe",

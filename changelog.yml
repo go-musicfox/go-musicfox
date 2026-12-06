@@ -1,3 +1,29 @@
+- semver: 5.3.1
+  date: 2026-12-06T21:46:36+08:00
+  packager: go-musicfox
+  changes:
+    - commit: 728b6ef9fa016f6fca4b8d1e98fc9e6c54b5a1ce
+      note: |-
+        fix(ui): refine heartbeat seed selection
+
+        - Start from the selected song in the liked playlist, then the liked
+          track that is actively playing, then a random liked track.
+        - Only preserve playback when the seed is the playing track; replace
+          the queue and fall back to a random liked track otherwise.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: f2b5b49a4e01153e8062c724b9f6bd0aa7abea62
+      note: 'chore: update scoop config & changelog [skip ci]'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
 - semver: 5.3.0
   date: 2026-12-05T10:00:36+08:00
   packager: go-musicfox

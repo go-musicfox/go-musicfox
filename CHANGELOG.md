@@ -1,4 +1,11 @@
 
+5.3.1
+=============
+2026-12-06
+
+* fix(ui): refine heartbeat seed selection (728b6ef9)
+* chore: update scoop config & changelog [skip ci] (f2b5b49a)
+
 5.3.0
 =============
 2026-12-05
