@@ -591,7 +591,35 @@ func (p *Player) getPlayInfo(song structs.Song) (string, string, error) {
 	return url, musicType, err
 }
 
-// Intelligence 智能/心动模式
+// intelligenceSelectedLikedSong returns the selected song when the current
+// menu is the user's liked playlist. It is the first seed candidate for a
+// heartbeat run started with P.
+func (p *Player) intelligenceSelectedLikedSong(user *structs.User) (structs.Song, bool) {
+	main := p.netease.MustMain()
+	menu := main.CurMenu()
+	detail, ok := menu.(*PlaylistDetailMenu)
+	if !ok || detail.PlaylistId() != user.MyLikePlaylistID {
+		return structs.Song{}, false
+	}
+	index := menu.RealDataIndex(main.SelectedIndex())
+	songs := detail.Songs()
+	if index < 0 || index >= len(songs) || songs[index].Id == 0 {
+		return structs.Song{}, false
+	}
+	return songs[index], true
+}
+
+// Intelligence starts or extends the heartbeat mode.
+//
+// When appendMode is false (P), the seed is chosen in priority order: the
+// selected song in the liked playlist, the actively playing song when it is
+// liked, or a random liked song. The queue is replaced with the seed followed
+// by recommendations. If the seed is already loaded and playing, only the
+// queue is replaced and playback keeps its current position.
+//
+// When appendMode is true (the heartbeat queue is exhausted), a random liked
+// song is used only for the recommendation request and the returned songs are
+// appended to the existing queue before advancing to the first new one.
 func (p *Player) Intelligence(appendMode bool) model.Page {
 	if p.netease.blockLocalPlayback() {
 		return nil
@@ -601,6 +629,7 @@ func (p *Player) Intelligence(appendMode bool) model.Page {
 		return nil
 	}
 	login := func() model.Page {
+		// A continuation must not interrupt playback with a login page.
 		if appendMode {
 			return fail()
 		}
@@ -615,6 +644,8 @@ func (p *Player) Intelligence(appendMode bool) model.Page {
 
 	user := p.netease.user
 	if user.MyLikePlaylistID == 0 {
+		// Resolve the liked playlist lazily when the cached user lacks it; the
+		// first playlist of the account is the liked one.
 		code, playlists, _ := neteaseapi.FetchUserPlaylists(user.UserId, 1, 0)
 		if code == _struct.NeedLogin {
 			return login()
@@ -625,34 +656,71 @@ func (p *Player) Intelligence(appendMode bool) model.Page {
 		user.MyLikePlaylistID = playlists[0].Id
 	}
 
-	songID := likelist.RandomSongID(user.UserId)
-	if songID == 0 {
-		code := likelist.RefreshLikeList(user.UserId)
-		if code == _struct.NeedLogin {
-			return login()
+	// P-triggered runs choose a seed by priority; continuation runs only need a
+	// random liked song for the recommendation request.
+	var (
+		songID    int64
+		seedSong  structs.Song
+		playingID int64
+		playing   bool
+	)
+	if !appendMode {
+		playingID = p.PlayingSongID()
+		playing = p.State() == types.Playing
+		if selected, ok := p.intelligenceSelectedLikedSong(user); ok {
+			seedSong = selected
+			songID = selected.Id
 		}
-		if code != _struct.Success {
-			return fail()
-		}
-		songID = likelist.RandomSongID(user.UserId)
-		if songID == 0 {
-			notify.Notify(notify.NotifyContent{Title: model.T(MsgIntelligenceEmpty), Level: notify.ToastWarning})
-			return nil
+		// Only an actively playing track keeps its position. A loaded track
+		// that is not playing is discarded and falls back to the random branch
+		// instead of being resumed.
+		if seedSong.Id != 0 && seedSong.Id == playingID && !playing {
+			seedSong = structs.Song{}
+			songID = 0
 		}
 	}
-	var seedSongs []structs.Song
-	if !appendMode {
-		var seedCode _struct.ResCode
-		seedSongs, seedCode = neteaseapi.FetchSongsByIDs([]int64{songID})
+	if songID == 0 {
+		// Ensure the liked cache before checking the playing track or picking a
+		// random song: a cold cache cannot tell whether it is liked.
+		if likelist.RandomSongID(user.UserId) == 0 {
+			code := likelist.RefreshLikeList(user.UserId)
+			if code == _struct.NeedLogin {
+				return login()
+			}
+			if code != _struct.Success {
+				return fail()
+			}
+		}
+		// Second priority: the actively playing song when it is liked.
+		if playing && playingID > 0 && likelist.IsLikeSong(playingID) {
+			seedSong = p.Player.CurMusic().Song
+			songID = playingID
+		}
+		if songID == 0 {
+			// Third priority, or fallback when an earlier candidate was
+			// discarded.
+			songID = likelist.RandomSongID(user.UserId)
+			if songID == 0 {
+				notify.Notify(notify.NotifyContent{Title: model.T(MsgIntelligenceEmpty), Level: notify.ToastWarning})
+				return nil
+			}
+		}
+	}
+	if !appendMode && seedSong.Id == 0 {
+		// Menu and playing seeds are already complete; a random seed still
+		// needs its details fetched before it can be queued.
+		seedSongs, seedCode := neteaseapi.FetchSongsByIDs([]int64{songID})
 		if seedCode == _struct.NeedLogin {
 			return login()
 		}
 		if seedCode != _struct.Success || len(seedSongs) == 0 {
 			return fail()
 		}
+		seedSong = seedSongs[0]
 	}
 
-	// 获取智能推荐歌曲
+	// Use the liked playlist as the taste scope; the seed doubles as
+	// startMusicId.
 	intelligenceService := service.PlaymodeIntelligenceListService{
 		SongId:       strconv.FormatInt(songID, 10),
 		PlaylistId:   strconv.FormatInt(user.MyLikePlaylistID, 10),
@@ -669,6 +737,8 @@ func (p *Player) Intelligence(appendMode bool) model.Page {
 
 	var song structs.Song
 	if appendMode {
+		// The heartbeat queue is exhausted: append a new batch and advance to
+		// its first song without disturbing the existing queue.
 		if len(songs) == 0 {
 			return fail()
 		}
@@ -680,11 +750,18 @@ func (p *Player) Intelligence(appendMode bool) model.Page {
 			return nil
 		}
 	} else {
+		// A new heartbeat run replaces the queue with the seed plus
+		// recommendations, starting at the seed.
 		p.SetMode(types.PmIntelligent)
 		p.playingMenuKey = "Intelligent"
-		_ = p.playlistManager.Initialize(0, append(seedSongs[:1:1], songs...))
+		_ = p.playlistManager.Initialize(0, append([]structs.Song{seedSong}, songs...))
 		p.playlistUpdateAt = time.Now()
-		song = p.Playlist()[0]
+		// Keep the audio untouched when the seed is already playing: only the
+		// queue is replaced, so progress and play state are preserved.
+		if playing && seedSong.Id == playingID {
+			return nil
+		}
+		song = seedSong
 	}
 
 	p.PlaySong(song, DurationNext)

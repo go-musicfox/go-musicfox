@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
+	audio "github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/playlist"
 	"github.com/go-musicfox/go-musicfox/internal/reporter"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
@@ -110,6 +111,115 @@ func TestIntelligence(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("liked playlist selection seeds heartbeat", func(t *testing.T) {
+		app, n, engine := newIntelligenceTestApp(t, 401)
+		rankMenuNetwork(t, func(path string) string {
+			switch {
+			case strings.HasSuffix(path, "/song/like/get"):
+				return `{"code":200,"ids":[11,55]}`
+			case strings.HasSuffix(path, "/playlist/detail"):
+				return `{"code":200,"playlist":{"tracks":[{"id":33,"name":"Selected"},{"id":34,"name":"Other"}]}}`
+			case strings.HasSuffix(path, "/playmode/intelligence/list"):
+				return `{"code":200,"data":[{"songInfo":{"id":44,"name":"Recommendation"}}]}`
+			default:
+				t.Fatalf("unexpected request: %s", path)
+				return ""
+			}
+		})
+		likelist.RefreshLikeList(n.user.UserId)
+		engine.music = audio.URLMusic{Song: structs.Song{Id: 55, Name: "Playing liked"}}
+		m := NewPlaylistDetailMenu(newBaseMenu(n), 42)
+		app.MustMain().EnterMenu(m, &model.MenuItem{Title: "Favorites"})
+		if app.MustMain().CurMenu() != m || len(m.Songs()) < 2 {
+			t.Fatalf("favorites menu did not open: songs=%+v", m.Songs())
+		}
+		app.MustMain().SetSelectedIndex(1)
+		if page := pressIntelligence(app, n); page != nil {
+			t.Fatalf("unexpected page: %T", page)
+		}
+		queue := n.player.Playlist()
+		if len(queue) != 2 || queue[0].Id != 34 || queue[1].Id != 44 || n.player.Mode() != types.PmIntelligent || engine.pauses != 1 || engine.resumes != 0 {
+			t.Fatalf("mode=%v queue=%+v pauses=%d resumes=%d", n.player.Mode(), queue, engine.pauses, engine.resumes)
+		}
+	})
+
+	t.Run("playing liked song keeps progress", func(t *testing.T) {
+		app, n, engine := newIntelligenceTestApp(t, 402)
+		rankMenuNetwork(t, func(path string) string {
+			switch {
+			case strings.HasSuffix(path, "/song/like/get"):
+				return `{"code":200,"ids":[55]}`
+			case strings.HasSuffix(path, "/playmode/intelligence/list"):
+				return `{"code":200,"data":[{"songInfo":{"id":66,"name":"Recommendation"}}]}`
+			default:
+				t.Fatalf("unexpected request: %s", path)
+				return ""
+			}
+		})
+		likelist.RefreshLikeList(n.user.UserId)
+		engine.music = audio.URLMusic{Song: structs.Song{Id: 55, Name: "Playing liked"}}
+		if page := pressIntelligence(app, n); page != nil {
+			t.Fatalf("unexpected page: %T", page)
+		}
+		queue := n.player.Playlist()
+		if len(queue) != 2 || queue[0].Id != 55 || queue[1].Id != 66 || n.player.Mode() != types.PmIntelligent || n.player.CurSongIndex() != 0 || engine.pauses != 0 || engine.resumes != 0 {
+			t.Fatalf("mode=%v index=%d queue=%+v pauses=%d resumes=%d", n.player.Mode(), n.player.CurSongIndex(), queue, engine.pauses, engine.resumes)
+		}
+	})
+
+	t.Run("paused seed falls back to random favorite", func(t *testing.T) {
+		app, n, engine := newIntelligenceTestApp(t, 403)
+		rankMenuNetwork(t, func(path string) string {
+			switch {
+			case strings.HasSuffix(path, "/song/like/get"):
+				return `{"code":200,"ids":[55]}`
+			case strings.Contains(path, "/song/detail"):
+				return rankMenuSongs(55, 55)
+			case strings.HasSuffix(path, "/playmode/intelligence/list"):
+				return `{"code":200,"data":[{"songInfo":{"id":66,"name":"Recommendation"}}]}`
+			default:
+				t.Fatalf("unexpected request: %s", path)
+				return ""
+			}
+		})
+		likelist.RefreshLikeList(n.user.UserId)
+		engine.music = audio.URLMusic{Song: structs.Song{Id: 55, Name: "Paused liked"}}
+		engine.state = types.Paused
+		if page := pressIntelligence(app, n); page != nil {
+			t.Fatalf("unexpected page: %T", page)
+		}
+		queue := n.player.Playlist()
+		if len(queue) != 2 || queue[0].Id != 55 || n.player.Mode() != types.PmIntelligent || engine.pauses != 1 || engine.resumes != 0 {
+			t.Fatalf("mode=%v queue=%+v pauses=%d resumes=%d", n.player.Mode(), queue, engine.pauses, engine.resumes)
+		}
+	})
+
+	t.Run("unliked playing song uses random favorite", func(t *testing.T) {
+		app, n, engine := newIntelligenceTestApp(t, 404)
+		rankMenuNetwork(t, func(path string) string {
+			switch {
+			case strings.HasSuffix(path, "/song/like/get"):
+				return `{"code":200,"ids":[11]}`
+			case strings.Contains(path, "/song/detail"):
+				return rankMenuSongs(11, 11)
+			case strings.HasSuffix(path, "/playmode/intelligence/list"):
+				return `{"code":200,"data":[{"songInfo":{"id":22,"name":"Recommendation"}}]}`
+			default:
+				t.Fatalf("unexpected request: %s", path)
+				return ""
+			}
+		})
+		likelist.RefreshLikeList(n.user.UserId)
+		engine.music = audio.URLMusic{Song: structs.Song{Id: 77, Name: "Playing unliked"}}
+		if page := pressIntelligence(app, n); page != nil {
+			t.Fatalf("unexpected page: %T", page)
+		}
+		queue := n.player.Playlist()
+		if len(queue) != 2 || queue[0].Id != 11 || queue[1].Id != 22 || n.player.Mode() != types.PmIntelligent || engine.pauses != 1 {
+			t.Fatalf("mode=%v queue=%+v pauses=%d", n.player.Mode(), queue, engine.pauses)
+		}
+	})
 
 	for _, manual := range []bool{false, true} {
 		name := "automatic continuation"

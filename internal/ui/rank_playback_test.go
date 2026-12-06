@@ -26,12 +26,22 @@ import (
 
 type rankPlaybackAudio struct {
 	audio.Player
-	pauses int
+	pauses  int
+	resumes int
+	music   audio.URLMusic
+	state   types.State
 }
 
 func (p *rankPlaybackAudio) PlayedTime() time.Duration { return 0 }
 func (p *rankPlaybackAudio) Pause()                    { p.pauses++ }
-func (p *rankPlaybackAudio) State() types.State        { return types.Playing }
+func (p *rankPlaybackAudio) Resume()                   { p.resumes++ }
+func (p *rankPlaybackAudio) CurMusic() audio.URLMusic  { return p.music }
+func (p *rankPlaybackAudio) State() types.State {
+	if p.state == types.Unknown {
+		return types.Playing
+	}
+	return p.state
+}
 
 type rankPlaybackFetcher struct{ track.Fetcher }
 
