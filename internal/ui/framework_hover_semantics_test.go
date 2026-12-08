@@ -97,7 +97,7 @@ func TestFrameworkPopupHoverUsesNavigationAndTheme(t *testing.T) {
 func TestFrameworkContextMenuHoverUsesNavigationAndTheme(t *testing.T) {
 	items := []model.ContextMenuItem{
 		{ID: "local", Label: "ContextLocal"},
-		{ID: "navigation", Label: "ContextNavigate", Navigate: true},
+		{ID: "navigation", Label: itemIndent + "> ContextNavigate ", Navigate: true},
 		{ID: "disabled", Label: "ContextDisabled", Navigate: true, Disabled: true},
 	}
 	app := frameworkHoverApp(t, func(opts *model.Options) {
@@ -111,7 +111,7 @@ func TestFrameworkContextMenuHoverUsesNavigationAndTheme(t *testing.T) {
 	ss.Popup.ContextMenuItemDisabled = ss.Popup.ContextMenuItemDisabled.Foreground(normalColor).Underline(true)
 	style.SetStyleSet(ss)
 	app.Update(tea.MouseClickMsg(tea.Mouse{X: 1, Y: 1, Button: tea.MouseRight}))
-	assertFrameworkHoverText(t, app.View().Content, items[1].Label, normalColor, true)
+	assertFrameworkHoverText(t, app.View().Content, strings.TrimSpace(items[1].Label), normalColor, true)
 	for _, item := range items {
 		x, y := frameworkTextPosition(t, app.View().Content, item.Label)
 		app.Update(tea.MouseMotionMsg(tea.Mouse{X: x, Y: y}))
@@ -119,7 +119,24 @@ func TestFrameworkContextMenuHoverUsesNavigationAndTheme(t *testing.T) {
 		if item.Disabled {
 			wantColor = normalColor
 		}
-		assertFrameworkHoverText(t, app.View().Content, item.Label, wantColor, item.Navigate && !item.Disabled)
+		content := app.View().Content
+		assertFrameworkHoverText(t, content, strings.TrimSpace(item.Label), wantColor, item.Navigate && !item.Disabled)
+		if item.ID == "navigation" {
+			assertFrameworkHoverText(t, content, "ContextNavigate", wantColor, true)
+		}
+		screen := formStyledScreen(content)
+		text := strings.TrimSpace(item.Label)
+		textX, _ := frameworkTextPosition(t, content, text)
+		for column := x - 1; column <= x+lipgloss.Width(item.Label); column++ {
+			cell := screen.CellAt(column, y)
+			want := uv.UnderlineNone
+			if item.Navigate && !item.Disabled && column >= textX && column < textX+lipgloss.Width(text) {
+				want = uv.UnderlineSingle
+			}
+			if cell.Content == " " && cell.Style.Underline != want {
+				t.Fatalf("%q space at column %d underline = %v, want %v", item.Label, column, cell.Style.Underline, want)
+			}
+		}
 	}
 	// A theme requesting underlines cannot turn a local action into navigation.
 	ss.Popup.ContextMenuItemHover = ss.Popup.ContextMenuItemHover.Underline(true)
