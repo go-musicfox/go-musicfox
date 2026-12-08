@@ -86,7 +86,7 @@ style = "oscilloscope"
 # 声道模式：dual(左右声道分开显示，默认) / mono(左右声道合并显示)
 channelMode = "mono"
 
-# Character overrides use the first single-column character; empty follows symbolPreset.
+# 字符覆写使用首个单列字符；留空时跟随 symbolPreset 字符集
 barHalfBlock = ""
 barFullBlock = ""
 barEmptyBlock = ""
@@ -107,9 +107,9 @@ mirrorBarEmptyBlock = ""
 lineMode = "braille"
 # 波段交叉点：满格
 lineFullBlock = ""
-# Interpolated segments follow the selected symbol preset.
+# 插值线段字符跟随所选字符集
 lineHalfBlock = ""
-# Preserve the existing dotted background in block mode; ASCII falls back to space.
+# 块模式保留现有点状背景；ASCII 字符集回退为空格
 lineEmptyBlock = "•"
 
 # dot 样式：braille(盲文，细腻) / block(块字符，醒目)
@@ -274,13 +274,13 @@ neteaseCookie = ""
 # 活跃主题名称（对应主题文件中的 name 字段，默认 "Default"）
 # 主题文件存放于 embed/themes/（内置）和 ~/.config/go-musicfox/themes/（用户自定义）
 activeTheme = "Default"
-# Semantic symbol set: nerd-font (default, Nerd Font v3), unicode (no special font), ascii.
-# Manual preset edits apply after restart; the symbol diagnostics popup applies and saves immediately.
-# Theme files can override keys in [symbols] and [symbols.<preset>].
+# 语义字符集：nerd-font（默认，需要 Nerd Font v3）、unicode（无需特殊字体）、ascii
+# 手动修改后重启生效；「Symbol 自检」弹窗可立即切换并保存
+# 主题文件可在 [symbols] 和 [symbols.<字符集>] 中覆写各个符号
 symbolPreset = "nerd-font"
 # 是否在界面顶部显示标题
 showTitle = true
-# Loading text override; empty uses the symbol preset.
+# 加载提示文字；留空时使用所选字符集的默认值
 loadingText = ""
 # 是否使用双列布局（需要等宽字体以获得最佳体验）
 doubleColumn = true
@@ -306,12 +306,12 @@ accessibleMode = false
 # 进度条渲染模式
 # 可选: "smooth"(平滑，默认), "wave"(波浪), "glow"(发光)
 renderMode = "smooth"
-# Character overrides; empty follows symbolPreset.
+# 已播放部分的字符覆写；留空时跟随 symbolPreset 字符集
 fullChar = ""
 fullCharWhenFirst = ""
 fullCharWhenLast = ""
 lastFullChar = ""
-# Empty-track character overrides.
+# 未播放部分的轨道字符覆写
 emptyChar = ""
 emptyCharWhenFirst = ""
 emptyCharWhenLast = ""
