@@ -46,6 +46,33 @@ enable = true
 # 启动页与未播放歌曲时显示的标题
 idle = "musicfox"
 
+# 独立播放页，可通过快捷键进入或闲置后自动进入，使用「收起」返回原菜单
+[main.playbackPage]
+# 是否启用播放页（关闭后手动和自动入口均不可用）
+enable = true
+# 无键鼠操作后自动进入的等待秒数；小于等于 0 时禁用自动进入，仍可使用快捷键
+idleSeconds = 60
+# 以下显示开关仅影响播放页，不受主菜单对应开关影响
+# 封面、歌词和频谱复用现有渲染样式设置
+# 是否显示歌名、歌手和专辑
+showSongInfo = true
+# 是否显示播放状态和模式
+showPlaybackStatus = true
+# 是否在终端支持时显示专辑封面
+showCover = true
+# 是否显示歌词及已开启的翻译
+showLyrics = true
+# 是否在播放引擎提供 PCM 音频时显示频谱
+showSpectrum = true
+# 是否显示播放进度和时间
+showProgress = true
+# 是否独立使用封面取色渲染播放页强调色，不改变全局主题
+coverColors = true
+# 是否强调当前歌词及逐字进度，并显示前后文和时间轴倒计时
+lyricStage = true
+# 是否根据 PCM 音频能量绘制封面呼吸效果，需要开启 showCover 且引擎支持 PCM
+energyBreathing = true
+
 # 实时频谱显示（目前仅支持 osx, beep 播放引擎）
 # 调高 main.frameRate 更丝滑
 [main.visualizer]
@@ -475,6 +502,8 @@ intelligence = ["P"]
 clearSongCache = ["u", "U"]
 logout = ["W"]
 curPlaylist = ["c", "C"]
+# 手动打开播放页（播放或暂停时可用，不受 idleSeconds 自动进入设置影响）
+openPlaybackPage = ["ctrl+p"]
 
 
 # 自定义分享模板

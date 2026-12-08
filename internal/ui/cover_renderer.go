@@ -139,6 +139,8 @@ type renderResult struct {
 	sequence string
 	startRow int
 	startCol int
+	cols     int
+	rows     int
 	animID   uint32
 	// ok reports whether the animation placement (including the pane offset
 	// query it depends on) succeeded. On failure the sequence is empty and
@@ -201,7 +203,12 @@ func (r *CoverRenderer) logCoverEnvSnapshot() {
 
 // IsEnabled returns whether cover rendering is enabled and supported.
 func (r *CoverRenderer) IsEnabled() bool {
-	if !r.kittySupport || !configs.AppConfig.Main.Lyric.Cover.Show {
+	return configs.AppConfig.Main.Lyric.Cover.Show && r.isAvailable()
+}
+
+// isAvailable checks transport support independently of a page's visibility setting.
+func (r *CoverRenderer) isAvailable() bool {
+	if !r.kittySupport {
 		return false
 	}
 	// Require an explicit opt-in before sending image payloads through tmux.
@@ -304,31 +311,13 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 		return "", 0
 	}
 
-	// Only render when music is playing or paused (not at startup)
-	playerState := r.state.State()
-	if playerState != types.Playing && playerState != types.Paused {
-		return "", 0
-	}
-
-	// Skip frames after resize to let bubbletea finish redrawing
-	r.mu.Lock()
-	if r.skipFrames > 0 {
-		r.skipFrames--
-		r.mu.Unlock()
-		return "", 0
-	}
-	r.mu.Unlock()
-
-	// Ensure dimensions are calculated (may not have received WindowSizeMsg yet)
 	if r.cols == 0 || r.rows == 0 {
 		r.calculateDimensions()
 	}
-
 	if r.rows == 0 {
 		r.hideIfVisible()
 		return "", 0
 	}
-
 	windowHeight := r.netease.EffectiveWindowHeight()
 
 	lyricStartRow, lyricLines := r.netease.GetLyricPosition()
@@ -363,11 +352,45 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 			coverStartCol = c
 		}
 	}
+	return r.viewAt(a, coverStartCol, coverStartRow, r.cols, r.rows)
+}
+
+// viewAt renders into an explicit terminal rectangle using 1-based coordinates.
+func (r *CoverRenderer) viewAt(a *model.App, coverStartCol, coverStartRow, cols, rows int) (string, int) {
+	if !r.isAvailable() {
+		return "", 0
+	}
+	playerState := r.state.State()
+	if playerState != types.Playing && playerState != types.Paused {
+		return "", 0
+	}
+	if cols <= 0 || rows <= 0 {
+		r.hideIfVisible()
+		return "", 0
+	}
+	r.mu.Lock()
+	resized := r.cols != cols || r.rows != rows
+	r.mu.Unlock()
+	if resized {
+		r.ClearDisplayed()
+		r.mu.Lock()
+		r.cols, r.rows = cols, rows
+		r.forceRerender = true
+		r.mu.Unlock()
+	}
+	r.mu.Lock()
+	if r.skipFrames > 0 {
+		r.skipFrames--
+		r.mu.Unlock()
+		return "", 0
+	}
+	r.mu.Unlock()
 
 	song := r.state.CurSong()
 	picURL := getCoverURL(song)
 
 	if picURL == "" {
+		r.hideIfVisible()
 		return "", 0
 	}
 
@@ -434,8 +457,8 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 		// 1. Check for Async Results (Non-blocking)
 		select {
 		case res := <-r.renderChan:
-			// Verify this result is for the song we still want to show
-			if res.songID == song.Id {
+			// Ignore results generated for a previous page or terminal geometry.
+			if res.songID == song.Id && res.startRow == coverStartRow && res.startCol == coverStartCol && res.cols == r.cols && res.rows == r.rows {
 				if !res.ok {
 					// Placement failed (e.g. pane offset query): keep the
 					// currently displayed cover untouched, clear the
@@ -553,7 +576,7 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 						select {
 						case <-ctx.Done():
 							return
-						case r.renderChan <- renderResult{songID: bgSong.Id, ok: false}:
+						case r.renderChan <- renderResult{songID: bgSong.Id, startRow: bgRow, startCol: bgCol, cols: bgCols, rows: bgRows, ok: false}:
 						}
 						return
 					}
@@ -727,6 +750,8 @@ func (r *CoverRenderer) View(a *model.App, main *model.Main) (view string, lines
 					startRow: bgRow,
 					startCol: bgCol,
 					animID:   bgAnimID,
+					cols:     bgCols,
+					rows:     bgRows,
 					ok:       seqOK,
 				}:
 				}
@@ -1153,7 +1178,7 @@ func (r *CoverRenderer) hideIfVisible() {
 }
 
 func (r *CoverRenderer) ClearDisplayed() {
-	if !r.IsEnabled() {
+	if !r.isAvailable() {
 		return
 	}
 

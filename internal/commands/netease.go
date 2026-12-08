@@ -75,8 +75,10 @@ func runPlayer(_ *gcli.Command, _ []string) error {
 			options.TeaOptions = []tea.ProgramOption{
 				tea.WithHardTabs(false),
 				netease.WindowTitleProgramOption(),
+				netease.PlaybackPageProgramOption(),
 			}
 			options.LocalSearchMenu = ui.NewLocalSearchMenu(netease)
+			options.UnknownMsgHandler = netease.PlaybackPageMsgHandle
 			options.Components = append(options.Components, netease.Components()...)
 			options.KBControllers = append(options.KBControllers, eventHandler)
 			options.MouseControllers = append(options.MouseControllers, eventHandler)

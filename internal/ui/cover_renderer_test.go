@@ -127,6 +127,9 @@ func TestBuildAnimationSequenceTmuxWrapsAllAPCs(t *testing.T) {
 	if !ok {
 		t.Fatal("expected the placement to succeed")
 	}
+	if !strings.Contains(seq, "a=p,i=7,c=20,z=") || strings.Contains(seq, "c=20,r=") {
+		t.Fatalf("animation must preserve the image aspect ratio: %q", seq)
+	}
 
 	if n := strings.Count(seq, "\x1bPtmux;"); n != 1 {
 		t.Fatalf("expected exactly one DCS passthrough packet, got %d", n)

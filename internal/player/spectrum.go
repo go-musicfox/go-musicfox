@@ -117,9 +117,9 @@ type PCMAnalyzer struct {
 	processed uint64
 }
 
-// spectrumAnalysisInterval serves both consumers without increasing the TUI refresh rate.
+// spectrumAnalysisInterval serves terminal animation and desktop lyrics at their highest rate.
 func spectrumAnalysisInterval(cfg configs.MainConfig) time.Duration {
-	interval := cfg.FrameRate.Interval()
+	interval := cfg.PlaybackPage.BreathingInterval(cfg.FrameRate)
 	desktop := cfg.Lyric.DesktopLyrics
 	if desktopLyricsAvailable && desktop.Enable && desktop.SpectrumEnabled {
 		interval = min(interval, desktop.SpectrumInterval())

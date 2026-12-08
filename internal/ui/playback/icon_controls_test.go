@@ -1,0 +1,73 @@
+package playback
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
+	"github.com/go-musicfox/go-musicfox/internal/types"
+)
+
+func TestPlaybackIconControlsAcrossPresets(t *testing.T) {
+	for _, preset := range []symbol.Preset{symbol.NerdFont, symbol.Unicode, symbol.ASCII} {
+		t.Run(string(preset), func(t *testing.T) {
+			a, p, state := newPlaybackPageTest(t)
+			previous := symbol.Current()
+			symbol.SetPreset(preset)
+			t.Cleanup(func() { symbol.Activate(previous) })
+			var calls []keybindings.OperateType
+			p.deps.Control = func(op keybindings.OperateType) { calls = append(calls, op) }
+			view := p.View(a)
+			plain := ansi.Strip(view)
+			for i, key := range []symbol.Key{symbol.Previous, symbol.Pause, symbol.Next, symbol.Close} {
+				b := p.controlButtons[i]
+				if b.width == 0 || !strings.Contains(plain, "[ "+symbol.Get(key)+" ]") {
+					t.Fatalf("preset %s missing icon %s", preset, key.Name())
+				}
+				if p.controlAt(b.x+b.width-1, p.buttonY) != i || p.controlAt(b.x+b.width, p.buttonY) == i {
+					t.Fatal("icon hitbox does not match visible width")
+				}
+				if i < 3 {
+					p.Update(tea.MouseClickMsg{X: b.x, Y: p.buttonY, Button: tea.MouseLeft}, a)
+				}
+			}
+			if len(calls) != 3 || calls[0] != keybindings.OpPrevious || calls[1] != keybindings.OpToggle || calls[2] != keybindings.OpNext {
+				t.Fatalf("icon actions changed: %v", calls)
+			}
+			state.status = types.Paused
+			if paused := ansi.Strip(p.View(a)); !strings.Contains(paused, "[ "+symbol.Get(symbol.Play)+" ]") {
+				t.Fatal("paused control did not switch to play icon")
+			}
+			if preset == symbol.ASCII {
+				controls := ansi.Strip(p.controlsView(80))
+				for _, r := range controls {
+					if r < 32 || r > 126 {
+						t.Fatalf("ASCII controls contain %q", r)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestPlaybackIconOverridesUpdateLayoutAndFocus(t *testing.T) {
+	a, p, _ := newPlaybackPageTest(t)
+	activatePageTestSymbols(t, map[string]string{"previous": "<<prev", "pause": "||", "next": ">>next", "close": "x"})
+	p.View(a)
+	if p.controlButtons[0].width != ansi.StringWidth("[ <<prev ]") {
+		t.Fatal("multi-character icon override truncated")
+	}
+	activatePageTestSymbols(t, map[string]string{"previous": "", "pause": "p", "next": "n", "close": "c"})
+	p.View(a)
+	if p.controlButtons[0].width != 0 {
+		t.Fatal("hidden symbol retained clickable control")
+	}
+	p.Update(tea.KeyPressMsg{Code: tea.KeyTab}, a)
+	p.Update(tea.KeyPressMsg{Code: tea.KeyTab}, a)
+	if p.controlFocus != 1 {
+		t.Fatal("focus did not skip hidden icon")
+	}
+}

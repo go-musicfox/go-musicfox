@@ -33,6 +33,7 @@ import (
 	togetherpkg "github.com/go-musicfox/go-musicfox/internal/together"
 	"github.com/go-musicfox/go-musicfox/internal/track"
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	playbackpage "github.com/go-musicfox/go-musicfox/internal/ui/playback"
 	apputils "github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/errorx"
 	"github.com/go-musicfox/go-musicfox/utils/filex"
@@ -68,7 +69,9 @@ type Netease struct {
 
 	playbarHoveredElement PlaybarElement
 
-	windowTitle *windowTitleController
+	windowTitle                           *windowTitleController
+	playbackIdle                          playbackIdleState
+	terminalCellWidth, terminalCellHeight int
 
 	// Theme switch notification: update in-place when visible, recreate when expired.
 	themeNotifID    model.NotificationID
@@ -587,6 +590,9 @@ func (n *Netease) InitHook(_ *model.App) {
 func (n *Netease) CloseHook(_ *model.App) {
 	n.closeOnce.Do(func() {
 		n.windowTitle.cancelUpdates()
+		if page, ok := n.CurPage().(*playbackpage.Page); ok {
+			page.Close()
+		}
 		if n.together != nil {
 			n.together.Close()
 		}

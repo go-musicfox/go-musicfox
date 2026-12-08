@@ -1,0 +1,232 @@
+package ui
+
+import (
+	"image/color"
+	"reflect"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/anhoder/foxful-cli/model"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
+	coreplayback "github.com/go-musicfox/go-musicfox/internal/playback"
+	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/types"
+	playbackpage "github.com/go-musicfox/go-musicfox/internal/ui/playback"
+)
+
+// playbackPage connects the standalone page to the application's private renderers and controls.
+func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
+	var cover playbackpage.Cover
+	if n.coverRenderer != nil {
+		cover = playbackCover{n.coverRenderer}
+	}
+	spectrum := &SpectrumRenderer{}
+	spectrogram := &SpectrogramRenderer{nowFn: time.Now}
+	var provider player.SpectrumProvider
+	if n.player != nil {
+		provider, _ = n.player.Player.(player.SpectrumProvider)
+		spectrum.provider, spectrogram.provider = provider, provider
+	}
+	lyrics := NewLyricRenderer(n, n.lyricService, true)
+	return playbackpage.New(playbackpage.Dependencies{
+		State: n.player, Lyrics: n.lyricService, Spectrum: provider, Cover: cover,
+		Visualizer: &playbackVisualizer{spectrum: spectrum, spectrogram: spectrogram},
+		RenderLyrics: func(count int, passedMs int64) []string {
+			if cap(lyrics.lyrics) < count {
+				lyrics.lyrics = make([]string, count)
+			} else {
+				lyrics.lyrics = lyrics.lyrics[:count]
+				clear(lyrics.lyrics)
+			}
+			lyrics.lyricLines = count
+			lyrics.SetCurrentTime(passedMs)
+			if n.lyricService == nil {
+				return lyrics.lyrics
+			}
+			state := n.lyricService.State()
+			center := (count - 1) / 2
+			switch {
+			case state.IsRunning && state.YRCEnabled && len(state.YRCLines) > 0:
+				state.YRCLineIndex = max(0, min(state.YRCLineIndex, len(state.YRCLines)-1))
+				lyrics.prepareYRCLines(state, center)
+			case state.IsRunning && len(state.Fragments) > 0:
+				state.CurrentIndex = max(0, min(state.CurrentIndex, len(state.Fragments)-1))
+				lyrics.renderLRCWithMode(state, center, passedMs)
+			default:
+				lyrics.lyrics[center] = n.StyleSet().Muted.Render("暂无歌词")
+			}
+			return lyrics.lyrics
+		},
+		Control:        n.controlPlaybackPage,
+		PlaybackLocked: n.localPlaybackLocked,
+		OnCollapse:     func() { n.playbackIdle.lastActivity = time.Now() },
+		CellSize:       func() (int, int) { return n.terminalCellWidth, n.terminalCellHeight },
+		SetCellSize:    func(width, height int) { n.terminalCellWidth, n.terminalCellHeight = width, height },
+		WindowSize:     func() (int, int) { return n.WindowWidth(), n.WindowHeight() },
+	}, back)
+}
+
+type playbackCover struct{ renderer *CoverRenderer }
+
+func (c playbackCover) Available() bool { return c.renderer.isAvailable() }
+func (c playbackCover) ClearDisplayed() { c.renderer.ClearDisplayed() }
+func (c playbackCover) HideIfVisible()  { c.renderer.hideIfVisible() }
+func (c playbackCover) ViewAt(a *model.App, col, row, cols, rows int) {
+	c.renderer.viewAt(a, col, row, cols, rows)
+}
+
+type playbackVisualizer struct {
+	spectrum    *SpectrumRenderer
+	spectrogram *SpectrogramRenderer
+}
+
+func (v *playbackVisualizer) SetPalette(start, end color.Color) {
+	v.spectrum.setPalette(start, end)
+	r := v.spectrogram
+	if !coreplayback.SameColor(r.paletteStart, start) || !coreplayback.SameColor(r.paletteEnd, end) {
+		r.paletteStart, r.paletteEnd = start, end
+		r.rampLastW = -1
+	}
+}
+func (v *playbackVisualizer) RenderSpectrum(frame player.SpectrumFrame, width, height int) string {
+	return v.spectrum.render(frame, width, height)
+}
+func (v *playbackVisualizer) Ramp(width int) []color.Color { return v.spectrum.ramp(width) }
+func (v *playbackVisualizer) RenderSpectrogram(frame player.SpectrumFrame, width, height int, now time.Time, interval time.Duration, paused bool) string {
+	r := v.spectrogram
+	if len(r.history) != height || len(r.history[0]) != width {
+		r.history = make([][]byte, height)
+		for row := range r.history {
+			r.history[row] = make([]byte, width)
+		}
+		r.lastViewTime = time.Time{}
+		r.scrollFrac = 0
+	}
+	elapsed := interval
+	if !r.lastViewTime.IsZero() {
+		elapsed = now.Sub(r.lastViewTime)
+	}
+	if paused {
+		elapsed = 0
+	}
+	r.lastViewTime = now
+	speed := min(width, max(1, configs.AppConfig.Main.Visualizer.EffectiveSpectrogramSpeed()))
+	cols := r.advanceScroll(elapsed, interval, speed, width)
+	r.scrollAndDraw(frame, height, width, cols)
+	return strings.TrimPrefix(r.render(width, height), strings.Repeat("\n", SpectrumVerticalPadding))
+}
+
+func (n *Netease) controlPlaybackPage(op keybindings.OperateType) {
+	if n.player == nil {
+		return
+	}
+	switch op {
+	case keybindings.OpPlayOrToggle, keybindings.OpToggle, keybindings.OpPrevious, keybindings.OpNext, keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s, keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSwitchPlayMode:
+		if n.blockLocalPlayback() {
+			return
+		}
+	case keybindings.OpVolumeDown, keybindings.OpVolumeUp:
+	default:
+		return
+	}
+	p := n.player
+	switch op {
+	case keybindings.OpPlayOrToggle, keybindings.OpToggle:
+		if p.State() == types.Stopped {
+			p.StartPlay()
+		} else {
+			p.Toggle()
+		}
+	case keybindings.OpPrevious:
+		p.PreviousSong(true)
+	case keybindings.OpNext:
+		p.NextSong(true)
+	case keybindings.OpSeekBackward5s:
+		p.Seek(max(0, p.PassedTime()-5*time.Second))
+	case keybindings.OpSeekBackward1s:
+		p.Seek(max(0, p.PassedTime()-time.Second))
+	case keybindings.OpSeekForward5s:
+		p.Seek(p.PassedTime() + 5*time.Second)
+	case keybindings.OpSeekForward10s:
+		p.Seek(p.PassedTime() + 10*time.Second)
+	case keybindings.OpVolumeDown:
+		p.DownVolume()
+	case keybindings.OpVolumeUp:
+		p.UpVolume()
+	case keybindings.OpSwitchPlayMode:
+		p.SwitchMode()
+	}
+}
+
+type playbackIdleState struct {
+	lastActivity time.Time
+	wasPlaying   bool
+}
+
+type enterPlaybackPageMsg struct {
+	tick   tea.Msg
+	manual bool
+}
+
+// PlaybackPageProgramOption observes input before modal and page dispatch.
+func (n *Netease) PlaybackPageProgramOption() tea.ProgramOption {
+	return tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
+		return n.filterPlaybackIdle(msg, time.Now())
+	})
+}
+
+func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
+	if size, ok := msg.(uv.CellSizeEvent); ok && size.Width > 0 && size.Height > 0 {
+		n.terminalCellWidth, n.terminalCellHeight = size.Width, size.Height
+	}
+	if !configs.AppConfig.Main.PlaybackPage.Enable {
+		return msg
+	}
+	playing := n.player.State() == types.Playing
+	main := n.Main()
+	eligible := main != nil && n.CurPage() == main && !n.HasPopup() &&
+		!main.IgnoreQuitKeyMsg(tea.KeyPressMsg{})
+	input := false
+	switch msg.(type) {
+	case tea.KeyMsg, tea.MouseMsg, tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg:
+		input = true
+	}
+	idle := &n.playbackIdle
+	if input || !playing || !idle.wasPlaying || !eligible || idle.lastActivity.IsZero() {
+		idle.lastActivity = now
+	}
+	idle.wasPlaying = playing
+	if !input && playing && eligible && configs.AppConfig.Main.PlaybackPage.IdleTimeout() > 0 && now.Sub(idle.lastActivity) >= configs.AppConfig.Main.PlaybackPage.IdleTimeout() &&
+		reflect.TypeOf(msg) == reflect.TypeOf(main.Msg()) {
+		return enterPlaybackPageMsg{tick: msg}
+	}
+	return msg
+}
+
+// PlaybackPageMsgHandle preserves pending menu actions before entering the idle page.
+func (n *Netease) PlaybackPageMsgHandle(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
+	request, ok := msg.(enterPlaybackPageMsg)
+	if !ok {
+		return nil, nil
+	}
+	main := a.MustMain()
+	if !configs.AppConfig.Main.PlaybackPage.Enable || a.CurPage() != main || a.HasPopup() || main.IgnoreQuitKeyMsg(tea.KeyPressMsg{}) ||
+		(!request.manual && configs.AppConfig.Main.PlaybackPage.IdleTimeout() <= 0) {
+		return nil, nil
+	}
+	page, cmd := main.Update(request.tick, a)
+	state := n.player.State()
+	if page != main || cmd != nil || a.HasPopup() || (state != types.Playing && (!request.manual || state != types.Paused)) {
+		n.playbackIdle.lastActivity = time.Now()
+		return page, cmd
+	}
+	if n.coverRenderer != nil {
+		n.coverRenderer.ClearDisplayed()
+	}
+	a.ClearAppBackgroundExclusion()
+	playback := n.playbackPage(main)
+	return playback, tea.Batch(playback.Init(a), a.SetMousePointer("default"))
+}

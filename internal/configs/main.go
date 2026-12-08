@@ -55,7 +55,40 @@ type MainConfig struct {
 	// 界面语言（如 "zh"、"zh-CN"、"en"），影响 foxful-cli 内置文案。留空跟随默认（中文）
 	Locale string `koanf:"locale"`
 	// 终端窗口标题同步
-	WindowTitle WindowTitleConfig `koanf:"windowTitle"`
+	WindowTitle  WindowTitleConfig  `koanf:"windowTitle"`
+	PlaybackPage PlaybackPageConfig `koanf:"playbackPage"`
+}
+
+// PlaybackPageConfig controls the idle playback display.
+type PlaybackPageConfig struct {
+	Enable             bool `koanf:"enable"`
+	IdleSeconds        int  `koanf:"idleSeconds"`
+	ShowSongInfo       bool `koanf:"showSongInfo"`
+	ShowPlaybackStatus bool `koanf:"showPlaybackStatus"`
+	ShowCover          bool `koanf:"showCover"`
+	ShowLyrics         bool `koanf:"showLyrics"`
+	ShowSpectrum       bool `koanf:"showSpectrum"`
+	ShowProgress       bool `koanf:"showProgress"`
+	CoverColors        bool `koanf:"coverColors"`
+	LyricStage         bool `koanf:"lyricStage"`
+	EnergyBreathing    bool `koanf:"energyBreathing"`
+}
+
+// IdleTimeout returns zero when automatic entry is disabled.
+func (c PlaybackPageConfig) IdleTimeout() time.Duration {
+	if c.IdleSeconds <= 0 {
+		return 0
+	}
+	return time.Duration(c.IdleSeconds) * time.Second
+}
+
+// BreathingInterval gives the cover ripple animation at least 30 frames per second.
+func (c PlaybackPageConfig) BreathingInterval(frameRate FrameRate) time.Duration {
+	interval := frameRate.Interval()
+	if c.Enable && c.ShowCover && c.EnergyBreathing {
+		interval = min(interval, time.Second/30)
+	}
+	return interval
 }
 
 // WindowTitleConfig 终端窗口标题（OSC 2）相关设置

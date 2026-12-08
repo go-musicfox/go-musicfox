@@ -13,6 +13,7 @@ import (
 	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	coreplayback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 )
 
@@ -31,11 +32,12 @@ type SpectrogramRenderer struct {
 	scrollFrac   float64          // fractional columns accumulated between renders
 	nowFn        func() time.Time // injectable clock for tests
 
-	rampLastW    int
-	rampStyleGen uint64
-	rampCache    []color.Color
-	charGen      uint64
-	charRamp     []rune
+	rampLastW                int
+	rampStyleGen             uint64
+	rampCache                []color.Color
+	charGen                  uint64
+	charRamp                 []rune
+	paletteStart, paletteEnd color.Color
 }
 
 func NewSpectrogramRenderer(state *Player) *SpectrogramRenderer {
@@ -183,7 +185,11 @@ func (r *SpectrogramRenderer) render(width, height int) string {
 	gen := foxfulStyle.StyleGeneration()
 	if r.rampLastW != width || r.rampStyleGen != gen || len(r.rampCache) == 0 {
 		start, end := model.GetProgressColor()
-		r.rampCache = util.MakeRamp(start, end, float64(width*2))
+		if r.paletteStart != nil {
+			r.rampCache = coreplayback.Ramp(r.paletteStart, r.paletteEnd, width*2)
+		} else {
+			r.rampCache = util.MakeRamp(start, end, float64(width*2))
+		}
 		r.rampLastW = width
 		r.rampStyleGen = gen
 	}

@@ -133,6 +133,16 @@ go-musicfox 是基于 Go 和 bubbletea 的网易云音乐 TUI 客户端，支持
 
 核心结构包含：login、search、player、lyricService、trackManager 等组件。
 
+独立播放页 `internal/ui/playback/` 在播放且主菜单闲置时展示歌曲信息、播放状态、封面、进度、歌词与频谱；宿主适配与闲置切换集中在 `internal/ui/playback.go`，通过页面依赖接口连接播放器、歌词与共享渲染器。`internal/playback` 提供不依赖终端的封面取色、颜色计算和音频能量算法。`[main.playbackPage]` 控制启用、等待时间与组件可见性，渲染复用主界面样式但不受其显示开关影响。
+
+播放页还支持默认开启、独立配置的封面取色、歌词舞台与能量呼吸，局部配色不改变全局主题，歌词舞台遵循歌词可见性，能量呼吸遵循封面可见性及音频能力；正在播放且呼吸可见时页面至少以 30 FPS 刷新，其他情况沿用 `main.frameRate`。暂停时保留封面、歌词与进度，能量呼吸静止且不再提高刷新频率，不删除或重传已显示的封面。
+
+播放页歌词随窗口高度扩展，原文与译文上下分行；支持鼠标滚轮浏览前后文，停止滚动 3 秒后恢复跟随当前播放进度，切歌时立即恢复。浏览不改变播放进度，歌词高亮仍对应实际播放位置。
+
+`internal/ui/playback.go` 在主菜单记录键鼠活动，经消息扩展切换页面，不打断表单或弹窗。`openPlaybackPage`（默认 `Ctrl+P`）可在播放或暂停时手动打开；`main.playbackPage.idleSeconds <= 0` 仅禁用自动进入，`enable = false` 禁用整个播放页。播放、暂停及切歌过渡时均留在播放页，中断播放时返回原菜单；`Esc` / `q` / `Q` 或「收起」返回原菜单并重置闲置等待，`Ctrl+C` 退出程序。
+
+播放页底部提供上一曲、暂停 / 继续、下一曲、收起图标按钮，读取 `previous`、`pause` / `play`、`next`、`close` 语义符号并适配三字符集；`Tab` / `Shift+Tab` 循环聚焦（首次聚焦收起），`Enter` 激活焦点按钮。播放控制复用主页面的 `configs.EffectiveKeybindings`，优先于按钮焦点，空格不会激活焦点按钮；自定义播放绑定同样生效。`OpPlayOrToggle` 与 `OpToggle` 均作用于当前播放曲，不依赖背后菜单的选中项；多人房中禁止本地播放、切歌、快进快退与模式切换，音量控制和收起仍可用。
+
 ### 核心接口
 
 **Menu 接口**（`internal/ui/menu.go`）：
@@ -193,7 +203,7 @@ type Player interface {
 - **存储**：BoltDB，保存用户信息、播放状态、播放列表快照、桌面歌词窗口位置/显示器。播放列表快照丢弃依赖临时直链的条目（直播流、DIFM 曲目），避免重启后恢复为不可播放项。
 - **扫码登录**：`internal/ui/login_qr_page.go` 经 `internal/ui/qr_login_client.go` 直接请求网易云接口（非 `service.LoginQRService`），以 `req/v3` 的 `SetTLSFingerprintChrome()` 与完整浏览器 Headers 规避反爬检测；轮询每次绑定最新全局 CookieJar（`neteaseutil.GetGlobalCookieJar()`）。
 - **网页登录**：页面层 `internal/ui/login_webview_page.go` 平台无关，三平台实现均零 CGO——macOS WKWebView（`internal/macdriver/webkit`）、Windows WebView2（`internal/ui/login_webview_windows.go`，依赖 `13thgoutham/go-webview2` fork）、Linux WebKitGTK（`internal/webkitgtk`，优先 6.0 栈、回退 4.1）。通过原生 cookie API 轮询 HttpOnly 的 `MUSIC_U`；WebView 运行时不可用时「网页登录」入口自动隐藏。
-- **实时频谱**：`osx`（macOS）与 `beep` 引擎提供 PCM，`internal/player/spectrum.go` 异步分析并用 `harmonica` 弹簧插值。终端频谱由 `[main].frameRate` 与 `[main.visualizer]` 控制；macOS 桌面歌词通过 `Controller.SetSpectrumProvider` 绑定音频源，按 `[main.lyric.desktopLyrics].spectrumFPS` 独立刷新（默认 30，上限 60），隐藏或暂停时停止刷新。共享分析器满足两个界面的较高帧率，各界面持有独立 PCM 快照缓冲。
+- **实时频谱**：`osx`（macOS）与 `beep` 引擎提供 PCM，`internal/player/spectrum.go` 异步分析并用 `harmonica` 弹簧插值。主菜单频谱由 `[main].frameRate` 与 `[main.visualizer]` 控制，播放页由 `main.playbackPage.enable` 与 `showSpectrum` 独立启用并复用渲染样式；macOS 桌面歌词通过 `Controller.SetSpectrumProvider` 绑定音频源，按 `[main.lyric.desktopLyrics].spectrumFPS` 独立刷新（默认 30，上限 60），隐藏或暂停时停止刷新。共享分析器满足各界面的较高帧率，各界面持有独立 PCM 快照缓冲。
 - **终端窗口标题**：`[main.windowTitle]` 控制 OSC 2 标题同步；`enable` 默认开启，`idle` 为启动页与无歌曲时的标题（默认 `musicfox`）。启动页以跑马灯滚动 `idle`，播放时显示「歌名 - 歌手」，退出时清空；更新经 `tea.RawMsg` 汇入渲染输出队列。tmux 需开启 `set-titles on` 才会传递到外层终端。
 - **主题**：`[dark.app]` / `[light.app]` 的显式非透明 `background` 作为应用与自定义页面整窗背景；未设置或 `transparent` 时保持终端透明。语义色、状态栏、播放栏、弹窗动作按钮（`[dark.popup.action]` 等）、菜单圆角分隔符（`menuSelectedSepLeft`/`menuSelectedSepRight`）与进度条渐变均可覆写，缺省回落到主题调色板。切换主题时以名称写入 `theme.activeTheme`，系统外观变化只切换当前主题的明暗变体。
 - **符号集**：`[theme].symbolPreset` 选择 `nerd-font`（默认）、`unicode` 或 `ascii`。`github.com/anhoder/foxful-cli/symbol` 提供 musicfox 与 foxful-cli 共用的语义目录；主题文件 `[symbols]` 与分预设子表覆写内置预设，普通符号支持多字符与隐藏，绘图单元保留网格约束。主题激活时发布不可变符号表并使布局缓存失效；其他依赖内部字符不接入覆写，用户内容保持原样。完整键与约束见 [docs/symbols.md](docs/symbols.md)。

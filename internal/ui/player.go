@@ -84,8 +84,13 @@ type Player struct {
 
 	lyricService *lyric.Service
 
-	playErrCount    int // 错误计数，当错误连续超过5次，停止播放
-	stateHandler    *control.RemoteControl
+	playErrCount int // 错误计数，当错误连续超过5次，停止播放
+	stateHandler interface {
+		SetPlayingInfo(control.PlayingInfo)
+		SetPosition(time.Duration)
+		EmitSeeked(time.Duration)
+		Release()
+	}
 	ctrl            chan CtrlSignal
 	gaplessMu       sync.Mutex
 	gaplessPending  int64

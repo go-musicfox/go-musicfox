@@ -1,6 +1,7 @@
 package kitty
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"math/rand/v2"
@@ -119,5 +120,25 @@ func TestTransmitLargeImageWithPassthrough(t *testing.T) {
 	payload := seq[len("\x1bPtmux;") : len(seq)-len("\x1b\\")]
 	if remaining := strings.ReplaceAll(payload, "\x1b\x1b", ""); strings.Contains(remaining, "\x1b") {
 		t.Errorf("expected all inner ESC bytes to be doubled in multi-chunk sequence")
+	}
+}
+
+func TestCoverTransferPreservesImageAspectRatio(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	for _, size := range [][2]int{{24, 12}, {24, 9}, {16, 6}} {
+		seq, err := TransmitAndDisplay(img, size[0], size[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(seq, fmt.Sprintf(",c=%d,", size[0])) || strings.Contains(seq, ",r=") {
+			t.Fatalf("cover must derive height from image aspect ratio: %q", seq)
+		}
+	}
+	seq, err := TransmitAndDisplay(img, 24, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(seq, ",r=") {
+		t.Fatalf("automatic image height was overridden: %q", seq)
 	}
 }

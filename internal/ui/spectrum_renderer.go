@@ -18,6 +18,7 @@ import (
 	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	coreplayback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 )
 
@@ -211,9 +212,10 @@ type SpectrumRenderer struct {
 	resolvedRowRamps                       [][]color.Color
 
 	// horizontalColor cache: per-row color of the horizontal gradient.
-	horizColorsCacheH   int
-	horizColorsCacheGen uint64
-	horizColors         []color.Color
+	horizColorsCacheH        int
+	horizColorsCacheGen      uint64
+	horizColors              []color.Color
+	paletteStart, paletteEnd color.Color
 }
 
 func NewSpectrumRenderer(state *Player) *SpectrumRenderer {
@@ -1329,7 +1331,11 @@ func (r *SpectrumRenderer) ramp(width int) []color.Color {
 	}
 	// TODO: Use theme visualizer color config via configs.AppColorConfig.ResolveVisualizerColors() when integrated
 	start, end := model.GetProgressColor()
-	r.progressRamp = util.MakeRamp(start, end, float64(width*2))
+	if r.paletteStart != nil {
+		r.progressRamp = coreplayback.Ramp(r.paletteStart, r.paletteEnd, width*2)
+	} else {
+		r.progressRamp = util.MakeRamp(start, end, float64(width*2))
+	}
 	r.progressLastWidth = float64(width)
 	r.progressStyleGen = gen
 	return r.progressRamp
@@ -1353,6 +1359,10 @@ func (r *SpectrumRenderer) rowRamps(width, height int, enabled bool) [][]color.C
 	vertStart, vertEnd := util.GetRandomRgbColor(true)
 	cStart, _ := colorful.Hex(vertStart)
 	cEnd, _ := colorful.Hex(vertEnd)
+	if r.paletteStart != nil {
+		cStart, _ = colorful.MakeColor(r.paletteStart)
+		cEnd, _ = colorful.MakeColor(r.paletteEnd)
+	}
 
 	r.vertRowRamps = make([][]color.Color, height)
 	for row := 0; row < height; row++ {
@@ -1431,6 +1441,10 @@ func (r *SpectrumRenderer) ensureHorizontalColors(height int) {
 	start, end := model.GetProgressColor()
 	cStart, _ := colorful.Hex(start)
 	cEnd, _ := colorful.Hex(end)
+	if r.paletteStart != nil {
+		cStart, _ = colorful.MakeColor(r.paletteStart)
+		cEnd, _ = colorful.MakeColor(r.paletteEnd)
+	}
 	colors := make([]color.Color, max(height, 1))
 	for row := range colors {
 		t := float64(row) / float64(max(height-1, 1))
@@ -1639,4 +1653,14 @@ func blendPhaseColor(c color.Color, correlation float64) color.Color {
 	s = clamp(s+0.15*blend, 0, 1)
 	l = clamp(l-0.1*blend, 0, 1)
 	return colorful.Hsl(h, s, l)
+}
+
+// setPalette keeps color overrides local to this renderer and invalidates dependent ramps.
+func (r *SpectrumRenderer) setPalette(start, end color.Color) {
+	if coreplayback.SameColor(r.paletteStart, start) && coreplayback.SameColor(r.paletteEnd, end) {
+		return
+	}
+	r.paletteStart, r.paletteEnd = start, end
+	r.progressLastWidth, r.progressDimLastWidth, r.vertLastWidth = -1, -1, -1
+	r.vertRampCacheW, r.resolvedRampCacheW, r.horizColorsCacheH = -1, -1, -1
 }

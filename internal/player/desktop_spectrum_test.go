@@ -40,6 +40,24 @@ func TestSpectrumAnalysisInterval(t *testing.T) {
 	}
 }
 
+func TestSpectrumAnalysisIntervalForPlaybackBreathing(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		cfg := configs.MainConfig{FrameRate: 5}
+		cfg.PlaybackPage = configs.PlaybackPageConfig{Enable: true, ShowCover: true, EnergyBreathing: enabled}
+		want := 200 * time.Millisecond
+		if enabled {
+			want = time.Second / 30
+		}
+		if got := spectrumAnalysisInterval(cfg); got != want {
+			t.Fatalf("breathing %v: analysis interval %v, want %v", enabled, got, want)
+		}
+		cfg.PlaybackPage.ShowCover = false
+		if got := spectrumAnalysisInterval(cfg); got != 200*time.Millisecond {
+			t.Fatalf("hidden cover kept high-rate analysis: %v", got)
+		}
+	}
+}
+
 func TestRawSamplesIndependentConsumers(t *testing.T) {
 	analyzer := NewPCMAnalyzer(time.Hour)
 	defer analyzer.Close()

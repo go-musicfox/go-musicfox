@@ -73,6 +73,12 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 	switch op {
 	case keybindings.OpEnter:
 		return h.enterKeyHandle()
+	case keybindings.OpOpenPlaybackPage:
+		if !configs.AppConfig.Main.PlaybackPage.Enable || app.CurPage() != main || app.HasPopup() || main.IgnoreQuitKeyMsg(tea.KeyPressMsg{}) ||
+			(player.State() != types.Playing && player.State() != types.Paused) {
+			return true, nil, nil
+		}
+		return true, nil, func() tea.Msg { return enterPlaybackPageMsg{tick: main.Msg(), manual: true} }
 	case keybindings.OpCurPlaylist:
 		if h.netease.localPlaybackLocked() {
 			main.EnterMenu(NewTogetherQueueMenu(newBaseMenu(h.netease)), &model.MenuItem{Title: model.T(MsgTogetherQueue)})
