@@ -26,6 +26,7 @@ import (
 	"github.com/anhoder/foxful-cli/symbol"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
@@ -197,6 +198,21 @@ func TestPlaybackIdleEntersOnlyAfterFullDelay(t *testing.T) {
 	a.Update(request)
 	if a.CurPage().Type() != playbackpage.PageType {
 		t.Fatalf("active page = %T", a.CurPage())
+	}
+}
+
+func TestPlaybackPageSuppressesPlayerTimeRerender(t *testing.T) {
+	a, n, _ := newPlaybackIdleTestApp(t)
+	n.player.netease = n
+	if n.player.onPlaybackPage() {
+		t.Fatal("main page was flagged as the playback page")
+	}
+	start := time.Unix(100, 0)
+	tick := a.MustMain().Msg()
+	n.filterPlaybackIdle(tick, start)
+	a.Update(n.filterPlaybackIdle(tick, start.Add(time.Minute)))
+	if !n.player.onPlaybackPage() {
+		t.Fatal("playback page was not detected")
 	}
 }
 

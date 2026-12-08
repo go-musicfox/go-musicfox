@@ -119,7 +119,7 @@ type PCMAnalyzer struct {
 
 // spectrumAnalysisInterval serves terminal animation and desktop lyrics at their highest rate.
 func spectrumAnalysisInterval(cfg configs.MainConfig) time.Duration {
-	interval := cfg.PlaybackPage.BreathingInterval(cfg.FrameRate)
+	interval := cfg.FrameRate.Interval()
 	desktop := cfg.Lyric.DesktopLyrics
 	if desktopLyricsAvailable && desktop.Enable && desktop.SpectrumEnabled {
 		interval = min(interval, desktop.SpectrumInterval())

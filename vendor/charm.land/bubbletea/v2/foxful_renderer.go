@@ -18,11 +18,14 @@ type foxfulRenderer struct {
 	mu sync.Mutex
 
 	out io.Writer
-	buf bytes.Buffer
 
 	view       View
+	hasView    bool
 	lastView   *View
 	lastRender string
+	lastLines  []string
+	skipLines  []bool
+	outBuf     bytes.Buffer
 
 	linesRendered   int
 	width, height   int
@@ -70,12 +73,7 @@ func (r *foxfulRenderer) close() error {
 func (r *foxfulRenderer) render(view View) {
 	r.mu.Lock()
 	r.view = view
-	r.buf.Reset()
-	if view.Content == "" {
-		r.buf.WriteByte(' ')
-	} else {
-		r.buf.WriteString(view.Content)
-	}
+	r.hasView = true
 	r.mu.Unlock()
 
 	_ = r.flush(false)
@@ -85,14 +83,16 @@ func (r *foxfulRenderer) flush(bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.buf.Len() == 0 {
+	if !r.hasView {
 		return nil
 	}
 
 	view := r.view
-	content := r.buf.String()
+	content := view.Content
+	if content == "" {
+		content = " "
+	}
 	if content == r.lastRender {
-		r.buf.Reset()
 		return nil
 	}
 	r.syncTerminalModes(view)
@@ -102,11 +102,16 @@ func (r *foxfulRenderer) flush(bool) error {
 		newLines = newLines[len(newLines)-r.height:]
 	}
 
-	oldLines := strings.Split(r.lastRender, "\n")
+	oldLines := r.lastLines
 	numLines := len(newLines)
-	skipLines := make(map[int]struct{})
+	if cap(r.skipLines) < numLines {
+		r.skipLines = make([]bool, numLines)
+	}
+	skipLines := r.skipLines[:numLines]
+	clear(skipLines)
 
-	var buf bytes.Buffer
+	buf := &r.outBuf
+	buf.Reset()
 
 	// When altScreen is off, position cursor at top of viewport for first frame.
 	// Without this, content starts wherever the cursor happens to be (e.g. shell prompt),
@@ -118,7 +123,7 @@ func (r *foxfulRenderer) flush(bool) error {
 	if r.linesRendered > 0 {
 		for i := r.linesRendered - 1; i > 0; i-- {
 			if len(newLines) <= len(oldLines) && len(newLines) > i && len(oldLines) > i && newLines[i] == oldLines[i] {
-				skipLines[i] = struct{}{}
+				skipLines[i] = true
 			}
 			buf.WriteString(ansi.CursorUp(1))
 		}
@@ -129,17 +134,21 @@ func (r *foxfulRenderer) flush(bool) error {
 	}
 
 	for i, line := range newLines {
-		if _, skip := skipLines[i]; skip {
+		if skipLines[i] {
 			if i < len(newLines)-1 {
 				buf.WriteString(ansi.CursorDown(1))
 			}
 			continue
 		}
 		if r.width > 0 {
-			line = ansi.Truncate(line, r.width, "")
-		}
-		if padding := r.width - ansi.StringWidth(line); padding > 0 {
-			line += strings.Repeat(" ", padding)
+			lineWidth := ansi.StringWidth(line)
+			if lineWidth > r.width {
+				line = ansi.Truncate(line, r.width, "")
+				lineWidth = ansi.StringWidth(line)
+			}
+			if padding := r.width - lineWidth; padding > 0 {
+				line += strings.Repeat(" ", padding)
+			}
 		}
 		buf.WriteString(line)
 		if i < len(newLines)-1 {
@@ -161,15 +170,15 @@ func (r *foxfulRenderer) flush(bool) error {
 		return fmt.Errorf("bubbletea: error flushing foxful renderer: %w", err)
 	}
 	r.lastRender = content
+	r.lastLines = newLines
 	r.lastView = &view
-	r.buf.Reset()
 	return r.setCursor(view.Cursor)
 }
 
 func (r *foxfulRenderer) reset() {
 	r.mu.Lock()
-	r.buf.Reset()
 	r.lastRender = ""
+	r.lastLines = nil
 	r.linesRendered = 0
 	r.mu.Unlock()
 }
@@ -195,8 +204,8 @@ func (r *foxfulRenderer) setWidthMethod(ansi.Method) {}
 func (r *foxfulRenderer) resize(width, height int) {
 	r.mu.Lock()
 	r.width, r.height = width, height
-	r.buf.Reset()
 	r.lastRender = ""
+	r.lastLines = nil
 	r.linesRendered = 0
 	r.mu.Unlock()
 }
@@ -207,8 +216,8 @@ func (r *foxfulRenderer) clearScreen() {
 	r.mu.Lock()
 	// v2 processes ClearScreen independently from the following page render.
 	// Force that render to cover the previous frame without exposing a blank one.
-	r.buf.Reset()
 	r.lastRender = ""
+	r.lastLines = nil
 	r.mu.Unlock()
 }
 

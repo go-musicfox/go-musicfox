@@ -52,7 +52,7 @@ func (p *Page) stageLyricLines(count int) []string {
 		}
 		return r.lyrics
 	}
-	r.currentTimeMs = p.state.PassedTime().Milliseconds()
+	r.currentTimeMs = p.passedTime().Milliseconds()
 	now := r.currentTimeMs + state.OffsetMs
 	start := func(i int) int64 {
 		if yrc {

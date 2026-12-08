@@ -51,3 +51,25 @@ func TestPeekGaplessSongWrapsListLoop(t *testing.T) {
 		t.Fatalf("got id=%d ok=%v, want id=1 ok=true", got.Id, ok)
 	}
 }
+
+func TestPlayerCurSongDoesNotCopyPlaylist(t *testing.T) {
+	manager := playlist.NewPlaylistManager()
+	songs := make([]structs.Song, 1000)
+	for i := range songs {
+		songs[i] = structs.Song{Id: int64(i), Name: "song"}
+	}
+	if err := manager.Initialize(500, songs); err != nil {
+		t.Fatal(err)
+	}
+	p := &Player{playlistManager: manager}
+	if song := p.CurSong(); song.Id != 500 {
+		t.Fatalf("current song = %d, want 500", song.Id)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { _ = p.CurSong() }); allocs != 0 {
+		t.Fatalf("CurSong allocated %.1f objects per call", allocs)
+	}
+	empty := &Player{playlistManager: playlist.NewPlaylistManager()}
+	if song := empty.CurSong(); song.Id != 0 {
+		t.Fatalf("empty playlist returned %+v", song)
+	}
+}

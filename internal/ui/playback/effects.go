@@ -1,14 +1,15 @@
 package playback
 
 import (
-	playback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"image/color"
 	"math"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
+
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
+	playback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
@@ -54,6 +55,9 @@ func (p *Page) breathingLine(row, cols, rows int) string {
 	accent := p.accentColor()
 	muted := style.CurrentStyleSet().Muted.GetForeground()
 	var line strings.Builder
+	line.Grow(cols * 6)
+	var lastColor color.RGBA
+	colored := false
 	for col := range cols {
 		if col >= 4 && col < cols-4 && row >= 2 && row < rows-2 {
 			line.WriteByte(' ')
@@ -80,8 +84,18 @@ func (p *Page) breathingLine(row, cols, rows int) string {
 			line.WriteByte(' ')
 			continue
 		}
-		glyph := string(brailleCell(dots, base, density))
-		line.WriteString(spectrumFgGlyph(glyph, playback.Blend(muted, accent, 0.25+0.65*brightness)))
+		// Emit the foreground only when it changes: one escape per color run
+		// instead of a full SGR pair per glyph keeps the renderer and terminal
+		// parsing cheap at animation frame rates.
+		c := playback.BlendRGBA(muted, accent, 0.25+0.65*brightness)
+		if !colored || c != lastColor {
+			writeTruecolorForeground(&line, c)
+			lastColor, colored = c, true
+		}
+		line.WriteRune(brailleCell(dots, base, density))
+	}
+	if colored {
+		line.WriteString("\x1b[m")
 	}
 	return line.String()
 }

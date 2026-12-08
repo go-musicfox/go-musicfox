@@ -4,10 +4,12 @@ import (
 	"image/color"
 	"math/bits"
 	"strconv"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/symbol"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
@@ -78,23 +80,15 @@ func absInt(x int) int {
 	return x
 }
 
-// spectrumFgGlyph preserves the visualizer's allocation-light truecolor encoding.
-func spectrumFgGlyph(char string, fg color.Color) string {
-	if fg == nil {
-		return char
-	}
-	if _, noColor := fg.(lipgloss.NoColor); noColor {
-		return char
-	}
-	r, g, b, _ := fg.RGBA()
-	buf := append([]byte(nil), '\x1b', '[', '3', '8', ';', '2', ';')
-	buf = strconv.AppendInt(buf, int64(r>>8), 10)
-	buf = append(buf, ';')
-	buf = strconv.AppendInt(buf, int64(g>>8), 10)
-	buf = append(buf, ';')
-	buf = strconv.AppendInt(buf, int64(b>>8), 10)
-	buf = append(buf, 'm')
-	buf = append(buf, char...)
-	buf = append(buf, '\x1b', '[', 'm')
-	return string(buf)
+// writeTruecolorForeground appends an SGR foreground escape without building
+// an intermediate string; callers batch glyphs under the same color run.
+func writeTruecolorForeground(builder *strings.Builder, fg color.RGBA) {
+	builder.WriteString("\x1b[38;2;")
+	var digits [3]byte
+	builder.Write(strconv.AppendInt(digits[:0], int64(fg.R), 10))
+	builder.WriteByte(';')
+	builder.Write(strconv.AppendInt(digits[:0], int64(fg.G), 10))
+	builder.WriteByte(';')
+	builder.Write(strconv.AppendInt(digits[:0], int64(fg.B), 10))
+	builder.WriteByte('m')
 }

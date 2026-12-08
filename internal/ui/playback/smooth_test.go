@@ -5,11 +5,12 @@ import (
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	playback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
 func TestPlaybackRipplesMoveWithoutChangingEnergy(t *testing.T) {
@@ -57,35 +58,18 @@ func TestPlaybackRipplesRespondToEnergyAndSilence(t *testing.T) {
 	}
 }
 
-func TestPlaybackBreathingRefreshOnlyWhenVisible(t *testing.T) {
-	for _, scenario := range []string{"visible", "disabled", "small", "missing cover", "no PCM", "fast configured"} {
-		t.Run(scenario, func(t *testing.T) {
-			a, p, state, _ := newPlaybackCoverTest(t)
-			configs.AppConfig.Main.FrameRate = 5
-			configs.AppConfig.Main.PlaybackPage.EnergyBreathing = true
-			p.deps.Spectrum = &playbackEnergyProvider{level: 0.8}
-			want := time.Second / 30
-			switch scenario {
-			case "disabled":
-				configs.AppConfig.Main.PlaybackPage.EnergyBreathing = false
-				want = 200 * time.Millisecond
-			case "small":
-				a.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
-				want = 200 * time.Millisecond
-			case "missing cover":
-				state.song.PicUrl = ""
-				want = 200 * time.Millisecond
-			case "no PCM":
-				p.deps.Spectrum = nil
-				want = 200 * time.Millisecond
-			case "fast configured":
-				configs.AppConfig.Main.FrameRate = 60
-				want = 16 * time.Millisecond
-			}
-			if got := p.refreshInterval(); got != want {
-				t.Fatalf("refresh=%v want %v", got, want)
-			}
-		})
+func TestPlaybackRefreshFollowsFrameRate(t *testing.T) {
+	_, p, _, _ := newPlaybackCoverTest(t)
+	configs.AppConfig.Main.PlaybackPage.EnergyBreathing = true
+	p.deps.Spectrum = &playbackEnergyProvider{level: 0.8}
+	if !p.breathingVisible() {
+		t.Fatal("test setup must keep breathing visible")
+	}
+	for _, fps := range []configs.FrameRate{5, 30, 60} {
+		configs.AppConfig.Main.FrameRate = fps
+		if got := p.refreshInterval(); got != fps.Interval() {
+			t.Fatalf("fps %v: refresh %v", fps, got)
+		}
 	}
 }
 
@@ -100,12 +84,14 @@ func TestPlaybackBreathingLowRateInputStillMovesBetweenSamples(t *testing.T) {
 	for i := range f.Levels {
 		f.Levels[i] = 0.8
 	}
+	interval := configs.AppConfig.Main.FrameRate.Interval()
 	var e playback.Energy
 	var previous float64
 	seen := map[string]bool{}
 	for i := range 8 {
-		e.Advance(f.Levels[:], now.Add(time.Duration(i)*time.Second/30), 1, configs.AppConfig.Main.PlaybackPage.BreathingInterval(configs.AppConfig.Main.FrameRate))
-		if e.Level < previous || e.Level-previous > 0.15 {
+		e.Advance(f.Levels[:], now.Add(time.Duration(i)*interval), 1, interval)
+		// One sampled step may cover the full attack ramp at low rates.
+		if e.Level < previous || e.Level-previous > 0.6 {
 			t.Fatalf("discontinuous envelope %v -> %v", previous, e.Level)
 		}
 		p.energy = e
@@ -114,5 +100,17 @@ func TestPlaybackBreathingLowRateInputStillMovesBetweenSamples(t *testing.T) {
 	}
 	if len(seen) < 6 {
 		t.Fatalf("interpolation produced only %d brightness frames", len(seen))
+	}
+}
+
+func TestPlaybackStopsTickingWhilePaused(t *testing.T) {
+	_, p, state := newPlaybackPageTest(t)
+	state.status = types.Paused
+	if cmd := p.nextTick(); cmd != nil {
+		t.Fatal("paused playback page scheduled animation ticks")
+	}
+	state.status = types.Playing
+	if cmd := p.nextTick(); cmd == nil {
+		t.Fatal("playing playback page stopped animation ticks")
 	}
 }

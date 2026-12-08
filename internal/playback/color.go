@@ -16,6 +16,12 @@ func SameColor(a, b color.Color) bool {
 
 // Blend mixes two colors with ratio t (0.0 - 1.0).
 func Blend(a, b color.Color, t float64) color.Color {
+	return BlendRGBA(a, b, t)
+}
+
+// BlendRGBA is Blend without boxing the result back into color.Color, so hot
+// per-cell color mixing does not allocate.
+func BlendRGBA(a, b color.Color, t float64) color.RGBA {
 	rgb1 := RGBA(a)
 	rgb2 := RGBA(b)
 	t1 := 1 - t

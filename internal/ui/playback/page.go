@@ -2,6 +2,7 @@ package playback
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"time"
 
@@ -11,9 +12,9 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/anhoder/foxful-cli/util"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
@@ -21,7 +22,6 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
-	"image/color"
 )
 
 const PageType model.PageType = "playback"
@@ -57,6 +57,27 @@ type Page struct {
 	controlFocus   int
 	controlHover   int
 	lyricScroll    playbackLyricScroll
+
+	// Per-frame memoization: PassedTime crosses cgo on the osx engine and is
+	// read several times per render.
+	framePassed      time.Duration
+	framePassedValid bool
+	rendering        bool
+	frameSize        int
+	progress         playbackProgressCache
+}
+
+// playbackProgressCache keeps the rendered progress bar until its visible
+// inputs change; rebuilding the gradient bar every frame is pure waste.
+type playbackProgressCache struct {
+	text     string
+	songID   int64
+	second   int64
+	filled   int
+	width    int
+	styleGen uint64
+	accent   color.RGBA
+	valid    bool
 }
 
 type State interface {
@@ -126,6 +147,20 @@ func (*Page) Type() model.PageType { return PageType }
 
 func (p *Page) Msg() tea.Msg { return playbackRefreshMsg{page: p} }
 
+// passedTime returns the playback position for the current render. The osx
+// engine resolves it through an Objective-C invocation, so a frame must not
+// pay for it once per lyric/progress/effect consumer.
+func (p *Page) passedTime() time.Duration {
+	if !p.rendering {
+		return p.state.PassedTime()
+	}
+	if !p.framePassedValid {
+		p.framePassed = p.state.PassedTime()
+		p.framePassedValid = true
+	}
+	return p.framePassed
+}
+
 func (p *Page) Init(_ *model.App) tea.Cmd {
 	return tea.Batch(p.nextTick(), p.syncPalette(), tea.Raw(ansi.WindowOp(16)))
 }
@@ -187,7 +222,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 			return p, tea.Batch(p.scrollLyrics(delta, time.Now()), p.nextTick(), p.syncPalette())
 		}
 	case playbackLyricResumeMsg:
-		if msg.page == p && msg.deadline == p.lyricScroll.until {
+		if msg.page == p && msg.deadline.Equal(p.lyricScroll.until) {
 			p.lyricScroll = playbackLyricScroll{}
 		}
 	case tea.MouseClickMsg:
@@ -221,7 +256,10 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 }
 
 func (p *Page) nextTick() tea.Cmd {
-	if p.tickPending {
+	// Paused playback renders a static frame: progress, lyrics, ripples and
+	// spectrum are all frozen, so self-ticking would only rebuild identical
+	// content. The pause/resume state messages restart the tick on resume.
+	if p.tickPending || !p.animating() {
 		return nil
 	}
 	p.tickPending = true
@@ -240,10 +278,14 @@ func (p *Page) breathingVisible() bool {
 		p.state.CurSong().PicUrl != ""
 }
 
+// animating reports whether the page has time-driven content to redraw.
+// A paused player freezes progress, lyrics, spectrum and ripples, so the page
+// stops self-ticking until a pause/resume message restarts it.
+func (p *Page) animating() bool {
+	return p.state == nil || p.state.State() != types.Paused
+}
+
 func (p *Page) refreshInterval() time.Duration {
-	if p.breathingVisible() && p.state.State() == types.Playing {
-		return configs.AppConfig.Main.PlaybackPage.BreathingInterval(configs.AppConfig.Main.FrameRate)
-	}
 	return configs.AppConfig.Main.FrameRate.Interval()
 }
 
@@ -278,6 +320,12 @@ func (p *Page) buttonHit(x, y int) bool {
 
 func (p *Page) View(a *model.App) string {
 	width, height := a.WindowWidth(), a.WindowHeight()
+	p.rendering = true
+	p.framePassedValid = false
+	defer func() {
+		p.rendering = false
+		p.framePassedValid = false
+	}()
 	p.buttonWidth = 0
 	p.controlButtons = [4]playbackControlButton{}
 	if p.state != nil && p.lyricScroll.songID != p.state.CurSong().Id {
@@ -304,7 +352,7 @@ func (p *Page) View(a *model.App) string {
 	breathing := p.breathingVisible()
 	if breathing && p.state.State() == types.Playing {
 		frame := p.spectrumFrame()
-		p.energy.Advance(frame.Levels[:], time.Now(), p.state.CurSong().Id, cfg.BreathingInterval(configs.AppConfig.Main.FrameRate))
+		p.energy.Advance(frame.Levels[:], time.Now(), p.state.CurSong().Id, configs.AppConfig.Main.FrameRate.Interval())
 	} else if breathing {
 		p.energy.Last = time.Now()
 	} else {
@@ -408,7 +456,16 @@ func (p *Page) View(a *model.App) string {
 
 	// Clip ANSI-aware so long Chinese titles and word-highlighted lyrics retain
 	// their colors without wrapping into another terminal row.
-	var builder strings.Builder
+	background := frameBackgroundPrefix()
+	var frame strings.Builder
+	grow := width*height + height*8
+	if p.frameSize > grow {
+		grow = p.frameSize + 64
+	}
+	frame.Grow(grow)
+	if background != "" {
+		frame.WriteString(background)
+	}
 	groupLeft := (width - contentWidth) / 2
 	textWidth := contentWidth
 	if coverCols > 0 {
@@ -466,19 +523,26 @@ func (p *Page) View(a *model.App) string {
 			lineWidth = controlsWidth
 		}
 		if breathing && row >= coverTop && row < coverTop+coverRows {
-			builder.WriteString(ss.AppBackground.Render(strings.Repeat(" ", groupLeft)))
-			builder.WriteString(p.breathingLine(row-coverTop, coverCols, coverRows))
-			builder.WriteString(ss.AppBackground.Render(strings.Repeat(" ", max(0, left-groupLeft-coverCols))))
+			writeSpaces(&frame, groupLeft)
+			writeBackgrounded(&frame, p.breathingLine(row-coverTop, coverCols, coverRows), background)
+			writeSpaces(&frame, max(0, left-groupLeft-coverCols))
 		} else {
-			builder.WriteString(ss.AppBackground.Render(strings.Repeat(" ", left)))
+			writeSpaces(&frame, left)
 		}
-		builder.WriteString(line)
-		builder.WriteString(ss.AppBackground.Render(strings.Repeat(" ", max(0, width-left-lineWidth))))
+		writeBackgrounded(&frame, line, background)
+		writeSpaces(&frame, max(0, width-left-lineWidth))
 		if row+1 < height {
-			builder.WriteByte('\n')
+			frame.WriteByte('\n')
+			if background != "" {
+				frame.WriteString(background)
+			}
 		}
 	}
-	view := model.RenderAppBackground(builder.String(), width)
+	if background != "" {
+		frame.WriteString(backgroundReset)
+	}
+	p.frameSize = frame.Len()
+	view := frame.String()
 	if coverCols > 0 {
 		col, row := groupLeft+1, coverTop+1
 		cols, rows := coverCols, coverRows
@@ -518,7 +582,7 @@ func (p *Page) lyricLines(count int) []string {
 	if configs.AppConfig.Main.PlaybackPage.LyricStage || p.hasCoverPalette() || !p.lyricScroll.until.IsZero() {
 		return p.stageLyricLines(count)
 	}
-	return p.deps.RenderLyrics(count, p.state.PassedTime().Milliseconds())
+	return p.deps.RenderLyrics(count, p.passedTime().Milliseconds())
 }
 
 func (p *Page) spectrumLines(width, height int) []string {
@@ -534,8 +598,9 @@ func (p *Page) spectrumLines(width, height int) []string {
 }
 
 func (p *Page) progressLine(width int) string {
-	passed := max(time.Duration(0), p.state.PassedTime())
-	duration := p.state.CurSong().Duration
+	passed := max(time.Duration(0), p.passedTime())
+	song := p.state.CurSong()
+	duration := song.Duration
 	clock := func(d time.Duration) string {
 		seconds := int64(d / time.Second)
 		return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
@@ -549,7 +614,19 @@ func (p *Page) progressLine(width int) string {
 	if barWidth < 4 {
 		return p.accentStyle().Render(times)
 	}
-	options := configs.AppConfig.Theme.Progress.ToModel()
 	filled := int(float64(barWidth) * float64(passed) / float64(duration))
-	return model.Progress(&options, barWidth, filled, p.deps.Visualizer.Ramp(barWidth)) + " " + p.accentStyle().Render(times)
+	cache := playbackProgressCache{
+		songID: song.Id, second: int64(passed / time.Second), filled: filled,
+		width: width, styleGen: style.StyleGeneration(), accent: playback.RGBA(p.accentColor()),
+	}
+	if p.progress.valid && p.progress.songID == cache.songID && p.progress.second == cache.second &&
+		p.progress.filled == cache.filled && p.progress.width == cache.width &&
+		p.progress.styleGen == cache.styleGen && p.progress.accent == cache.accent {
+		return p.progress.text
+	}
+	options := configs.AppConfig.Theme.Progress.ToModel()
+	cache.text = model.Progress(&options, barWidth, filled, p.deps.Visualizer.Ramp(barWidth)) + " " + p.accentStyle().Render(times)
+	cache.valid = true
+	p.progress = cache
+	return cache.text
 }

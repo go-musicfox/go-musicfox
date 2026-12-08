@@ -3,9 +3,8 @@ package configs
 import (
 	"time"
 
-	"github.com/go-musicfox/netease-music/service"
-
 	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/netease-music/service"
 )
 
 type MainOptions struct {
@@ -80,15 +79,6 @@ func (c PlaybackPageConfig) IdleTimeout() time.Duration {
 		return 0
 	}
 	return time.Duration(c.IdleSeconds) * time.Second
-}
-
-// BreathingInterval gives the cover ripple animation at least 30 frames per second.
-func (c PlaybackPageConfig) BreathingInterval(frameRate FrameRate) time.Duration {
-	interval := frameRate.Interval()
-	if c.Enable && c.ShowCover && c.EnergyBreathing {
-		interval = min(interval, time.Second/30)
-	}
-	return interval
 }
 
 // WindowTitleConfig 终端窗口标题（OSC 2）相关设置

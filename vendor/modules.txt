@@ -11,7 +11,7 @@ charm.land/bubbles/v2/table
 charm.land/bubbles/v2/textarea
 charm.land/bubbles/v2/textinput
 charm.land/bubbles/v2/viewport
-# charm.land/bubbletea/v2 v2.0.8 => github.com/go-musicfox/bubbletea/v2 v2.0.8-foxful-1.3
+# charm.land/bubbletea/v2 v2.0.8 => github.com/go-musicfox/bubbletea/v2 v2.0.8-foxful-1.4
 ## explicit; go 1.25.0
 charm.land/bubbletea/v2
 # charm.land/glamour/v2 v2.0.1

@@ -22,6 +22,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	playbackpage "github.com/go-musicfox/go-musicfox/internal/ui/playback"
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/errorx"
 	"github.com/go-musicfox/go-musicfox/utils/likelist"
@@ -193,7 +194,10 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 				// Update desktop lyrics
 				p.updateDesktopLyrics()
 
-				if p.renderTicker != nil {
+				// The playback page drives its own frame tick. Pushing the
+				// player time tick as well would render every frame twice at
+				// the configured frame rate.
+				if p.renderTicker != nil && !p.onPlaybackPage() {
 					select {
 					case p.renderTicker.c <- time.Now():
 					default:
@@ -377,11 +381,13 @@ func (p *Player) CurSongIndex() int {
 }
 
 func (p *Player) CurSong() structs.Song {
-	index := p.CurSongIndex()
-	if index < 0 || len(p.Playlist()) <= index {
+	// Read the song directly: copying the whole playlist here multiplied the
+	// queue size by every per-frame caller (status, lyrics, palette, ripples).
+	song, err := p.playlistManager.GetCurrentSong()
+	if err != nil {
 		return structs.Song{}
 	}
-	return p.Playlist()[index]
+	return song
 }
 
 // PlayingSongID returns the track loaded by the audio engine, not the queue selection.
@@ -894,6 +900,16 @@ func modeToLoopStatusAndShuffle(mode types.Mode) (loopStatus string, shuffle boo
 	default:
 		return "None", false
 	}
+}
+
+// onPlaybackPage reports whether the standalone playback page is active; that
+// page owns its render cadence, so player time ticks must not force a redraw.
+func (p *Player) onPlaybackPage() bool {
+	if p.netease == nil {
+		return false
+	}
+	page := p.netease.CurPage()
+	return page != nil && page.Type() == playbackpage.PageType
 }
 
 func (p *Player) RenderTicker() model.Ticker {

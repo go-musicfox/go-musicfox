@@ -5,6 +5,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 )
@@ -42,7 +43,7 @@ func (p *Page) scrollLyrics(delta int, now time.Time) tea.Cmd {
 		return nil
 	}
 	state := p.lyrics.lyricService.State()
-	index, size := playbackLyricIndex(state, p.state.PassedTime().Milliseconds())
+	index, size := playbackLyricIndex(state, p.passedTime().Milliseconds())
 	if !state.IsRunning || size == 0 {
 		return nil
 	}

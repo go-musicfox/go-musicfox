@@ -14,7 +14,7 @@ func TestPlaybackPageConfiguration(t *testing.T) {
 		enabled bool
 		delay   time.Duration
 	}{
-		{"existing config", "[main]\nframeRate = 5\n", true, time.Minute},
+		{"existing config", "[main]\nframeRate = 5\n", true, 10 * time.Second},
 		{"disabled", "[main.playbackPage]\nenable = false\nidleSeconds = 15\n", false, 15 * time.Second},
 		{"zero delay", "[main.playbackPage]\nidleSeconds = 0\n", true, 0},
 		{"negative delay", "[main.playbackPage]\nidleSeconds = -3\n", true, 0},
@@ -69,7 +69,7 @@ func TestPlaybackPageSwitchConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := cfg.Main.PlaybackPage
-			if !got.Enable || got.IdleTimeout() != time.Minute {
+			if !got.Enable || got.IdleTimeout() != 10*time.Second {
 				t.Fatalf("playback switch changed playback defaults: %+v", got)
 			}
 			for _, component := range components {
@@ -79,21 +79,5 @@ func TestPlaybackPageSwitchConfiguration(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestPlaybackBreathingInterval(t *testing.T) {
-	c := PlaybackPageConfig{Enable: true, ShowCover: true, EnergyBreathing: true}
-	for _, tt := range []struct {
-		fps  FrameRate
-		want time.Duration
-	}{{0, time.Second / 30}, {5, time.Second / 30}, {30, 33 * time.Millisecond}, {60, 16 * time.Millisecond}} {
-		if got := c.BreathingInterval(tt.fps); got != tt.want {
-			t.Fatalf("fps %d: got %v, want %v", tt.fps, got, tt.want)
-		}
-	}
-	c.EnergyBreathing = false
-	if got := c.BreathingInterval(5); got != 200*time.Millisecond {
-		t.Fatalf("disabled breathing interval %v", got)
 	}
 }

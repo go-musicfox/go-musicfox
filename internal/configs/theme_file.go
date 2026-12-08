@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math/rand"
 	"strings"
+	"sync"
 
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
@@ -637,9 +638,35 @@ type ResolvedAppStyles struct {
 	ConfigTableSelectedBg lipgloss.Style
 }
 
+// appColorsCache memoizes the reflection-based resolution of the current
+// StyleSet. Resolving per render frame allocated tens of kilobytes and was a
+// measurable share of GC pressure at animation frame rates.
+var appColorsCache struct {
+	mu     sync.RWMutex
+	gen    uint64
+	valid  bool
+	styles ResolvedAppStyles
+}
+
 // GetCurrentAppColors returns the resolved custom app styles from the current foxful-cli StyleSet.
 func GetCurrentAppColors() ResolvedAppStyles {
-	return style.CustomStyles[ResolvedAppStyles](style.CurrentStyleSet())
+	gen := style.StyleGeneration()
+	appColorsCache.mu.RLock()
+	if appColorsCache.valid && appColorsCache.gen == gen {
+		styles := appColorsCache.styles
+		appColorsCache.mu.RUnlock()
+		return styles
+	}
+	appColorsCache.mu.RUnlock()
+
+	styles := style.CustomStyles[ResolvedAppStyles](style.CurrentStyleSet())
+	if style.StyleGeneration() != gen {
+		return styles
+	}
+	appColorsCache.mu.Lock()
+	appColorsCache.styles, appColorsCache.gen, appColorsCache.valid = styles, gen, true
+	appColorsCache.mu.Unlock()
+	return styles
 }
 
 // IsUnsetColor reports whether c is nil or lipgloss' NoColor sentinel, meaning
