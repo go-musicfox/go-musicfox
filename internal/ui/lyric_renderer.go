@@ -17,6 +17,12 @@ import (
 	"github.com/go-musicfox/go-musicfox/utils/app"
 )
 
+var lyricBoldReplacer = strings.NewReplacer(
+	"\x1b[m", "\x1b[m\x1b[1m",
+	"\x1b[0m", "\x1b[0m\x1b[1m",
+	"\x1b[22m", "\x1b[22m\x1b[1m",
+)
+
 var ansiEscapeRegex = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
 
 // lyricCacheKey holds the state that determines whether the rendered
@@ -498,10 +504,18 @@ func (r *LyricRenderer) buildLyricsCentered(_ *model.Main, lyricBuilder *strings
 				line = styleLyricText(line, lyricInactiveColor())
 			}
 		}
+		if i == highlightLine {
+			line = boldLyricText(line)
+		}
 		lyricBuilder.WriteString(line)
 		lyricBuilder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", max(0, windowWidth-paddingLeft-lineLength))))
 		lyricBuilder.WriteString("\n")
 	}
+}
+
+// boldLyricText reapplies emphasis after the resets between colored words.
+func boldLyricText(text string) string {
+	return "\x1b[1m" + lyricBoldReplacer.Replace(text) + "\x1b[22m"
 }
 
 // styleLyricText paints lyric glyphs with the given foreground and the app
@@ -567,6 +581,9 @@ func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *s
 			} else {
 				lyricLine = styleLyricText(lyricLine, lyricInactiveColor())
 			}
+		}
+		if isHighlight {
+			lyricLine = boldLyricText(lyricLine)
 		}
 
 		lyricBuilder.WriteString(lyricLine)
