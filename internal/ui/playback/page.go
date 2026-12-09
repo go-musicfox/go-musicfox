@@ -314,10 +314,6 @@ func (p *Page) collapse(a *model.App) (model.Page, tea.Cmd) {
 	)
 }
 
-func (p *Page) buttonHit(x, y int) bool {
-	return p.buttonWidth > 0 && y == p.buttonY && x >= p.buttonX && x < p.buttonX+p.buttonWidth
-}
-
 func (p *Page) View(a *model.App) string {
 	width, height := a.WindowWidth(), a.WindowHeight()
 	p.rendering = true

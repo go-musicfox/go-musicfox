@@ -1,3 +1,5 @@
+// Package playback provides terminal-independent color, palette and audio-energy
+// helpers used by the playback page.
 package playback
 
 import (

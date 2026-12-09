@@ -31,7 +31,6 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 	"github.com/go-musicfox/go-musicfox/internal/player"
-	audio "github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/playlist"
 	"github.com/go-musicfox/go-musicfox/internal/remote_control"
 	"github.com/go-musicfox/go-musicfox/internal/reporter"
@@ -160,7 +159,7 @@ func playbackButtonX(t *testing.T, view, label string) int {
 }
 
 type idleTestAudio struct {
-	audio.Player
+	player.Player
 	state types.State
 }
 
@@ -380,12 +379,6 @@ func (*playbackPageTestState) Volume() int { return 65 }
 func (*playbackPageTestState) Mode() types.Mode { return types.PmListLoop }
 
 func (s *playbackPageTestState) Playlist() []structs.Song { return []structs.Song{s.song} }
-
-type playbackPageLyricFetcher struct{ data structs.LRCData }
-
-func (f playbackPageLyricFetcher) GetLyric(context.Context, structs.Song) (structs.LRCData, error) {
-	return f.data, nil
-}
 
 type playbackPageSpectrumProvider struct{}
 
