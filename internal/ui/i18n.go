@@ -115,6 +115,7 @@ const (
 	MsgCommentCopySuccess      model.MessageID = "comment.copy.success"
 	MsgCommentCopyFailed       model.MessageID = "comment.copy.failed"
 	MsgCommentNeedLogin        model.MessageID = "comment.error.need_login"
+	MsgPlaybackLikeNeedLogin   model.MessageID = "playback.like.need_login"
 	MsgCommentTooManyRequests  model.MessageID = "comment.error.too_many_requests"
 	MsgCommentNetworkError     model.MessageID = "comment.error.network"
 	MsgCommentOperationFailed  model.MessageID = "comment.error.operation_failed"
@@ -365,6 +366,7 @@ var zhMessages = map[model.MessageID]string{
 	MsgCommentCopySuccess:     "评论已复制",
 	MsgCommentCopyFailed:      "复制评论失败",
 	MsgCommentNeedLogin:       "请先登录后再操作",
+	MsgPlaybackLikeNeedLogin:  "请先登录后再收藏歌曲",
 	MsgCommentTooManyRequests: "操作过于频繁，请稍后再试",
 	MsgCommentNetworkError:    "网络异常，请稍后再试",
 	MsgCommentOperationFailed: "操作失败",

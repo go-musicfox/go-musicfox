@@ -9,10 +9,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
+	"github.com/anhoder/foxful-cli/symbol"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
@@ -49,6 +48,17 @@ func commentTitleTargetRow(current int) int {
 
 type tickCommentListMsg struct{}
 
+// commentMoreLoadedMsg 携带异步拉取到的下一页评论。
+// seq 与页面当前代次不一致时丢弃，避免旧请求回填覆盖重载后的列表。
+type commentMoreLoadedMsg struct {
+	seq      uint64
+	pageNo   int
+	comments []structs.Comment
+	cursor   string
+	more     bool
+	code     _struct.ResCode
+}
+
 type commentRowKind int
 
 const (
@@ -73,6 +83,15 @@ type commentBodyKey struct {
 type commentBodyEntry struct {
 	lines     []string
 	truncated bool
+}
+
+// commentRowLinesSig 记录生成 rowLines 时的输入，View 在输入未变时复用已有行。
+type commentRowLinesSig struct {
+	width    int
+	selected int
+	hovered  int
+	rowsGen  uint64
+	styleGen uint64
 }
 
 // CommentListPage 以自定义页面而非菜单展示评论列表。
@@ -103,18 +122,19 @@ type CommentListPage struct {
 	scrollOffset   int
 	viewportHeight int
 
-	rowY      []int // 每个行在屏幕上的起始行（0-based），由 View 填充
-	rowH      []int // 每个行实际渲染的高度
-	rowLines  [][]string
-	likeX0    []int
-	likeX1    []int
-	listWidth int
+	rowY         []int // 每个行在屏幕上的起始行（0-based），由 View 填充
+	rowH         []int // 每个行实际渲染的高度
+	rowLines     [][]string
+	rowLinesSig  commentRowLinesSig
+	rowsGen      uint64
+	scrollable   bool
+	lastSelected int
+	likeX0       []int
+	likeX1       []int
+	listWidth    int
 
-	bodyCache     map[commentBodyKey]commentBodyEntry
-	bodyDark      bool
-	bodyTheme     string
-	bodySymbolGen uint64
-	bodyStyleGen  uint64
+	bodyCache   map[commentBodyKey]commentBodyEntry
+	lastWheelAt time.Time
 
 	backBtnRowY   int
 	backBtnStartX int
@@ -125,6 +145,17 @@ type CommentListPage struct {
 	pendingPage  model.Page
 	lastClickRow int
 	lastClickAt  time.Time
+
+	loadingMore bool
+	loadSeq     uint64
+
+	scrollbarX        int
+	scrollbarTop      int
+	scrollbarH        int
+	scrollbarThumbTop int
+	scrollbarThumbH   int
+	scrollbarDragging bool
+	scrollbarGrab     int
 }
 
 func NewCommentListPage(n *Netease, t ne.CommentResourceType, id int64, title string) *CommentListPage {
@@ -142,6 +173,7 @@ func NewCommentListPage(n *Netease, t ne.CommentResourceType, id int64, title st
 		floorCursor:   make(map[int64]string),
 		lastClickRow:  -1,
 		hovered:       -1,
+		scrollbarX:    -1,
 		bodyCache:     make(map[commentBodyKey]commentBodyEntry),
 	}
 	page.rebuildRows()
@@ -166,6 +198,8 @@ func (p *CommentListPage) load() {
 }
 
 func (p *CommentListPage) reload() {
+	p.loadSeq++
+	p.loadingMore = false
 	p.pageNo = 1
 	p.cursor = ""
 	p.comments = nil
@@ -198,20 +232,47 @@ func (p *CommentListPage) reloadWithLoading() {
 	p.reload()
 }
 
-func (p *CommentListPage) loadMore() {
-	if !p.hasMore {
+// requestMoreComments 异步拉取下一页；同一时刻最多一个请求，且到达列表尾部才触发。
+func (p *CommentListPage) requestMoreComments() tea.Cmd {
+	if p.loadingMore || !p.hasMore {
+		return nil
+	}
+	p.loadingMore = true
+	var (
+		seq          = p.loadSeq
+		nextPage     = p.pageNo + 1
+		cursor       = p.cursor
+		resourceType = p.resourceType
+		resourceID   = p.resourceID
+		sort         = p.sort
+	)
+	return func() tea.Msg {
+		page, code := ne.FetchComments(resourceType, resourceID, sort, nextPage, cursor)
+		return commentMoreLoadedMsg{
+			seq:      seq,
+			pageNo:   nextPage,
+			comments: page.Comments,
+			cursor:   page.Cursor,
+			more:     page.HasMore,
+			code:     code,
+		}
+	}
+}
+
+func (p *CommentListPage) applyMoreComments(msg commentMoreLoadedMsg) {
+	if msg.seq != p.loadSeq {
 		return
 	}
-	nextPage := p.pageNo + 1
-	page, code := ne.FetchComments(p.resourceType, p.resourceID, p.sort, nextPage, p.cursor)
-	if code != _struct.Success {
+	p.loadingMore = false
+	if msg.code != _struct.Success {
+		// 失败后停止自动翻页，避免滚动时反复请求同一页。
 		p.hasMore = false
 		return
 	}
-	p.pageNo = nextPage
-	p.comments = mergeComments(p.comments, page.Comments)
-	p.cursor = page.Cursor
-	p.hasMore = page.HasMore
+	p.pageNo = msg.pageNo
+	p.comments = mergeComments(p.comments, msg.comments)
+	p.cursor = msg.cursor
+	p.hasMore = msg.more
 	p.rebuildRows()
 	p.clampSelection()
 }
@@ -238,6 +299,12 @@ func (p *CommentListPage) rebuildRows() {
 		}
 	}
 	p.rows = rows
+	p.rowsGen++
+}
+
+// allowWheel 丢弃冷却期内的连续滚轮事件，避免高频事件堆积导致同步分页与整页重绘阻塞。
+func (p *CommentListPage) allowWheel() bool {
+	return p.lastWheelAt.IsZero() || time.Since(p.lastWheelAt) >= commentWheelCooldown
 }
 
 func (p *CommentListPage) clampSelection() {
@@ -264,11 +331,39 @@ func (p *CommentListPage) pageStep() int {
 	return step
 }
 
-func (p *CommentListPage) moveSelection(delta int) {
+func (p *CommentListPage) moveSelection(delta int) tea.Cmd {
 	if delta > 0 && p.selected == len(p.rows)-1 && p.hasMore {
-		p.loadMore()
+		return p.requestMoreComments()
 	}
 	p.selected = min(max(p.selected+delta, 0), max(0, len(p.rows)-1))
+	return nil
+}
+
+// contentViewportHeight 返回内容区实际可用的行数（翻页状态行占一行）。
+func (p *CommentListPage) contentViewportHeight() int {
+	height := p.viewportHeight
+	if p.loadingMore && height > 1 {
+		height--
+	}
+	return height
+}
+
+// maxScrollOffset 返回可滚动的首个可见行索引上限。
+func (p *CommentListPage) maxScrollOffset(viewportHeight int) int {
+	if viewportHeight <= 0 || len(p.rows) == 0 || p.rowLinesHeight() <= viewportHeight {
+		return 0
+	}
+	return len(p.rows) - 1
+}
+
+// scrollViewport 按行滚动可视区，不改变当前选中行。
+func (p *CommentListPage) scrollViewport(delta, viewportHeight int) {
+	p.scrollOffset = min(max(p.scrollOffset+delta, 0), p.maxScrollOffset(viewportHeight))
+}
+
+// clampScrollOffset 约束滚轮产生的滚动位置，内容放得下时回到顶部。
+func (p *CommentListPage) clampScrollOffset(viewportHeight int) {
+	p.scrollOffset = min(max(p.scrollOffset, 0), p.maxScrollOffset(viewportHeight))
 }
 
 func (p *CommentListPage) ensureVisible(viewportHeight int) {
@@ -306,19 +401,32 @@ func (p *CommentListPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd
 		p.rowY = nil
 		p.rowH = nil
 		p.hovered = -1
+		p.lastSelected = -1
 		return p, nil
 
 	case tickCommentListMsg:
 		return p, nil
 
+	case commentMoreLoadedMsg:
+		p.applyMoreComments(msg)
+		return p, nil
+
 	case tea.MouseMotionMsg:
 		mouse := msg.Mouse()
+		if p.scrollbarDragging {
+			p.dragScrollbarTo(mouse.Y)
+			return p, nil
+		}
 		oldBackHovered, oldPointer, oldHoveredRow := p.backHovered, p.mousePointer, p.hovered
 		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
 		p.backHovered = mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X)
-		p.hovered = p.rowAt(mouse.Y)
+		overScrollbar := p.inScrollbar(mouse.X, mouse.Y)
+		p.hovered = -1
+		if !overScrollbar {
+			p.hovered = p.rowAt(mouse.Y)
+		}
 		p.mousePointer = "default"
-		if p.backHovered || bcOver || p.hovered >= 0 {
+		if p.backHovered || bcOver || overScrollbar || p.hovered >= 0 {
 			p.mousePointer = "pointer"
 		}
 		if p.backHovered != oldBackHovered || p.mousePointer != oldPointer || p.hovered != oldHoveredRow || bcChanged {
@@ -327,7 +435,18 @@ func (p *CommentListPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd
 
 	case tea.MouseClickMsg:
 		mouse := msg.Mouse()
-		if mouse.Button == tea.MouseLeft {
+		switch mouse.Button {
+		case tea.MouseLeft:
+			if p.inScrollbar(mouse.X, mouse.Y) {
+				if p.inScrollbarThumb(mouse.X, mouse.Y) {
+					p.scrollbarDragging = true
+					p.scrollbarGrab = mouse.Y - (p.scrollbarTop + p.scrollbarThumbTop)
+				} else {
+					p.scrollbarGrab = p.scrollbarThumbH / 2
+					p.dragScrollbarTo(mouse.Y)
+				}
+				return p, nil
+			}
 			if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
 				return newPage, p.netease.RerenderCmd(true)
 			}
@@ -352,7 +471,7 @@ func (p *CommentListPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd
 					return p.activateSelected(), nil
 				}
 			}
-		} else if mouse.Button == tea.MouseRight {
+		case tea.MouseRight:
 			if row := p.rowAt(mouse.Y); row >= 0 {
 				p.selected = row
 				p.showActions(a, row)
@@ -362,12 +481,27 @@ func (p *CommentListPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd
 		}
 
 	case tea.MouseWheelMsg:
+		if !p.allowWheel() {
+			return p, nil
+		}
+		var cmd tea.Cmd
+		viewport := p.contentViewportHeight()
 		switch msg.Mouse().Button {
 		case tea.MouseWheelDown:
-			p.moveSelection(3)
+			p.scrollViewport(3, viewport)
+			if p.hasMore && p.scrollOffset >= p.maxScrollOffset(viewport) {
+				cmd = p.requestMoreComments()
+			}
 		case tea.MouseWheelUp:
-			p.moveSelection(-3)
+			p.scrollViewport(-3, viewport)
 		}
+		// 以处理结束时间计时，排队中的连续滚轮事件统一丢弃。
+		p.lastWheelAt = time.Now()
+		return p, cmd
+
+	case tea.MouseReleaseMsg:
+		p.scrollbarDragging = false
+		return p, nil
 
 	case tea.KeyPressMsg:
 		return p.handleKey(a, msg.String())
@@ -381,13 +515,13 @@ func (p *CommentListPage) handleKey(a *model.App, key string) (model.Page, tea.C
 	case "esc", "b":
 		return p.netease.MustMain(), p.netease.RerenderCmd(true)
 	case "j", "down":
-		p.moveSelection(1)
+		return p, p.moveSelection(1)
 	case "k", "up":
-		p.moveSelection(-1)
+		return p, p.moveSelection(-1)
 	case "pgdown", "ctrl+f":
-		p.moveSelection(p.pageStep())
+		return p, p.moveSelection(p.pageStep())
 	case "pgup", "ctrl+b":
-		p.moveSelection(-p.pageStep())
+		return p, p.moveSelection(-p.pageStep())
 	case "g", "home":
 		p.selected = 0
 	case "G", "end":
@@ -693,7 +827,7 @@ func (p *CommentListPage) confirmDelete(c structs.Comment) {
 			p.removeComment(c.Id)
 			notifyCommentToast(model.T(MsgCommentDeleteSuccess), "", notify.ToastSuccess)
 		}
-		p.netease.App.Rerender(false)
+		p.netease.Rerender(false)
 	})
 }
 
@@ -741,12 +875,12 @@ func (p *CommentListPage) rowAt(y int) int {
 	return -1
 }
 
-func (p *CommentListPage) setLikeHit(i, startX int) {
+func (p *CommentListPage) setLikeHit(i, startX, width int) {
 	row := p.rows[i]
 	if row.kind != rowComment && row.kind != rowReply {
 		return
 	}
-	available := max(0, p.listWidth-lipgloss.Width(ansi.Truncate(pageSymbolPrefix(symbol.SelectionBar), p.listWidth, "")))
+	available := max(0, width-lipgloss.Width(ansi.Truncate(pageSymbolPrefix(symbol.SelectionBar), width, "")))
 	right := commentLikesPlain(row.comment)
 	if row.kind == rowReply {
 		available = max(0, available-lipgloss.Width(commentTreeConnector(symbol.TreeBranch)))
@@ -756,7 +890,7 @@ func (p *CommentListPage) setLikeHit(i, startX int) {
 	}
 	rightWidth := lipgloss.Width(ansi.Truncate(right, available, ""))
 	likesWidth := lipgloss.Width(ansi.Truncate(commentLikesPlain(row.comment), rightWidth, ""))
-	p.likeX0[i] = startX + p.listWidth - rightWidth
+	p.likeX0[i] = startX + width - rightWidth
 	p.likeX1[i] = p.likeX0[i] + likesWidth
 }
 
@@ -814,26 +948,77 @@ func (p *CommentListPage) View(a *model.App) string {
 	write("\n\n")
 
 	p.viewportHeight = max(2, a.WindowHeight()-lineCount-1)
-	if dark := style.HasDarkBackground(); p.bodyDark != dark || p.bodyTheme != configs.GetCurrentMarkdownTheme(dark) || p.bodySymbolGen != symbol.Generation() || p.bodyStyleGen != style.StyleGeneration() {
-		p.bodyDark = dark
-		p.bodyTheme = configs.GetCurrentMarkdownTheme(dark)
-		p.bodySymbolGen = symbol.Generation()
-		p.bodyStyleGen = style.StyleGeneration()
-		p.bodyCache = make(map[commentBodyKey]commentBodyEntry)
+	// 翻页请求期间为底部状态行预留一行，保证加载提示始终可见。
+	contentHeight := p.viewportHeight
+	if p.loadingMore && contentHeight > 1 {
+		contentHeight--
 	}
-	p.rowLines = make([][]string, len(p.rows))
-	for i := range p.rows {
-		p.rowLines[i] = p.buildRowLines(i, p.listWidth)
+
+	// 内容超出视口时右侧留出一列绘制滚动条；沿用上一帧的布局宽度，
+	// 避免在“刚好放得下”的边界上每帧反复按两种宽度重排。
+	rowWidth := p.listWidth
+	if p.scrollable && rowWidth > 1 {
+		rowWidth--
 	}
-	p.ensureVisible(p.viewportHeight)
+	p.ensureRowLines(rowWidth)
+	total := p.rowLinesHeight()
+	if total > contentHeight {
+		if !p.scrollable && rowWidth == p.listWidth && rowWidth > 1 {
+			rowWidth--
+			p.ensureRowLines(rowWidth)
+			total = p.rowLinesHeight()
+		}
+		p.scrollable = total > contentHeight
+	} else if p.scrollable && rowWidth < p.listWidth {
+		rowWidth = p.listWidth
+		p.ensureRowLines(rowWidth)
+		total = p.rowLinesHeight()
+		p.scrollable = total > contentHeight
+		if p.scrollable && rowWidth > 1 {
+			rowWidth--
+			p.ensureRowLines(rowWidth)
+			total = p.rowLinesHeight()
+			p.scrollable = total > contentHeight
+		}
+	}
+
+	if p.selected != p.lastSelected {
+		p.ensureVisible(contentHeight)
+		p.lastSelected = p.selected
+	}
+	p.clampScrollOffset(contentHeight)
 	p.rowY = make([]int, len(p.rows))
 	p.rowH = make([]int, len(p.rows))
 	p.likeX0 = make([]int, len(p.rows))
 	p.likeX1 = make([]int, len(p.rows))
 
+	var scrollbar []string
+	p.scrollbarX, p.scrollbarH = -1, 0
+	if p.scrollable {
+		var thumbTop, thumbHeight int
+		scrollbar, thumbTop, thumbHeight = commentScrollbar(total, contentHeight, p.rowLinesAbove(p.scrollOffset))
+		// 滚动条放在阅读列右侧一列，留出与正文的间隔；终端过窄时贴紧窗口右缘。
+		p.scrollbarX = min(startX+rowWidth+1, a.WindowWidth()-1)
+		p.scrollbarTop = lineCount
+		p.scrollbarH = len(scrollbar)
+		p.scrollbarThumbTop = thumbTop
+		p.scrollbarThumbH = thumbHeight
+	}
+
 	used := 0
+	writeContentLine := func(line string) {
+		write(pad)
+		write(line)
+		if scrollbar != nil && used < len(scrollbar) {
+			write(strings.Repeat(" ", max(0, p.scrollbarX-startX-lipgloss.Width(line))))
+			write(scrollbar[used])
+		}
+		write("\n")
+		used++
+	}
+
 	for i := p.scrollOffset; i < len(p.rows); i++ {
-		if used >= p.viewportHeight {
+		if used >= contentHeight {
 			break
 		}
 		lines := p.rowLines[i]
@@ -841,21 +1026,25 @@ func (p *CommentListPage) View(a *model.App) string {
 		if height == 0 {
 			continue
 		}
-		if used > 0 && used+height > p.viewportHeight {
+		if used > 0 && used+height > contentHeight {
 			break
 		}
 		p.rowY[i] = lineCount
-		p.setLikeHit(i, startX)
+		p.setLikeHit(i, startX, rowWidth)
 		for _, line := range lines {
-			if used >= p.viewportHeight {
+			if used >= contentHeight {
 				break
 			}
-			write(pad)
-			write(line)
-			write("\n")
-			used++
+			writeContentLine(line)
 			p.rowH[i]++
 		}
+	}
+
+	if p.loadingMore && used < p.viewportHeight {
+		write(pad)
+		write(style.CurrentStyleSet().Muted.Render(truncateDisplay("  "+model.T(model.MsgLoading), p.listWidth)))
+		write("\n")
+		used++
 	}
 
 	if len(p.comments) == 0 && used < p.viewportHeight {
@@ -869,9 +1058,7 @@ func (p *CommentListPage) View(a *model.App) string {
 		used++
 	}
 	for used < p.viewportHeight {
-		write(pad)
-		write("\n")
-		used++
+		writeContentLine("")
 	}
 
 	write(pad)
@@ -889,6 +1076,113 @@ func (p *CommentListPage) View(a *model.App) string {
 		}
 	}
 	return ansi.ResetStyle + screen.Render()
+}
+
+func (p *CommentListPage) ensureRowLines(width int) {
+	width = max(1, width)
+	sig := commentRowLinesSig{
+		width:    width,
+		selected: p.selected,
+		hovered:  p.hovered,
+		rowsGen:  p.rowsGen,
+		styleGen: style.StyleGeneration(),
+	}
+	if p.rowLines == nil || sig != p.rowLinesSig {
+		p.rowLines = make([][]string, len(p.rows))
+		for i := range p.rows {
+			p.rowLines[i] = p.buildRowLines(i, width)
+		}
+		p.rowLinesSig = sig
+	}
+}
+
+func (p *CommentListPage) rowLinesHeight() int {
+	total := 0
+	for _, lines := range p.rowLines {
+		total += len(lines)
+	}
+	return total
+}
+
+func (p *CommentListPage) rowLinesAbove(row int) int {
+	total := 0
+	for i := 0; i < row && i < len(p.rowLines); i++ {
+		total += len(p.rowLines[i])
+	}
+	return total
+}
+
+// commentScrollbar 生成可视区每一行的滚动条字符及滑块位置；内容放得下时返回 nil。
+func commentScrollbar(total, viewport, offset int) (lines []string, thumbTop, thumbHeight int) {
+	if viewport <= 0 || total <= viewport {
+		return nil, 0, 0
+	}
+	ss := style.CurrentStyleSet()
+	track := ss.Popup.ScrollTrack.UnsetBackground().Render(symbol.Get(symbol.ScrollTrack))
+	thumb := ss.Popup.ScrollThumb.UnsetBackground().Render(symbol.Get(symbol.ScrollThumb))
+	thumbHeight = min(max(1, viewport*viewport/total), viewport)
+	if maxTop := viewport - thumbHeight; maxTop > 0 {
+		thumbTop = min(max(offset*maxTop/(total-viewport), 0), maxTop)
+	}
+	lines = make([]string, viewport)
+	for i := range lines {
+		if i >= thumbTop && i < thumbTop+thumbHeight {
+			lines[i] = thumb
+		} else {
+			lines[i] = track
+		}
+	}
+	return lines, thumbTop, thumbHeight
+}
+
+// commentScrollbarOffset 将滚动条上的目标行换算为内容滚动偏移。
+func commentScrollbarOffset(relY, grab, height, thumbHeight, maxOffset int) int {
+	if maxOffset <= 0 || height <= 0 {
+		return 0
+	}
+	maxTop := height - thumbHeight
+	if maxTop <= 0 {
+		return 0
+	}
+	top := min(max(relY-grab, 0), maxTop)
+	return (top*maxOffset + maxTop/2) / maxTop
+}
+
+// rowAtLine 返回覆盖指定内容行的行索引，用于把滚动条位置映射回行滚动偏移。
+func (p *CommentListPage) rowAtLine(line int) int {
+	if len(p.rowLines) == 0 {
+		return 0
+	}
+	line = max(0, line)
+	cum := 0
+	for i, lines := range p.rowLines {
+		if line < cum+len(lines) {
+			return i
+		}
+		cum += len(lines)
+	}
+	return len(p.rowLines) - 1
+}
+
+func (p *CommentListPage) inScrollbar(x, y int) bool {
+	return p.scrollbarH > 0 && p.scrollbarX >= 0 &&
+		x == p.scrollbarX && y >= p.scrollbarTop && y < p.scrollbarTop+p.scrollbarH
+}
+
+func (p *CommentListPage) inScrollbarThumb(x, y int) bool {
+	if !p.inScrollbar(x, y) {
+		return false
+	}
+	top := p.scrollbarTop + p.scrollbarThumbTop
+	return y >= top && y < top+p.scrollbarThumbH
+}
+
+// dragScrollbarTo 将滑块移动到屏幕行 y，并同步列表滚动位置。
+func (p *CommentListPage) dragScrollbarTo(y int) {
+	maxOffset := max(0, p.rowLinesHeight()-p.scrollbarH)
+	line := commentScrollbarOffset(y-p.scrollbarTop, p.scrollbarGrab, p.scrollbarH, p.scrollbarThumbH, maxOffset)
+	p.scrollOffset = p.rowAtLine(line)
+	p.clampScrollOffset(p.contentViewportHeight())
 }
 
 func (p *CommentListPage) summaryText() string {
@@ -1112,7 +1406,7 @@ func (p *CommentListPage) replyLine(c structs.Comment, bar string, width int, ss
 		leftWidth = fixedWidth + lipgloss.Width(content)
 		left = themePrimaryStyle().Render(author) +
 			ss.Subtitle.Render(ctx) +
-			ss.MenuItem.Render(" "+content)
+			" " + content
 	} else {
 		// 极端情况下作者/回复对象本身就超长：优先保留作者样式。
 		ctxWidth := lipgloss.Width(ctx)
@@ -1244,7 +1538,8 @@ func commentSortName(sort ne.CommentSort) string {
 	}
 }
 
-// renderMarkdownLines 使用上游 MarkdownComponent（Glamour）渲染评论正文。
+// renderMarkdownLines 使用上游 MarkdownComponent（Glamour）排版评论正文，
+// 输出不含任何终端样式（前景色/背景色/粗体/斜体）。
 // maxLines > 0 时截断并返回 truncated=true；渲染失败时回退到纯文本折行。
 func renderMarkdownLines(content string, width, maxLines int) ([]string, bool) {
 	content = strings.TrimSpace(sanitizeCommentText(content))
@@ -1252,11 +1547,7 @@ func renderMarkdownLines(content string, width, maxLines int) ([]string, bool) {
 		return nil, false
 	}
 	width = max(1, width)
-	md := model.NewMarkdown(content,
-		model.WithMarkdownWordWrap(width),
-		model.WithMarkdownDarkStyle(configs.GetCurrentMarkdownTheme(true)),
-		model.WithMarkdownLightStyle(configs.GetCurrentMarkdownTheme(false)),
-	)
+	md := model.NewMarkdown(content, model.WithMarkdownWordWrap(width))
 	out, err := md.RenderToString(width)
 	if err != nil {
 		lines := wrapCommentText(content, width)
@@ -1276,30 +1567,31 @@ func renderMarkdownLines(content string, width, maxLines int) ([]string, bool) {
 func normalizeMarkdownLines(lines []string, width int) []string {
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
+		// 评论正文直接输出纯文本，去掉 Glamour 生成的颜色、背景与粗斜体。
+		line = ansi.Strip(line)
 		// Glamour 在正文外加两格固定左边距，去掉以便与元信息对齐。
 		line = strings.TrimPrefix(line, "  ")
-		visible := strings.TrimRight(ansi.Strip(line), " ")
-		if visible == "" {
+		// Glamour 会把行尾补成空格，去掉后再按可见宽度处理。
+		line = strings.TrimRight(line, " ")
+		if line == "" {
 			out = append(out, "")
 			continue
 		}
-		// Glamour 会把行尾补成带样式的空格，按可见宽度裁掉，避免整块背景铺满。
-		line = ansi.Truncate(line, lipgloss.Width(visible), "")
 		// 兜底：超长不可折行 token 不能撑破固定阅读列。
-		if lipgloss.Width(visible) > width {
+		if lipgloss.Width(line) > width {
 			line = truncateDisplay(line, width)
 		}
 		out = append(out, line)
 	}
-	return trimStyledBlankLines(out)
+	return trimBlankLines(out)
 }
 
-func trimStyledBlankLines(lines []string) []string {
+func trimBlankLines(lines []string) []string {
 	start, end := 0, len(lines)
-	for start < end && strings.TrimSpace(ansi.Strip(lines[start])) == "" {
+	for start < end && strings.TrimSpace(lines[start]) == "" {
 		start++
 	}
-	for end > start && strings.TrimSpace(ansi.Strip(lines[end-1])) == "" {
+	for end > start && strings.TrimSpace(lines[end-1]) == "" {
 		end--
 	}
 	return lines[start:end]

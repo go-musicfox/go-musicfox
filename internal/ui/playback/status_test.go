@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -63,7 +64,7 @@ func TestPlaybackTrackTransitionNeverClosesPage(t *testing.T) {
 			t.Fatalf("state %v closed playback page", status)
 		}
 	}
-	next, _ := p.Update(tea.KeyPressMsg{Code: 'q'}, app)
+	next, _ := p.Update(tea.KeyPressMsg{Code: tea.KeyEscape}, app)
 	if next != p.back {
 		t.Fatal("explicit return no longer works")
 	}

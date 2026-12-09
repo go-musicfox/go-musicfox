@@ -1,15 +1,17 @@
 package playback
 
 import (
-	"charm.land/lipgloss/v2"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -17,24 +19,71 @@ import (
 
 type playbackControlButton struct{ x, width int }
 
-func (p *Page) controlKey(msg tea.KeyPressMsg) bool {
+const controlButtonGap = 5
+
+const (
+	controlLike = iota
+	controlPrevious
+	controlToggle
+	controlNext
+	controlClose
+)
+
+func (p *Page) controlKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	if p.controlKeys == nil {
 		p.controlKeys = keybindings.BuildKeyToOperateTypeMap(configs.EffectiveKeybindings)
 	}
 	op, ok := p.controlKeys[msg.String()]
 	if !ok {
-		return false
+		return false, nil
 	}
 	switch op {
+	case keybindings.OpLikePlayingSong:
+		if !p.likeVisible() {
+			return true, nil
+		}
+		return true, tea.Batch(p.flashControl(controlLike), p.toggleLike())
 	case keybindings.OpPlayOrToggle, keybindings.OpToggle,
 		keybindings.OpPrevious, keybindings.OpNext,
 		keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s,
 		keybindings.OpSeekForward5s, keybindings.OpSeekForward10s,
 		keybindings.OpVolumeDown, keybindings.OpVolumeUp, keybindings.OpSwitchPlayMode:
 		p.performPlaybackControl(op)
-		return true
+		return true, p.flashForOperation(op)
 	}
-	return false
+	return false, nil
+}
+
+// flashForOperation highlights the control a keyboard operation acts on.
+// Seeks, volume and mode changes have no matching button.
+func (p *Page) flashForOperation(op keybindings.OperateType) tea.Cmd {
+	if p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked() {
+		return nil
+	}
+	index := -1
+	switch op {
+	case keybindings.OpPlayOrToggle, keybindings.OpToggle:
+		index = controlToggle
+	case keybindings.OpPrevious:
+		index = controlPrevious
+	case keybindings.OpNext:
+		index = controlNext
+	}
+	return p.flashControl(index)
+}
+
+// flashControl briefly renders the control as hovered so keyboard input gets
+// the same visible response as a pointer.
+func (p *Page) flashControl(index int) tea.Cmd {
+	if index < 0 || index >= len(p.controlButtons) {
+		return nil
+	}
+	p.controlFlash = index
+	p.flashToken++
+	token := p.flashToken
+	return tea.Tick(playbackControlFlashDuration, func(time.Time) tea.Msg {
+		return playbackControlFlashMsg{page: p, token: token}
+	})
 }
 
 func (p *Page) performPlaybackControl(op keybindings.OperateType) {
@@ -44,12 +93,47 @@ func (p *Page) performPlaybackControl(op keybindings.OperateType) {
 }
 
 func (p *Page) activateControl(index int, a *model.App) (model.Page, tea.Cmd) {
-	if index == 3 {
+	switch index {
+	case controlClose:
 		return p.collapse(a)
+	case controlLike:
+		return p, tea.Batch(p.nextTick(), p.syncPalette(), p.toggleLike())
 	}
 	ops := [3]keybindings.OperateType{keybindings.OpPrevious, keybindings.OpToggle, keybindings.OpNext}
-	p.performPlaybackControl(ops[index])
+	p.performPlaybackControl(ops[index-controlPrevious])
 	return p, tea.Batch(p.nextTick(), p.syncPalette())
+}
+
+// toggleLike runs the host's like request and refreshes the page afterwards, so
+// a paused page still repaints its heart once the request settles.
+func (p *Page) toggleLike() tea.Cmd {
+	if p.state == nil || p.deps.ToggleLike == nil {
+		return nil
+	}
+	song := p.state.CurSong()
+	if song.Id <= 0 {
+		return nil
+	}
+	request := p.deps.ToggleLike(song.Id)
+	return func() tea.Msg {
+		if request != nil {
+			request()
+		}
+		return playbackRefreshMsg{page: p}
+	}
+}
+
+// likeVisible reports whether the current song can be favorited by this page.
+func (p *Page) likeVisible() bool {
+	return p.state != nil && p.state.CurSong().Id > 0 &&
+		p.deps.Liked != nil && p.deps.ToggleLike != nil
+}
+
+func (p *Page) liked() bool {
+	if !p.likeVisible() {
+		return false
+	}
+	return p.deps.Liked(p.state.CurSong().Id)
 }
 
 func (p *Page) controlAt(x, y int) int {
@@ -65,33 +149,41 @@ func (p *Page) controlAt(x, y int) int {
 }
 
 func (p *Page) controlsView(width int) string {
-	p.controlButtons = [4]playbackControlButton{}
-	icons := [4]symbol.Key{symbol.Previous, symbol.Pause, symbol.Next, symbol.Close}
+	p.controlButtons = [5]playbackControlButton{}
+	icons := [5]symbol.Key{symbol.Favorite, symbol.Previous, symbol.Pause, symbol.Next, symbol.Close}
 	if p.state != nil && p.state.State() != types.Playing {
-		icons[1] = symbol.Play
+		icons[controlToggle] = symbol.Play
 	}
-	buttons := [4]string{}
+	liked := p.liked()
+	buttons := [5]string{}
 	for i, key := range icons {
+		if i == controlLike && !p.likeVisible() {
+			continue
+		}
 		label := symbol.Get(key)
 		if label == "" {
 			continue
 		}
-		if i == p.controlHover {
-			buttons[i] = themeButtonHoverView(label, i == 3)
-		} else {
+		highlight := p.controlHover == i || p.controlFlash == i
+		switch {
+		case i == controlLike:
+			buttons[i] = likeButton(label, liked, p.buttonFocused && p.controlFocus == i, highlight)
+		case highlight:
+			buttons[i] = themeButtonHoverView(label, i == controlClose)
+		default:
 			buttons[i] = pageButton(label, p.buttonFocused && p.controlFocus == i)
 		}
-		if i < 3 && p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked() {
-			buttons[i] = style.CurrentStyleSet().Muted.Render("[ " + label + " ]")
+		if i != controlLike && i != controlClose && p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked() {
+			buttons[i] = style.CurrentStyleSet().Muted.Render(label)
 		}
 	}
 	text := joinControlIcons(buttons)
 	if ansi.StringWidth(text) > width {
-		p.controlFocus = 3
-		text = ansi.Truncate(buttons[3], width, "")
+		p.controlFocus = controlClose
+		text = ansi.Truncate(buttons[controlClose], width, "")
 		p.buttonWidth = ansi.StringWidth(text)
 		p.buttonX = (width - p.buttonWidth) / 2
-		p.controlButtons[3] = playbackControlButton{p.buttonX, p.buttonWidth}
+		p.controlButtons[controlClose] = playbackControlButton{p.buttonX, p.buttonWidth}
 		return text
 	}
 	start := (width - ansi.StringWidth(text)) / 2
@@ -100,9 +192,9 @@ func (p *Page) controlsView(width int) string {
 			continue
 		}
 		p.controlButtons[i] = playbackControlButton{start, ansi.StringWidth(button)}
-		start += ansi.StringWidth(button) + 1
+		start += ansi.StringWidth(button) + controlButtonGap
 	}
-	p.buttonX, p.buttonWidth = p.controlButtons[3].x, p.controlButtons[3].width
+	p.buttonX, p.buttonWidth = p.controlButtons[controlClose].x, p.controlButtons[controlClose].width
 	return text
 }
 
@@ -123,14 +215,14 @@ func (p *Page) statusLine() string {
 	return state + mode + lipgloss.NewStyle().Foreground(configs.SafeGetForeground(colors.PlaybarArtist, configs.PlaybarArtistColor)).Render(" · ") + volume
 }
 
-func joinControlIcons(buttons [4]string) string {
+func joinControlIcons(buttons [5]string) string {
 	var builder strings.Builder
 	for _, button := range buttons {
 		if button == "" {
 			continue
 		}
 		if builder.Len() > 0 {
-			builder.WriteByte(' ')
+			builder.WriteString(strings.Repeat(" ", controlButtonGap))
 		}
 		builder.WriteString(button)
 	}

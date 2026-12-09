@@ -24,6 +24,9 @@ const PageTypeCommentInput model.PageType = "comment_input"
 
 const commentContentLimit = 140
 
+// commentWheelCooldown 是评论页处理滚轮事件的最小间隔，用于丢弃高频连续滚动。
+const commentWheelCooldown = 80 * time.Millisecond
+
 type tickCommentMsg struct{}
 
 func tickComment(duration time.Duration) tea.Cmd {

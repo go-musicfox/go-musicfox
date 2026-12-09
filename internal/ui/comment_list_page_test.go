@@ -4,19 +4,20 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
+	"github.com/anhoder/foxful-cli/symbol"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
-	"github.com/anhoder/foxful-cli/symbol"
-
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
 func newTestCommentListPage() *CommentListPage {
@@ -88,6 +89,135 @@ func TestCommentListPageSelectionClamp(t *testing.T) {
 	}
 }
 
+func TestCommentListWheelScrollsViewportWithoutMovingSelection(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+	for i := int64(1); i <= 8; i++ {
+		page.comments = append(page.comments, structs.Comment{
+			Id:      i,
+			Content: strings.Repeat("很长的评论内容", 12),
+			User:    structs.User{Nickname: "阿明"},
+		})
+	}
+	page.rebuildRows()
+	page.selected = 1
+	_ = page.View(app)
+
+	down := tea.MouseWheelMsg{Button: tea.MouseWheelDown}
+	page.Update(down, nil)
+	if page.selected != 1 {
+		t.Errorf("wheel moved selection to %d, want 1", page.selected)
+	}
+	if page.scrollOffset == 0 {
+		t.Fatal("wheel did not scroll the viewport")
+	}
+	first := page.scrollOffset
+
+	page.Update(down, nil)
+	if page.scrollOffset != first {
+		t.Errorf("consecutive wheel not dropped: offset = %d, want %d", page.scrollOffset, first)
+	}
+
+	page.lastWheelAt = time.Now().Add(-commentWheelCooldown)
+	up := tea.MouseWheelMsg{Button: tea.MouseWheelUp}
+	page.Update(up, nil)
+	if page.scrollOffset >= first {
+		t.Errorf("offset = %d after wheel up, want < %d", page.scrollOffset, first)
+	}
+	if page.selected != 1 {
+		t.Errorf("wheel up moved selection to %d, want 1", page.selected)
+	}
+}
+
+func TestCommentListWheelAtBottomRequestsNextPage(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+	for i := int64(1); i <= 8; i++ {
+		page.comments = append(page.comments, structs.Comment{
+			Id:      i,
+			Content: strings.Repeat("很长的评论内容", 12),
+			User:    structs.User{Nickname: "阿明"},
+		})
+	}
+	page.rebuildRows()
+	page.hasMore = true
+	_ = page.View(app)
+
+	viewport := page.contentViewportHeight()
+	page.scrollOffset = page.maxScrollOffset(viewport)
+	if page.scrollOffset == 0 {
+		t.Fatal("expected scrollable content")
+	}
+	page.lastWheelAt = time.Time{}
+
+	_, cmd := page.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown}, nil)
+	if cmd == nil || !page.loadingMore {
+		t.Fatalf("wheel at bottom did not request next page: cmd=%v loadingMore=%v", cmd != nil, page.loadingMore)
+	}
+	if page.selected != 0 {
+		t.Errorf("wheel moved selection to %d, want 0", page.selected)
+	}
+}
+
+func TestCommentListLoadMoreIsSingleFlight(t *testing.T) {
+	page := NewCommentListPage(nil, ne.CommentResourceSong, 1, "晴天")
+	page.comments = []structs.Comment{{Id: 1, Content: "c"}}
+	page.rebuildRows()
+	page.hasMore = true
+	page.selected = len(page.rows) - 1
+
+	if cmd := page.moveSelection(3); cmd == nil || !page.loadingMore {
+		t.Fatalf("first scroll did not start load: cmd=%v loadingMore=%v", cmd != nil, page.loadingMore)
+	}
+	if cmd := page.moveSelection(3); cmd != nil {
+		t.Error("second scroll started another load while one is in flight")
+	}
+
+	page.applyMoreComments(commentMoreLoadedMsg{
+		seq:      page.loadSeq,
+		pageNo:   2,
+		comments: []structs.Comment{{Id: 2, Content: "next"}},
+		cursor:   "c2",
+		more:     false,
+		code:     _struct.Success,
+	})
+	if page.loadingMore {
+		t.Error("loadingMore not cleared after result")
+	}
+	if page.pageNo != 2 || page.hasMore || len(page.comments) != 2 {
+		t.Errorf("pageNo=%d hasMore=%v comments=%d", page.pageNo, page.hasMore, len(page.comments))
+	}
+}
+
+func TestCommentListLoadMoreIgnoresStaleAndStopsOnError(t *testing.T) {
+	page := NewCommentListPage(nil, ne.CommentResourceSong, 1, "晴天")
+	page.comments = []structs.Comment{{Id: 1, Content: "c"}}
+	page.rebuildRows()
+	page.hasMore = true
+	page.loadSeq = 7
+	page.loadingMore = true
+
+	page.applyMoreComments(commentMoreLoadedMsg{
+		seq:      6,
+		pageNo:   2,
+		comments: []structs.Comment{{Id: 9, Content: "stale"}},
+		code:     _struct.Success,
+	})
+	if len(page.comments) != 1 || !page.loadingMore {
+		t.Errorf("stale result applied: comments=%d loadingMore=%v", len(page.comments), page.loadingMore)
+	}
+
+	page.applyMoreComments(commentMoreLoadedMsg{seq: 7, pageNo: 2, code: _struct.NetworkError})
+	if page.hasMore {
+		t.Error("hasMore still true after failed load")
+	}
+	if len(page.comments) != 1 {
+		t.Errorf("comments changed after failed load: %d", len(page.comments))
+	}
+}
+
 func TestCommentListPageSelectedComment(t *testing.T) {
 	page := newTestCommentListPage()
 	page.selected = 0
@@ -106,7 +236,12 @@ func TestRenderMarkdownLines(t *testing.T) {
 	if truncated || len(lines) == 0 {
 		t.Fatalf("unexpected markdown result: %#v truncated=%v", lines, truncated)
 	}
-	plain := ansi.Strip(strings.Join(lines, "\n"))
+	for _, line := range lines {
+		if strings.Contains(line, "\x1b") {
+			t.Errorf("comment body retains terminal styling: %q", line)
+		}
+	}
+	plain := strings.Join(lines, "\n")
 	if !strings.Contains(plain, "加粗") || !strings.Contains(plain, "链接") {
 		t.Errorf("markdown output = %q", plain)
 	}
@@ -174,6 +309,121 @@ func TestCommentListPageViewRendersTwoLineRows(t *testing.T) {
 	}
 	if page.rowY[1] <= page.rowY[0] {
 		t.Errorf("comment rowY = %d, want after post row %d", page.rowY[1], page.rowY[0])
+	}
+}
+
+func TestCommentListShowsScrollbarWhenContentOverflows(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+	for i := int64(1); i <= 12; i++ {
+		page.comments = append(page.comments, structs.Comment{
+			Id:      i,
+			Content: strings.Repeat("很长的评论内容", 12),
+			User:    structs.User{Nickname: "阿明"},
+		})
+	}
+	page.rebuildRows()
+
+	plain := ansi.Strip(page.View(app))
+	if !page.scrollable {
+		t.Fatal("overflowing list should be scrollable")
+	}
+	if !strings.Contains(plain, symbol.Get(symbol.ScrollTrack)) || !strings.Contains(plain, symbol.Get(symbol.ScrollThumb)) {
+		t.Errorf("scrollbar missing from overflowing list: %q", plain)
+	}
+	if lines := strings.Count(plain, "\n") + 1; lines != app.WindowHeight() {
+		t.Errorf("lines = %d, want %d", lines, app.WindowHeight())
+	}
+
+	resize := tea.WindowSizeMsg{Width: 140, Height: 30}
+	_, _ = app.Update(resize)
+	page.Update(resize, app)
+	_ = page.View(app)
+	startX, width := commentContentLayout(app)
+	if page.scrollbarX != startX+width {
+		t.Errorf("scrollbar column = %d, want %d (one column right of content)", page.scrollbarX, startX+width)
+	}
+
+	page.comments = page.comments[:1]
+	page.rebuildRows()
+	plain = ansi.Strip(page.View(app))
+	if page.scrollable || strings.Contains(plain, symbol.Get(symbol.ScrollThumb)) {
+		t.Errorf("scrollbar shown for short list: scrollable=%v", page.scrollable)
+	}
+}
+
+func TestCommentListScrollbarClickJumpsAndDragFollows(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	newPage := func() *CommentListPage {
+		page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+		for i := int64(1); i <= 8; i++ {
+			page.comments = append(page.comments, structs.Comment{
+				Id:      i,
+				Content: strings.Repeat("很长的评论内容", 12),
+				User:    structs.User{Nickname: "阿明"},
+			})
+		}
+		page.rebuildRows()
+		return page
+	}
+
+	page := newPage()
+	_ = page.View(app)
+	if page.scrollbarH == 0 {
+		t.Fatal("scrollbar not laid out")
+	}
+	selected := page.selected
+	trackY := page.scrollbarTop + page.scrollbarH - 1
+	page.Update(tea.MouseClickMsg{X: page.scrollbarX, Y: trackY, Button: tea.MouseLeft}, app)
+	if page.scrollOffset == 0 {
+		t.Error("track click did not jump the viewport")
+	}
+	if page.selected != selected {
+		t.Errorf("track click moved selection to %d, want %d", page.selected, selected)
+	}
+
+	page = newPage()
+	_ = page.View(app)
+	thumbY := page.scrollbarTop + page.scrollbarThumbTop
+	page.Update(tea.MouseClickMsg{X: page.scrollbarX, Y: thumbY + 1, Button: tea.MouseLeft}, app)
+	if !page.scrollbarDragging {
+		t.Fatal("thumb click did not start dragging")
+	}
+	page.Update(tea.MouseMotionMsg{X: page.scrollbarX, Y: page.scrollbarTop + page.scrollbarH - 1}, app)
+	if page.scrollOffset == 0 {
+		t.Error("thumb drag did not scroll the viewport")
+	}
+	page.Update(tea.MouseReleaseMsg{Button: tea.MouseLeft}, app)
+	if page.scrollbarDragging {
+		t.Error("release did not stop dragging")
+	}
+	if page.selected != selected {
+		t.Errorf("thumb drag moved selection to %d, want %d", page.selected, selected)
+	}
+}
+
+func TestCommentListShowsLoadingStatusWhilePaging(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	page := NewCommentListPage(n, ne.CommentResourceSong, 1, "晴天")
+	page.comments = []structs.Comment{{Id: 1, Content: "content", User: structs.User{Nickname: "阿明"}}}
+	page.rebuildRows()
+	_ = page.View(app)
+
+	page.loadingMore = true
+	plain := ansi.Strip(page.View(app))
+	if !strings.Contains(plain, model.T(model.MsgLoading)) {
+		t.Errorf("loading status missing while paging: %q", plain)
+	}
+	if lines := strings.Count(plain, "\n") + 1; lines != app.WindowHeight() {
+		t.Errorf("loading view lines = %d, want %d", lines, app.WindowHeight())
+	}
+
+	page.loadingMore = false
+	if plain := ansi.Strip(page.View(app)); strings.Contains(plain, model.T(model.MsgLoading)) {
+		t.Errorf("loading status shown after paging finished: %q", plain)
 	}
 }
 
@@ -713,7 +963,7 @@ func TestCommentRowsFitPresetWidths(t *testing.T) {
 				page.rows[1].comment = comment
 				page.listWidth = 40
 				page.likeX0, page.likeX1 = make([]int, len(page.rows)), make([]int, len(page.rows))
-				page.setLikeHit(1, 5)
+				page.setLikeHit(1, 5, page.listWidth)
 				header := ansi.Strip(page.buildRowLines(1, 40)[0])
 				likes := commentLikesPlain(comment)
 				if !strings.HasSuffix(header, likes) {
@@ -778,7 +1028,7 @@ func TestCommentOverridesKeepRowsAndLikesAligned(t *testing.T) {
 				if row != 1 && row != 2 {
 					continue
 				}
-				page.setLikeHit(row, 0)
+				page.setLikeHit(row, 0, width)
 				if width == 40 {
 					prefix, found := strings.CutSuffix(ansi.Strip(lines[0]), wantLikes)
 					if !found {

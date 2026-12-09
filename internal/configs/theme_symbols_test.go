@@ -8,7 +8,6 @@ import (
 
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-
 	"github.com/anhoder/foxful-cli/symbol"
 )
 
@@ -61,6 +60,57 @@ play = ">>"
 				}
 			}
 		})
+	}
+}
+
+func TestNerdFontLargeMediaDefaultsAndOverridePriority(t *testing.T) {
+	preserveThemeSymbols(t)
+	large := map[symbol.Key]string{
+		symbol.Play:     "\uf04b",
+		symbol.Pause:    "\uf04c",
+		symbol.Previous: "\uf048",
+		symbol.Next:     "\uf051",
+		symbol.Close:    "\U000f1398",
+	}
+	set, err := (ThemeSymbols{}).ResolveSymbols(symbol.NerdFont)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range large {
+		if got := set.Get(key); got != want {
+			t.Fatalf("%s = %q, want %q", key.Name(), got, want)
+		}
+	}
+	if got := symbol.For(symbol.NerdFont, symbol.Play); got == large[symbol.Play] {
+		t.Fatal("upstream preset unexpectedly changed; application default is no longer needed")
+	}
+
+	set, err = ThemeSymbols{Common: map[string]string{"play": "common"}}.ResolveSymbols(symbol.NerdFont)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.Get(symbol.Play); got != "common" {
+		t.Fatalf("common override lost: %q", got)
+	}
+	set, err = ThemeSymbols{Presets: map[symbol.Preset]map[string]string{
+		symbol.NerdFont: {"pause": "specific"},
+	}}.ResolveSymbols(symbol.NerdFont)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := set.Get(symbol.Pause); got != "specific" {
+		t.Fatalf("preset override lost: %q", got)
+	}
+	if got := set.Get(symbol.Play); got != large[symbol.Play] {
+		t.Fatalf("unrelated default lost: %q", got)
+	}
+
+	set, err = (ThemeSymbols{}).ResolveSymbols(symbol.Unicode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := set.Get(symbol.Play), symbol.For(symbol.Unicode, symbol.Play); got != want {
+		t.Fatalf("unicode preset changed: %q, want %q", got, want)
 	}
 }
 
@@ -195,7 +245,7 @@ play = "GO"
 		}}
 		opts := model.DefaultOptions()
 		cfg.FillToModelOpts(opts)
-		if opts.ProgressOptions.FullChar != 'F' || opts.ProgressOptions.EmptyChar != 'E' {
+		if opts.FullChar != 'F' || opts.EmptyChar != 'E' {
 			t.Fatalf("accessible=%v: progress = %+v", accessible, opts.ProgressOptions)
 		}
 		if opts.LoadingText != "[加载中...CUSTOM]" {

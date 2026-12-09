@@ -39,12 +39,14 @@ func (p *Page) spectrumFrame() player.SpectrumFrame {
 
 // breathingLine samples expanding rounded contours at terminal subpixel resolution.
 // The image rectangle is excluded, so neither the cover nor its geometry animates.
+const breathingRingCount = 3
+
 func (p *Page) breathingLine(row, cols, rows int) string {
 	if p.energy.Level == 0 || cols < 10 || rows < 6 {
 		return strings.Repeat(" ", max(0, cols))
 	}
 	phase := math.Mod(p.energy.Clock*0.45, 1)
-	var radii, strengths [3]float64
+	var radii, strengths [breathingRingCount]float64
 	for i := range radii {
 		age := math.Mod(phase+float64(i)/float64(len(radii)), 1)
 		radii[i] = 0.4 + age*3.1

@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 )
@@ -41,11 +43,17 @@ func TestPlaybackPageGroupsStatusAboveCenteredSongAndLyrics(t *testing.T) {
 			if songRow < 2 || lyricRow <= songRow || progressRow <= lyricRow {
 				t.Fatalf("bad hierarchy: song=%d lyric=%d progress=%d", songRow, lyricRow, progressRow)
 			}
-			if p.buttonY != len(lines)-1 || p.buttonWidth == 0 {
-				t.Fatal("collapse button moved off bottom")
+			controlsRow := -1
+			for row, line := range lines {
+				if strings.Contains(line, symbol.Get(symbol.Close)) {
+					controlsRow = row
+				}
 			}
-			if progressRow < len(lines)-3 {
-				t.Fatalf("progress not bottom anchored: %d", progressRow)
+			if controlsRow != len(lines)-3 || p.buttonY != controlsRow || p.buttonWidth == 0 {
+				t.Fatalf("controls must sit one blank line above progress: controls=%d buttonY=%d", controlsRow, p.buttonY)
+			}
+			if progressRow != len(lines)-1 || strings.TrimSpace(lines[len(lines)-2]) != "" {
+				t.Fatalf("progress must be bottom anchored after a blank: progress=%d", progressRow)
 			}
 		}
 	}
@@ -77,12 +85,30 @@ func TestPlaybackPageCentersStageAboveBottomControls(t *testing.T) {
 			for _, size := range [][2]int{{120, 40}, {100, 30}, {80, 24}, {76, 16}, {40, 12}} {
 				a.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				lines := assertPlaybackPageDimensions(t, p.View(a), size[0], size[1])
-				stageTop, stageBottom, lyricBottom, spectrumTop, progressRow := -1, -1, -1, -1, -1
+				progressRow, controlsRow := -1, -1
 				for row, line := range lines {
 					text := strings.TrimSpace(line)
 					if strings.Contains(text, "00:17 / 03:00") {
 						progressRow = row
-					} else if row < len(lines)-1 && text != "" {
+					}
+					if strings.Contains(line, symbol.Get(symbol.Close)) {
+						controlsRow = row
+					}
+				}
+				if progressRow != size[1]-1 || controlsRow != size[1]-3 || p.buttonY != controlsRow {
+					t.Fatalf("bottom layout moved: progress=%d controls=%d/%d", progressRow, controlsRow, p.buttonY)
+				}
+				if strings.TrimSpace(lines[size[1]-2]) != "" {
+					t.Fatal("controls and progress must be separated by one blank line")
+				}
+				stageTop, stageBottom, lyricBottom, spectrumTop := -1, -1, -1, -1
+				limit := len(lines)
+				if controlsRow > 0 {
+					limit = controlsRow
+				}
+				for row, line := range lines[:limit] {
+					text := strings.TrimSpace(line)
+					if text != "" {
 						if stageTop < 0 {
 							stageTop = row
 						}
@@ -101,14 +127,11 @@ func TestPlaybackPageCentersStageAboveBottomControls(t *testing.T) {
 					bodyBottom = max(bodyBottom, cover.row-1+cover.rows+2)
 					stageBottom = max(stageBottom, bodyBottom)
 				}
-				if gap := progressRow - 1 - stageBottom; absInt(stageTop-gap) > 1 {
+				if gap := controlsRow - 1 - stageBottom; absInt(stageTop-gap) > 1 {
 					t.Fatalf("cover=%t spectrum=%t size=%v: unbalanced stage margins: top=%d bottom=%d", withCover, withSpectrum, size, stageTop, gap)
 				}
 				if spectrumTop >= 0 && spectrumTop-bodyBottom > 1 {
 					t.Fatalf("spectrum separated from song and cover by %d rows", spectrumTop-bodyBottom)
-				}
-				if progressRow != size[1]-2 || p.buttonY != size[1]-1 {
-					t.Fatalf("bottom controls moved: progress=%d controls=%d", progressRow, p.buttonY)
 				}
 			}
 		}

@@ -146,7 +146,7 @@ func playbackButtonPoint(t *testing.T, view, label string) (int, int) {
 	label = symbol.Get(key)
 	lines := strings.Split(ansi.Strip(view), "\n")
 	for row, line := range lines {
-		if index := strings.Index(line, "[ "+label+" ]"); index >= 0 {
+		if index := strings.Index(line, label); index >= 0 {
 			return ansi.StringWidth(line[:index]), row
 		}
 	}
@@ -491,7 +491,7 @@ func TestPlaybackTransportCurrentTrackControls(t *testing.T) {
 	if next != p || engine.status != types.Paused || engine.toggles != 1 || n.player.CurSong().Id != 2 {
 		t.Fatal("space did not pause loaded song independently of menu selection")
 	}
-	if !strings.Contains(ansi.Strip(p.View(a)), "[ "+symbol.Get(symbol.Play)+" ]") {
+	if !strings.Contains(ansi.Strip(p.View(a)), symbol.Get(symbol.Play)) {
 		t.Fatal("paused page did not expose resume button")
 	}
 	p.Update(tea.KeyPressMsg{Code: tea.KeyTab}, a)
@@ -744,7 +744,7 @@ func TestPlaybackCoverMissingURLRemovesPreviousImage(t *testing.T) {
 }
 
 func TestPlaybackCoverCollapseClearsAndPauseKeepsImage(t *testing.T) {
-	for _, event := range []string{"q", "Q", "escape", "keyboard button", "mouse button", "paused", "stopped", "interrupted"} {
+	for _, event := range []string{"escape", "keyboard button", "mouse button", "paused", "stopped", "interrupted"} {
 		t.Run(event, func(t *testing.T) {
 			app, p, state, writes := newPlaybackCoverTest(t)
 			loadPlaybackLyrics(t, p, structs.LRCData{Original: "[00:15.00]暂停后保留的歌词"})
@@ -753,17 +753,14 @@ func TestPlaybackCoverCollapseClearsAndPauseKeepsImage(t *testing.T) {
 			writes.Reset()
 			var msg tea.Msg
 			switch event {
-			case "q":
-				msg = tea.KeyPressMsg{Code: 'q'}
-			case "Q":
-				msg = tea.KeyPressMsg{Code: 'Q', Text: "Q"}
 			case "escape":
 				msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 			case "keyboard button":
 				p.Update(tea.KeyPressMsg{Code: tea.KeyTab}, app)
 				msg = tea.KeyPressMsg{Code: tea.KeyEnter}
 			case "mouse button":
-				msg = tea.MouseClickMsg{X: playbackButtonX(t, p.View(app), "收起"), Y: app.WindowHeight() - 1, Button: tea.MouseLeft}
+				x, y := playbackButtonPoint(t, p.View(app), "收起")
+				msg = tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
 			case "paused", "stopped", "interrupted":
 				switch event {
 				case "paused":
@@ -1107,7 +1104,7 @@ func (p *playbackEnergyProvider) Spectrum() player.SpectrumFrame {
 	return f
 }
 
-func TestPlaybackPageQuitKeysReturnThroughApp(t *testing.T) {
+func TestPlaybackPageQuitKeysQuitApp(t *testing.T) {
 	for _, key := range []tea.KeyPressMsg{{Code: 'q'}, {Code: 'Q', Text: "Q"}} {
 		t.Run(key.String(), func(t *testing.T) {
 			a, n, _ := newPlaybackIdleTestApp(t)
@@ -1115,13 +1112,12 @@ func TestPlaybackPageQuitKeysReturnThroughApp(t *testing.T) {
 			tick := a.MustMain().Msg()
 			n.filterPlaybackIdle(tick, start)
 			a.Update(n.filterPlaybackIdle(tick, start.Add(time.Minute)))
-			before := time.Now()
 			_, cmd := a.Update(key)
-			if a.CurPage() != a.MustMain() || cmd == nil {
-				t.Fatal("q quit the app instead of returning to the menu")
+			if cmd == nil {
+				t.Fatal("q did not quit")
 			}
-			if n.playbackIdle.lastActivity.Before(before) {
-				t.Fatal("q did not restart idle delay")
+			if _, ok := cmd().(tea.QuitMsg); !ok {
+				t.Fatalf("q returned %T instead of quitting", cmd())
 			}
 		})
 	}

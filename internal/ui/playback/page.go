@@ -33,6 +33,12 @@ type playbackTickMsg struct {
 	page       *Page
 	generation uint64
 }
+type playbackControlFlashMsg struct {
+	page  *Page
+	token uint64
+}
+
+const playbackControlFlashDuration = 150 * time.Millisecond
 
 // Page displays live player state independently of the menu layout.
 type Page struct {
@@ -52,10 +58,12 @@ type Page struct {
 	energy         playback.Energy
 	frame          player.SpectrumFrame
 	frameValid     bool
-	controlButtons [4]playbackControlButton
+	controlButtons [5]playbackControlButton
 	controlKeys    map[string]keybindings.OperateType
 	controlFocus   int
 	controlHover   int
+	controlFlash   int
+	flashToken     uint64
 	lyricScroll    playbackLyricScroll
 
 	// Per-frame memoization: PassedTime crosses cgo on the osx engine and is
@@ -112,6 +120,8 @@ type Dependencies struct {
 	Visualizer     Visualizer
 	RenderLyrics   func(count int, passedMs int64) []string
 	Control        func(keybindings.OperateType)
+	Liked          func(songID int64) bool
+	ToggleLike     func(songID int64) tea.Cmd
 	PlaybackLocked func() bool
 	OnCollapse     func()
 	CellSize       func() (int, int)
@@ -135,8 +145,9 @@ func New(deps Dependencies, back model.Page) *Page {
 		lyrics:       &lyricRenderState{lyricService: deps.Lyrics},
 		cover:        deps.Cover,
 		deps:         deps,
-		controlFocus: 3,
+		controlFocus: controlClose,
 		controlHover: -1,
+		controlFlash: -1,
 	}
 }
 
@@ -165,9 +176,7 @@ func (p *Page) Init(_ *model.App) tea.Cmd {
 	return tea.Batch(p.nextTick(), p.syncPalette(), tea.Raw(ansi.WindowOp(16)))
 }
 
-func (*Page) IgnoreQuitKeyMsg(msg tea.KeyMsg) bool {
-	return msg.String() == "q" || msg.String() == "Q"
-}
+func (*Page) IgnoreQuitKeyMsg(tea.KeyMsg) bool { return false }
 
 func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -175,22 +184,24 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		p.applyPalette(msg)
 	case tea.KeyPressMsg:
 		key := msg.String()
-		if key != "esc" && key != "q" && key != "Q" && key != "ctrl+c" && p.controlKey(msg) {
-			return p, tea.Batch(p.nextTick(), p.syncPalette())
+		if key != "esc" && key != "q" && key != "Q" && key != "ctrl+c" {
+			if handled, cmd := p.controlKey(msg); handled {
+				return p, tea.Batch(p.nextTick(), p.syncPalette(), cmd)
+			}
 		}
 		switch msg.String() {
 		case "ctrl+c":
 			return p, tea.Quit
-		case "esc", "q", "Q":
+		case "esc":
 			return p.collapse(a)
 		case "tab", "shift+tab":
 			if p.buttonFocused {
 				delta := 1
 				if msg.String() == "shift+tab" {
-					delta = 3
+					delta = len(p.controlButtons) - 1
 				}
-				for range 4 {
-					p.controlFocus = (p.controlFocus + delta) % 4
+				for range len(p.controlButtons) {
+					p.controlFocus = (p.controlFocus + delta) % len(p.controlButtons)
 					if p.controlButtons[p.controlFocus].width > 0 {
 						break
 					}
@@ -204,7 +215,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		}
 	case tea.MouseMotionMsg:
 		p.controlHover = p.controlAt(msg.X, msg.Y)
-		p.buttonHovered = p.controlHover == 3
+		p.buttonHovered = p.controlHover == controlClose
 		pointer := "default"
 		if p.controlHover >= 0 {
 			pointer = "pointer"
@@ -232,7 +243,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.buttonWidth = 0
 		p.buttonHovered = false
-		p.controlButtons = [4]playbackControlButton{}
+		p.controlButtons = [5]playbackControlButton{}
 		p.controlHover = -1
 		return p, tea.Batch(p.nextTick(), tea.Raw(ansi.WindowOp(16)))
 	case uv.CellSizeEvent:
@@ -244,6 +255,10 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 			return p, nil
 		}
 		p.tickPending = false
+	case playbackControlFlashMsg:
+		if msg.page == p && msg.token == p.flashToken {
+			p.controlFlash = -1
+		}
 	case playbackRefreshMsg:
 		if msg.page != p {
 			return p, nil
@@ -323,7 +338,7 @@ func (p *Page) View(a *model.App) string {
 		p.framePassedValid = false
 	}()
 	p.buttonWidth = 0
-	p.controlButtons = [4]playbackControlButton{}
+	p.controlButtons = [5]playbackControlButton{}
 	if p.state != nil && p.lyricScroll.songID != p.state.CurSong().Id {
 		p.lyricScroll = playbackLyricScroll{}
 	}
@@ -338,14 +353,36 @@ func (p *Page) View(a *model.App) string {
 	showLyrics := cfg.ShowLyrics && (!cfg.LyricStage || playbackHasLyricContent(p.lyrics.lyricService))
 	p.frameValid = false
 	p.updateVisualEffects()
-	contentHeight := max(0, height-1) // The collapse control remains reachable at every size.
+	contentHeight := height
 	contentWidth := min(width, 100)
+	groupLeft := (width - contentWidth) / 2
+	bodyEnd, bodyContentEnd, stageEnd := 0, 0, 0
+	lines := make([]string, 0, height)
+	countdownLine := -1
+	controlsLine := -1
+	controlBar := p.controlsView(contentWidth)
+	if controlBar != "" {
+		for i := range p.controlButtons {
+			if p.controlButtons[i].width > 0 {
+				p.controlButtons[i].x += groupLeft
+			}
+		}
+	}
+	progressRows := 0
+	if cfg.ShowProgress && contentHeight >= 2 {
+		progressRows = 1
+	}
+	footerHeight := playbackFooterHeight(controlBar != "", progressRows)
+	for progressRows > 0 && contentHeight < footerHeight+1 {
+		progressRows = 0
+		footerHeight = playbackFooterHeight(controlBar != "", progressRows)
+	}
+	breathing := p.breathingVisible()
 	coverCols, coverRows := 0, 0
 	if cfg.ShowCover && p.cover != nil && p.cover.Available() && p.state != nil &&
 		width >= 76 && height >= 16 && p.state.CurSong().PicUrl != "" {
-		coverCols, coverRows = p.coverLayout(width, contentHeight, p.breathingVisible())
+		coverCols, coverRows = p.coverLayout(width, max(0, contentHeight-footerHeight), breathing)
 	}
-	breathing := p.breathingVisible()
 	if breathing && p.state.State() == types.Playing {
 		frame := p.spectrumFrame()
 		p.energy.Advance(frame.Levels[:], time.Now(), p.state.CurSong().Id, configs.AppConfig.Main.FrameRate.Interval())
@@ -357,19 +394,29 @@ func (p *Page) View(a *model.App) string {
 	if coverRows == 0 && p.cover != nil {
 		p.cover.HideIfVisible()
 	}
-	bodyEnd, bodyContentEnd, stageEnd := 0, 0, 0
-	lines := make([]string, 0, height)
-	countdownLine := -1
+	textWidth := contentWidth
+	if coverCols > 0 {
+		textWidth -= coverCols + 4
+	}
 	if p.state == nil {
-		lines = append(lines, ss.Muted.Render("暂无播放中的歌曲"))
+		if contentHeight-footerHeight > 0 {
+			lines = append(lines, ss.Muted.Render("暂无播放中的歌曲"))
+		}
+		if controlBar != "" {
+			controlsLine = len(lines)
+			lines = append(lines, controlBar)
+		}
 		bodyEnd, bodyContentEnd, stageEnd = len(lines), len(lines), len(lines)
 	} else {
 		song := p.state.CurSong()
 		colors := configs.GetCurrentAppColors()
 		if cfg.ShowPlaybackStatus && height >= 10 {
-			lines = append(lines, p.statusLine(), "")
+			lines = append(lines, p.statusLine())
 		}
-		if cfg.ShowSongInfo && contentHeight > 0 {
+		if cfg.ShowSongInfo && contentHeight > footerHeight {
+			if len(lines) > 0 && contentHeight > len(lines)+footerHeight+1 {
+				lines = append(lines, "")
+			}
 			title := playbackText(song.Name)
 			if title == "" {
 				title = "未知歌曲"
@@ -392,11 +439,7 @@ func (p *Page) View(a *model.App) string {
 					ss.Muted.Render(playbackMetadataText(symbol.Album, album)))
 		}
 
-		progressRows := 0
-		if cfg.ShowProgress && contentHeight >= 2 {
-			progressRows = 1
-		}
-		remaining := max(0, contentHeight-len(lines)-progressRows)
+		remaining := max(0, contentHeight-len(lines)-footerHeight)
 		if remaining >= 3 {
 			lines = append(lines, "")
 			remaining--
@@ -442,10 +485,18 @@ func (p *Page) View(a *model.App) string {
 			remaining--
 		}
 		stageEnd = len(lines)
-		if remaining > 0 && progressRows > 0 {
+		if remaining > 0 && (controlBar != "" || progressRows > 0) {
 			lines = append(lines, "")
+			remaining--
+		}
+		if controlBar != "" {
+			controlsLine = len(lines)
+			lines = append(lines, controlBar)
 		}
 		if progressRows > 0 {
+			if controlBar != "" {
+				lines = append(lines, "")
+			}
 			lines = append(lines, p.progressLine(contentWidth))
 		}
 	}
@@ -462,20 +513,12 @@ func (p *Page) View(a *model.App) string {
 	if background != "" {
 		frame.WriteString(background)
 	}
-	groupLeft := (width - contentWidth) / 2
-	textWidth := contentWidth
-	if coverCols > 0 {
-		textWidth -= coverCols + 4
-	}
 	footerRows := len(lines) - stageEnd
-	footerTop := height - 1 - footerRows
+	footerTop := height - footerRows
 	bodyTop := max(0, (footerTop-stageEnd)/2)
 	bodyTextOffset := max(0, (bodyEnd-bodyContentEnd)/2)
 	coverTop := bodyTop + (bodyEnd-coverRows)/2
-	p.buttonY = height - 1
-	button := p.controlsView(width)
-	controlsWidth := ansi.StringWidth(button)
-	controlsX := (width - controlsWidth) / 2
+	p.buttonY = -1
 	for row := range height {
 		line := ""
 		i := -1
@@ -485,7 +528,7 @@ func (p *Page) View(a *model.App) string {
 			}
 		} else if row >= bodyTop+bodyEnd && row < bodyTop+stageEnd {
 			i = row - bodyTop
-		} else if row >= footerTop && row < height-1 {
+		} else if row >= footerTop && row < height {
 			i = stageEnd + row - footerTop
 		}
 		if i >= 0 && i < len(lines) {
@@ -497,6 +540,9 @@ func (p *Page) View(a *model.App) string {
 				lineWidth -= 2 * (ansi.StringWidth(p.lyrics.countdown) + 1)
 			}
 			line = ansi.Truncate(playbackLineReplacer.Replace(lines[i]), lineWidth, "")
+			if i == controlsLine {
+				p.buttonY = row
+			}
 		}
 		lineWidth := ansi.StringWidth(line)
 		left := max(0, (width-lineWidth)/2)
@@ -513,10 +559,6 @@ func (p *Page) View(a *model.App) string {
 			left -= prefixWidth
 			line = prefix + line
 			lineWidth += prefixWidth
-		}
-		if row == p.buttonY {
-			line, left = button, controlsX
-			lineWidth = controlsWidth
 		}
 		if breathing && row >= coverTop && row < coverTop+coverRows {
 			writeSpaces(&frame, groupLeft)
@@ -548,6 +590,19 @@ func (p *Page) View(a *model.App) string {
 		p.cover.ViewAt(a, col, row, cols, rows)
 	}
 	return view
+}
+
+// playbackFooterHeight reports the rows owned by the controls and progress
+// block: controls, a blank separator and the progress line.
+func playbackFooterHeight(controls bool, progressRows int) int {
+	rows := 0
+	if controls {
+		rows++
+	}
+	if progressRows > 0 {
+		rows += 2
+	}
+	return rows
 }
 
 func playbackText(text string) string {

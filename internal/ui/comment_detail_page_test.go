@@ -4,12 +4,38 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
 
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 )
+
+func TestCommentDetailWheelThrottleDropsConsecutiveEvents(t *testing.T) {
+	page := NewCommentDetailPage(nil, structs.Comment{Content: "c"}, ne.CommentResourceSong, 1, "晴天", nil)
+	page.maxScroll = 100
+
+	down := tea.MouseWheelMsg{Button: tea.MouseWheelDown}
+	page.Update(down, nil)
+	if page.offset != 3 {
+		t.Fatalf("offset = %d after first wheel, want 3", page.offset)
+	}
+
+	page.Update(down, nil)
+	if page.offset != 3 {
+		t.Errorf("consecutive wheel not dropped: offset = %d, want 3", page.offset)
+	}
+
+	page.lastWheelAt = time.Now().Add(-commentWheelCooldown)
+	up := tea.MouseWheelMsg{Button: tea.MouseWheelUp}
+	page.Update(up, nil)
+	if page.offset != 0 {
+		t.Errorf("offset = %d after cooldown, want 0", page.offset)
+	}
+}
 
 func TestWrapCommentText(t *testing.T) {
 	cases := []struct {
@@ -39,6 +65,79 @@ func TestWrapCommentText(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCommentDetailShowsScrollbarWhenContentOverflows(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	page := NewCommentDetailPage(n, structs.Comment{
+		Content: strings.Repeat("很长的评论内容\n", app.WindowHeight()*4),
+		User:    structs.User{Nickname: "阿明"},
+	}, ne.CommentResourceSong, 1, "晴天", nil)
+
+	plain := ansi.Strip(page.View(app))
+	if page.maxScroll == 0 {
+		t.Fatal("long comment should be scrollable")
+	}
+	if !strings.Contains(plain, symbol.Get(symbol.ScrollTrack)) || !strings.Contains(plain, symbol.Get(symbol.ScrollThumb)) {
+		t.Errorf("scrollbar missing from long comment: %q", plain)
+	}
+	if lines := strings.Count(plain, "\n") + 1; lines != app.WindowHeight() {
+		t.Errorf("lines = %d, want %d", lines, app.WindowHeight())
+	}
+
+	resize := tea.WindowSizeMsg{Width: 140, Height: 30}
+	_, _ = app.Update(resize)
+	page.Update(resize, app)
+	_ = page.View(app)
+	startX, width := commentContentLayout(app)
+	if page.scrollbarX != startX+width {
+		t.Errorf("scrollbar column = %d, want %d (one column right of content)", page.scrollbarX, startX+width)
+	}
+
+	page = NewCommentDetailPage(n, structs.Comment{Content: "短内容", User: structs.User{Nickname: "阿明"}}, ne.CommentResourceSong, 1, "晴天", nil)
+	plain = ansi.Strip(page.View(app))
+	if strings.Contains(plain, symbol.Get(symbol.ScrollThumb)) {
+		t.Errorf("scrollbar shown for short comment: %q", plain)
+	}
+}
+
+func TestCommentDetailScrollbarClickJumpsAndDragFollows(t *testing.T) {
+	setupCommentI18n(t)
+	app, n := newFormPageTestApp(t)
+	newPage := func() *CommentDetailPage {
+		return NewCommentDetailPage(n, structs.Comment{
+			Content: strings.Repeat("很长的评论内容\n", app.WindowHeight()*4),
+			User:    structs.User{Nickname: "阿明"},
+		}, ne.CommentResourceSong, 1, "晴天", nil)
+	}
+
+	page := newPage()
+	_ = page.View(app)
+	if page.scrollbarH == 0 {
+		t.Fatal("scrollbar not laid out")
+	}
+	trackY := page.scrollbarTop + page.scrollbarH - 1
+	page.Update(tea.MouseClickMsg{X: page.scrollbarX, Y: trackY, Button: tea.MouseLeft}, app)
+	if page.offset == 0 {
+		t.Error("track click did not jump the viewport")
+	}
+
+	page = newPage()
+	_ = page.View(app)
+	thumbY := page.scrollbarTop + page.scrollbarThumbTop
+	page.Update(tea.MouseClickMsg{X: page.scrollbarX, Y: thumbY + 1, Button: tea.MouseLeft}, app)
+	if !page.scrollbarDragging {
+		t.Fatal("thumb click did not start dragging")
+	}
+	page.Update(tea.MouseMotionMsg{X: page.scrollbarX, Y: page.scrollbarTop + page.scrollbarH - 1}, app)
+	if page.offset == 0 {
+		t.Error("thumb drag did not scroll the viewport")
+	}
+	page.Update(tea.MouseReleaseMsg{Button: tea.MouseLeft}, app)
+	if page.scrollbarDragging {
+		t.Error("release did not stop dragging")
 	}
 }
 

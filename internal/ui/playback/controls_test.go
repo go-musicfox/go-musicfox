@@ -6,10 +6,13 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
 func TestPlaybackPageOrdinaryInputDoesNotCollapse(t *testing.T) {
@@ -95,7 +98,7 @@ func TestPlaybackPageAllComponentsHiddenStillCollapses(t *testing.T) {
 		view := p.View(a)
 		assertPlaybackPageDimensions(t, view, size[0], size[1])
 		if size[0] > 0 && size[1] > 0 {
-			if !strings.Contains(ansi.Strip(view), "[") {
+			if p.buttonWidth == 0 {
 				t.Fatal("small terminal lost button")
 			}
 			next, _ := p.Update(tea.MouseClickMsg{X: p.buttonX, Y: p.buttonY, Button: tea.MouseLeft}, a)
@@ -132,4 +135,65 @@ type playbackCountingSpectrum struct {
 func (p *playbackCountingSpectrum) Spectrum() player.SpectrumFrame {
 	p.reads++
 	return p.playbackPageSpectrumProvider.Spectrum()
+}
+
+func TestPlaybackLikeControlTogglesAndReflectsState(t *testing.T) {
+	a, p, state := newPlaybackPageTest(t)
+	liked := false
+	toggles := 0
+	p.deps.Liked = func(int64) bool { return liked }
+	p.deps.ToggleLike = func(int64) tea.Cmd {
+		return func() tea.Msg {
+			toggles++
+			liked = !liked
+			return nil
+		}
+	}
+	state.status = types.Paused
+	plain := ansi.Strip(p.View(a))
+	if !strings.Contains(plain, symbol.Get(symbol.Favorite)) {
+		t.Fatalf("missing heart control: %q", plain)
+	}
+	heart := p.controlButtons[controlLike]
+	if heart.width == 0 || p.controlAt(heart.x+heart.width-1, p.buttonY) != controlLike {
+		t.Fatal("heart hitbox does not match its rendered width")
+	}
+	p.Update(tea.MouseMotionMsg{X: heart.x, Y: p.buttonY}, a)
+	if view := p.View(a); !strings.Contains(view, likeButton(symbol.Get(symbol.Favorite), false, false, true)) {
+		t.Fatal("hovered heart did not switch to the primary color")
+	}
+	p.Update(tea.MouseMotionMsg{X: 0, Y: 0}, a)
+	p.View(a)
+	if view := p.View(a); strings.Contains(view, likeButton(symbol.Get(symbol.Favorite), false, false, true)) {
+		t.Fatal("heart kept the hover color after the pointer left")
+	}
+
+	next, cmd := p.Update(tea.MouseClickMsg{X: heart.x, Y: p.buttonY, Button: tea.MouseLeft}, a)
+	if next != p || cmd == nil {
+		t.Fatal("heart click did not stay on the page with a request")
+	}
+	refresh, ok := cmd().(playbackRefreshMsg)
+	if !ok || refresh.page != p {
+		t.Fatalf("heart click returned %T, want a page refresh", cmd())
+	}
+	if toggles != 1 || !liked {
+		t.Fatalf("heart click did not like the song: toggles=%d liked=%t", toggles, liked)
+	}
+	p.Update(refresh, a)
+	if view := p.View(a); !strings.Contains(view, likeButton(symbol.Get(symbol.Favorite), true, false, false)) {
+		t.Fatal("liked heart did not switch to the liked color")
+	}
+
+	_, cmd = p.Update(tea.MouseClickMsg{X: heart.x, Y: p.buttonY, Button: tea.MouseLeft}, a)
+	if cmd == nil {
+		t.Fatal("second heart click did not issue a request")
+	}
+	cmd()
+	p.Update(playbackRefreshMsg{page: p}, a)
+	if toggles != 2 || liked {
+		t.Fatalf("second click did not unlike the song: toggles=%d liked=%t", toggles, liked)
+	}
+	if view := p.View(a); !strings.Contains(view, likeButton(symbol.Get(symbol.Favorite), false, false, false)) {
+		t.Fatal("unliked heart did not return to the unliked color")
+	}
 }

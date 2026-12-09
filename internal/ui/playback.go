@@ -9,12 +9,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	uv "github.com/charmbracelet/ultraviolet"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	coreplayback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	playbackpage "github.com/go-musicfox/go-musicfox/internal/ui/playback"
+	"github.com/go-musicfox/go-musicfox/utils/likelist"
+	"github.com/go-musicfox/go-musicfox/utils/notify"
 )
 
 // playbackPage connects the standalone page to the application's private renderers and controls.
@@ -60,7 +63,23 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 			}
 			return lyrics.lyrics
 		},
-		Control:        n.controlPlaybackPage,
+		Control: n.controlPlaybackPage,
+		Liked:   likelist.IsLikeSong,
+		ToggleLike: func(songID int64) tea.Cmd {
+			return func() tea.Msg {
+				if n.user == nil || n.user.UserId == 0 {
+					notify.Notify(notify.NotifyContent{
+						Title: model.T(MsgPlaybackLikeNeedLogin),
+						Level: notify.ToastWarning,
+					})
+					return nil
+				}
+				if n.player != nil {
+					n.player.toggleLikeNowPlaying(songID)
+				}
+				return nil
+			}
+		},
 		PlaybackLocked: n.localPlaybackLocked,
 		OnCollapse:     func() { n.playbackIdle.lastActivity = time.Now() },
 		CellSize:       func() (int, int) { return n.terminalCellWidth, n.terminalCellHeight },

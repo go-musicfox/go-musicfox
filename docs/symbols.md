@@ -29,6 +29,8 @@ primary = "#EA403F"
 primary = "#EA403F"
 ```
 
+Nerd Font 预设默认将 `play`、`pause`、`previous`、`next`、`close` 替换为更大的实心锐角 Font Awesome / Material Design 图标；这些仍属于内置默认，可被下方主题覆写覆盖。
+
 优先级：**内置预设 → `[symbols]` → `[symbols.<当前预设>]`**。已有主配置中的进度条、频谱字符，以及主题明暗变体中的显式菜单/状态栏分隔符，保留更高优先级。
 
 - 未写该键：继承。

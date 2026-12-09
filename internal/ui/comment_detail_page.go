@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -9,8 +10,6 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
-
-	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
@@ -35,10 +34,6 @@ type CommentDetailPage struct {
 
 	contentLines   []string
 	bodyWidth      int
-	bodyDark       bool
-	bodyTheme      string
-	bodySymbolGen  uint64
-	bodyStyleGen   uint64
 	offset         int
 	maxScroll      int
 	viewportHeight int
@@ -47,6 +42,15 @@ type CommentDetailPage struct {
 	backBtnStartX int
 	backHovered   bool
 	mousePointer  string
+	lastWheelAt   time.Time
+
+	scrollbarX        int
+	scrollbarTop      int
+	scrollbarH        int
+	scrollbarThumbTop int
+	scrollbarThumbH   int
+	scrollbarDragging bool
+	scrollbarGrab     int
 }
 
 func NewCommentDetailPage(n *Netease, comment structs.Comment, resourceType ne.CommentResourceType, resourceID int64, resourceName string, back model.Page) *CommentDetailPage {
@@ -60,6 +64,7 @@ func NewCommentDetailPage(n *Netease, comment structs.Comment, resourceType ne.C
 		back:         back,
 		resourceType: resourceType,
 		resourceID:   resourceID,
+		scrollbarX:   -1,
 	}
 }
 
@@ -85,11 +90,15 @@ func (p *CommentDetailPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.C
 
 	case tea.MouseMotionMsg:
 		mouse := msg.Mouse()
+		if p.scrollbarDragging {
+			p.dragScrollbarTo(mouse.Y)
+			return p, nil
+		}
 		oldHovered, oldPointer := p.backHovered, p.mousePointer
 		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
 		p.backHovered = mouse.Y == p.backBtnRowY && pageBackButtonHit(a.WindowWidth(), p.backBtnStartX, mouse.X)
 		p.mousePointer = "default"
-		if p.backHovered || bcOver || p.likeHit(mouse.X, mouse.Y) {
+		if p.backHovered || bcOver || p.likeHit(mouse.X, mouse.Y) || p.inScrollbar(mouse.X, mouse.Y) {
 			p.mousePointer = "pointer"
 		}
 		if p.backHovered != oldHovered || p.mousePointer != oldPointer || bcChanged {
@@ -98,6 +107,16 @@ func (p *CommentDetailPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.C
 	case tea.MouseClickMsg:
 		mouse := msg.Mouse()
 		if mouse.Button != tea.MouseLeft {
+			return p, nil
+		}
+		if p.inScrollbar(mouse.X, mouse.Y) {
+			if p.inScrollbarThumb(mouse.X, mouse.Y) {
+				p.scrollbarDragging = true
+				p.scrollbarGrab = mouse.Y - (p.scrollbarTop + p.scrollbarThumbTop)
+			} else {
+				p.scrollbarGrab = p.scrollbarThumbH / 2
+				p.dragScrollbarTo(mouse.Y)
+			}
 			return p, nil
 		}
 		if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
@@ -113,6 +132,9 @@ func (p *CommentDetailPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.C
 			return p, p.netease.RerenderCmd(true)
 		}
 	case tea.MouseWheelMsg:
+		if !p.lastWheelAt.IsZero() && time.Since(p.lastWheelAt) < commentWheelCooldown {
+			return p, nil
+		}
 		mouse := msg.Mouse()
 		switch mouse.Button {
 		case tea.MouseWheelDown:
@@ -120,6 +142,11 @@ func (p *CommentDetailPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.C
 		case tea.MouseWheelUp:
 			p.scroll(-3)
 		}
+		p.lastWheelAt = time.Now()
+	case tea.MouseReleaseMsg:
+		p.scrollbarDragging = false
+		return p, nil
+
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "esc", "b":
@@ -184,21 +211,30 @@ func (p *CommentDetailPage) View(a *model.App) string {
 	p.likeX0 = startX + width - likesWidth
 	p.likeX1 = p.likeX0 + likesWidth
 
-	dark := style.HasDarkBackground()
-	themeName := configs.GetCurrentMarkdownTheme(dark)
-	if p.bodyWidth != width || p.bodyDark != dark || p.bodyTheme != themeName || p.bodySymbolGen != symbol.Generation() || p.bodyStyleGen != style.StyleGeneration() {
-		p.contentLines, _ = renderMarkdownLines(p.comment.Content, width, 0)
-		p.bodyWidth = width
-		p.bodyDark = dark
-		p.bodyTheme = themeName
-		p.bodySymbolGen = symbol.Generation()
-		p.bodyStyleGen = style.StyleGeneration()
-	}
-	if len(p.contentLines) == 0 {
-		p.contentLines = []string{model.T(MsgCommentDetailEmpty)}
-	}
 	// 预留一行给 finishCustomPageView 的收尾，避免长内容把标题顶出屏幕。
 	p.viewportHeight = max(1, a.WindowHeight()-lineCount-1)
+
+	// 内容滚动时在阅读列右侧留出一列绘制滚动条；沿用上一帧的正文宽度，
+	// 避免在“刚好放得下”的边界上每帧反复按两种宽度重排。
+	bodyWidth := width
+	if width > 1 && p.bodyWidth == width-1 {
+		bodyWidth = width - 1
+	}
+	p.ensureBody(bodyWidth)
+	scrollable := len(p.contentLines) > p.viewportHeight && width > 1
+	if scrollable && bodyWidth == width {
+		bodyWidth = width - 1
+		p.ensureBody(bodyWidth)
+	} else if !scrollable && bodyWidth == width-1 {
+		bodyWidth = width
+		p.ensureBody(bodyWidth)
+		scrollable = len(p.contentLines) > p.viewportHeight && width > 1
+		if scrollable {
+			bodyWidth = width - 1
+			p.ensureBody(bodyWidth)
+		}
+	}
+
 	p.maxScroll = max(0, len(p.contentLines)-p.viewportHeight)
 	if p.offset > p.maxScroll {
 		p.offset = p.maxScroll
@@ -207,10 +243,27 @@ func (p *CommentDetailPage) View(a *model.App) string {
 		p.offset = 0
 	}
 
+	var scrollbar []string
+	p.scrollbarX, p.scrollbarH = -1, 0
+	if scrollable {
+		var thumbTop, thumbHeight int
+		scrollbar, thumbTop, thumbHeight = commentScrollbar(len(p.contentLines), p.viewportHeight, p.offset)
+		// 滚动条放在阅读列右侧一列，留出与正文的间隔；终端过窄时贴紧窗口右缘。
+		p.scrollbarX = min(startX+bodyWidth+1, a.WindowWidth()-1)
+		p.scrollbarTop = lineCount
+		p.scrollbarH = len(scrollbar)
+		p.scrollbarThumbTop = thumbTop
+		p.scrollbarThumbH = thumbHeight
+	}
+
 	end := min(len(p.contentLines), p.offset+p.viewportHeight)
-	for _, line := range p.contentLines[p.offset:end] {
+	for i, line := range p.contentLines[p.offset:end] {
 		write(pad)
 		write(line)
+		if scrollbar != nil {
+			write(strings.Repeat(" ", max(0, p.scrollbarX-startX-lipgloss.Width(line))))
+			write(scrollbar[i])
+		}
 		write("\n")
 	}
 
@@ -258,6 +311,36 @@ func (p *CommentDetailPage) backPage() model.Page {
 
 func (p *CommentDetailPage) headerText(width int) string {
 	return commentHeaderText(p.comment, width, style.CurrentStyleSet())
+}
+
+func (p *CommentDetailPage) ensureBody(width int) {
+	if p.bodyWidth == width && p.contentLines != nil {
+		return
+	}
+	p.contentLines, _ = renderMarkdownLines(p.comment.Content, width, 0)
+	if len(p.contentLines) == 0 {
+		p.contentLines = []string{model.T(MsgCommentDetailEmpty)}
+	}
+	p.bodyWidth = width
+}
+
+func (p *CommentDetailPage) inScrollbar(x, y int) bool {
+	return p.scrollbarH > 0 && p.scrollbarX >= 0 &&
+		x == p.scrollbarX && y >= p.scrollbarTop && y < p.scrollbarTop+p.scrollbarH
+}
+
+func (p *CommentDetailPage) inScrollbarThumb(x, y int) bool {
+	if !p.inScrollbar(x, y) {
+		return false
+	}
+	top := p.scrollbarTop + p.scrollbarThumbTop
+	return y >= top && y < top+p.scrollbarThumbH
+}
+
+// dragScrollbarTo 将滑块移动到屏幕行 y，并同步正文滚动位置。
+func (p *CommentDetailPage) dragScrollbarTo(y int) {
+	offset := commentScrollbarOffset(y-p.scrollbarTop, p.scrollbarGrab, p.scrollbarH, p.scrollbarThumbH, p.maxScroll)
+	p.offset = min(max(offset, 0), p.maxScroll)
 }
 
 func (p *CommentDetailPage) scroll(delta int) {

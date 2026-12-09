@@ -283,8 +283,8 @@ func (p *playbackPageBackProbe) Update(tea.Msg, *model.App) (model.Page, tea.Cmd
 func TestPlaybackPageQuitAndPauseReturn(t *testing.T) {
 	app, p, state := newPlaybackPageTest(t)
 	for _, key := range []tea.KeyPressMsg{{Code: 'q'}, {Code: 'Q', Text: "Q"}} {
-		if !p.IgnoreQuitKeyMsg(key) {
-			t.Errorf("%s would quit instead of waking", key.String())
+		if p.IgnoreQuitKeyMsg(key) {
+			t.Errorf("%s must keep the global quit behavior", key.String())
 		}
 	}
 	ctrlC := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}

@@ -17,9 +17,9 @@ var symbolCheckPresets = [...]symbol.Preset{symbol.NerdFont, symbol.Unicode, sym
 func resolveSymbolCheckPreset(preset symbol.Preset) (*symbol.Set, error) {
 	registry := configs.CurrentThemeRegistry()
 	if theme, ok := registry.Get(registry.CurrentName(style.HasDarkBackground())); ok {
-		return symbol.Resolve(preset, theme.Symbols.Common, theme.Symbols.Presets[preset])
+		return theme.Symbols.ResolveSymbols(preset)
 	}
-	return symbol.Resolve(preset, nil, nil)
+	return (configs.ThemeSymbols{}).ResolveSymbols(preset)
 }
 
 // symbolCheckCode keeps custom symbols literal even when they contain Markdown
@@ -46,7 +46,7 @@ func buildSymbolCheckMarkdown() string {
 		if symbol.Validate(def.Name, set.Get(def.Key)) != nil {
 			failed++
 		}
-		if set.Get(def.Key) != symbol.For(set.Preset(), def.Key) {
+		if set.Get(def.Key) != configs.DefaultSymbolValue(set.Preset(), def.Key) {
 			custom++
 		}
 	}
@@ -67,7 +67,7 @@ func buildSymbolCheckMarkdown() string {
 			display = model.T(MsgSymbolCheckSpace)
 		}
 		source := model.T(MsgSymbolCheckDefault)
-		if value != symbol.For(set.Preset(), def.Key) {
+		if value != configs.DefaultSymbolValue(set.Preset(), def.Key) {
 			source = model.T(MsgSymbolCheckCustom)
 		}
 		fmt.Fprintf(&md, "| %s | %s | %d | %s |\n", def.Name, symbolCheckCode(display), ansi.StringWidth(value), source)

@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/buger/jsonparser"
+	"github.com/go-musicfox/netease-music/service"
+
 	"github.com/go-musicfox/go-musicfox/internal/remote_control"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/likelist"
 	"github.com/go-musicfox/go-musicfox/utils/netease"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
-	"github.com/go-musicfox/netease-music/service"
 )
 
 var _ remote_control.Controller = (*Player)(nil)
@@ -76,6 +77,21 @@ func (p *Player) CtrlDislikeNowPlaying() {
 
 // likeOrDislike likes or unlikes the current playing song and updates NowPlaying info.
 func (p *Player) likeOrDislike(isLike bool) {
+	go p.setNowPlayingLiked(isLike)
+}
+
+// toggleLikeNowPlaying flips the favorite state of the song still playing when
+// the request was issued. It runs synchronously for callers that repaint after it.
+func (p *Player) toggleLikeNowPlaying(songID int64) {
+	if p.CurSong().Id != songID {
+		return
+	}
+	p.setNowPlayingLiked(!likelist.IsLikeSong(songID))
+}
+
+// setNowPlayingLiked performs the favorite request and refreshes the cached like
+// list, platform playing info and notification.
+func (p *Player) setNowPlayingLiked(isLike bool) {
 	n := p.netease
 	user := n.user
 	if user == nil || user.UserId == 0 {
@@ -87,60 +103,58 @@ func (p *Player) likeOrDislike(isLike bool) {
 		return
 	}
 
-	go func() {
-		// Ensure MyLikePlaylistID is set
-		if n.user.MyLikePlaylistID == 0 {
-			userPlaylists := service.UserPlaylistService{
-				Uid:    strconv.FormatInt(user.UserId, 10),
-				Limit:  "1",
-				Offset: "0",
-			}
-			code, response := userPlaylists.UserPlaylist()
-			if code == 200 {
-				if id, err := jsonparser.GetInt(response, "playlist", "[0]", "id"); err == nil {
-					n.user.MyLikePlaylistID = id
-				}
+	// Ensure MyLikePlaylistID is set
+	if n.user.MyLikePlaylistID == 0 {
+		userPlaylists := service.UserPlaylistService{
+			Uid:    strconv.FormatInt(user.UserId, 10),
+			Limit:  "1",
+			Offset: "0",
+		}
+		code, response := userPlaylists.UserPlaylist()
+		if code == 200 {
+			if id, err := jsonparser.GetInt(response, "playlist", "[0]", "id"); err == nil {
+				n.user.MyLikePlaylistID = id
 			}
 		}
+	}
 
-		if n.user.MyLikePlaylistID == 0 {
-			slog.Error("MyLikePlaylistID is still 0 after fetch")
-			return
-		}
+	if n.user.MyLikePlaylistID == 0 {
+		slog.Error("MyLikePlaylistID is still 0 after fetch")
+		return
+	}
 
-		op := "add"
-		if !isLike {
-			op = "del"
-		}
+	op := "add"
+	if !isLike {
+		op = "del"
+	}
 
-		likeService := service.PlaylistTracksService{
-			TrackIds: []string{strconv.FormatInt(song.Id, 10)},
-			Op:       op,
-			Pid:      strconv.FormatInt(n.user.MyLikePlaylistID, 10),
-		}
+	likeService := service.PlaylistTracksService{
+		TrackIds: []string{strconv.FormatInt(song.Id, 10)},
+		Op:       op,
+		Pid:      strconv.FormatInt(n.user.MyLikePlaylistID, 10),
+	}
 
-		code, _ := likeService.PlaylistTracks()
-		if code != 200 {
-			slog.Error("likeSong failed", "code", code, "song", song.Name)
-			return
-		}
+	code, _ := likeService.PlaylistTracks()
+	if code != 200 {
+		slog.Error("likeSong failed", "code", code, "song", song.Name)
+		return
+	}
 
-		// Refresh like list and update NowPlaying
-		likelist.RefreshLikeList(user.UserId)
-		p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	// Refresh like list and update NowPlaying
+	likelist.RefreshLikeList(user.UserId)
+	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
 
-		// Send notification
-		title := "已添加到我喜欢的歌曲"
-		if !isLike {
-			title = "已从我喜欢的歌曲移除"
-		}
-		notify.Notify(notify.NotifyContent{
-			Title:   title,
-			Text:    song.Name,
-			Url:     netease.WebUrlOfPlaylist(n.user.MyLikePlaylistID),
-			GroupId: types.GroupID,
-		})
-	}()
+	// Send notification
+	title := "已添加到我喜欢的歌曲"
+	if !isLike {
+		title = "已从我喜欢的歌曲移除"
+	}
+	notify.Notify(notify.NotifyContent{
+		Title:   title,
+		Text:    song.Name,
+		Url:     netease.WebUrlOfPlaylist(n.user.MyLikePlaylistID),
+		GroupId: types.GroupID,
+	})
 }
 
 // Deprecated: Only remote_control.Handler can call this method, others please use Player instead.

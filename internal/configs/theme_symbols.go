@@ -78,8 +78,47 @@ func sortedSymbolNames(table map[string]any) []string {
 	return names
 }
 
+// nerdFontLargeMediaSymbols upgrades the compact media glyphs of foxful-cli's
+// nerd-font preset to larger, solid, sharp-cornered icons from Font Awesome and
+// Material Design. They keep the single-cell advance but render roughly 20-40%
+// larger while avoiding circular or rounded variants.
+var nerdFontLargeMediaSymbols = map[symbol.Key]string{
+	symbol.Play:     "\uf04b",
+	symbol.Pause:    "\uf04c",
+	symbol.Previous: "\uf048",
+	symbol.Next:     "\uf051",
+	symbol.Close:    "\U000f1398",
+}
+
 func (s ThemeSymbols) resolve(preset symbol.Preset) (*symbol.Set, error) {
-	return symbol.Resolve(preset, s.Common, s.Presets[preset])
+	if preset != symbol.NerdFont {
+		return symbol.Resolve(preset, s.Common, s.Presets[preset])
+	}
+	common := make(map[string]string, len(nerdFontLargeMediaSymbols)+len(s.Common))
+	for key, value := range nerdFontLargeMediaSymbols {
+		common[key.Name()] = value
+	}
+	for name, value := range s.Common {
+		common[name] = value
+	}
+	return symbol.Resolve(preset, common, s.Presets[preset])
+}
+
+// ResolveSymbols resolves a preset with application defaults applied before
+// the theme's common and preset-specific overrides.
+func (s ThemeSymbols) ResolveSymbols(preset symbol.Preset) (*symbol.Set, error) {
+	return s.resolve(preset)
+}
+
+// DefaultSymbolValue is the effective built-in glyph for the preset, including
+// application defaults that refine the upstream symbol set.
+func DefaultSymbolValue(preset symbol.Preset, key symbol.Key) string {
+	if preset == symbol.NerdFont {
+		if value, ok := nerdFontLargeMediaSymbols[key]; ok {
+			return value
+		}
+	}
+	return symbol.For(preset, key)
 }
 
 func (tf *ThemeFile) resolveSymbols(preset symbol.Preset) error {
