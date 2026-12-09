@@ -17,7 +17,11 @@ import (
 const terminalCellAspectRatio = 2
 
 func themePrimaryStyle() lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(style.CurrentStyleSet().SelectedItem.GetForeground())
+	ss := style.CurrentStyleSet()
+	if fg := ss.SelectedItem.GetForeground(); !configs.IsUnsetColor(fg) {
+		return lipgloss.NewStyle().Foreground(fg)
+	}
+	return lipgloss.NewStyle().Foreground(ss.Button.GetForeground())
 }
 
 func pageButton(text string, focused bool) string {
