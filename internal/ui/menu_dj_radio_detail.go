@@ -22,6 +22,7 @@ type DjRadioDetailMenu struct {
 	offset    int
 	total     int
 	sortOrder string
+	fetch     func(*service.DjProgramService) (float64, []byte)
 }
 
 func NewDjRadioDetailMenu(base baseMenu, djRadioId int64) *DjRadioDetailMenu {
@@ -29,7 +30,7 @@ func NewDjRadioDetailMenu(base baseMenu, djRadioId int64) *DjRadioDetailMenu {
 		baseMenu:  base,
 		djRadioId: djRadioId,
 		limit:     300,
-		sortOrder: "true",
+		sortOrder: "false",
 	}
 }
 
@@ -59,13 +60,8 @@ func (m *DjRadioDetailMenu) MenuViews() []model.MenuItem {
 
 func (m *DjRadioDetailMenu) BeforeEnterMenuHook() model.Hook {
 	return func(main *model.Main) (bool, model.Page) {
-		djProgramService := service.DjProgramService{
-			RID:    strconv.FormatInt(m.djRadioId, 10),
-			Limit:  strconv.Itoa(m.limit),
-			Offset: strconv.Itoa(m.offset),
-			Asc:    m.sortOrder,
-		}
-		code, response := djProgramService.DjProgram()
+		m.offset = 0
+		code, response := m.fetchPrograms(m.offset)
 		codeType := _struct.CheckCode(code)
 		if codeType != _struct.Success {
 			return false, nil
@@ -86,13 +82,7 @@ func (m *DjRadioDetailMenu) BottomOutHook() model.Hook {
 			return true, nil
 		}
 		offset := m.offset + m.limit
-		djProgramService := service.DjProgramService{
-			RID:    strconv.FormatInt(m.djRadioId, 10),
-			Limit:  strconv.Itoa(m.limit),
-			Offset: strconv.Itoa(offset),
-			Asc:    m.sortOrder,
-		}
-		code, response := djProgramService.DjProgram()
+		code, response := m.fetchPrograms(offset)
 		codeType := _struct.CheckCode(code)
 		if codeType != _struct.Success {
 			return false, nil
@@ -116,13 +106,7 @@ func (m *DjRadioDetailMenu) DjRadioId() int64 {
 
 func (m *DjRadioDetailMenu) Reload() (bool, model.Page) {
 	m.offset = 0
-	djProgramService := service.DjProgramService{
-		RID:    strconv.FormatInt(m.djRadioId, 10),
-		Limit:  strconv.Itoa(m.limit),
-		Offset: "0",
-		Asc:    m.sortOrder,
-	}
-	code, response := djProgramService.DjProgram()
+	code, response := m.fetchPrograms(0)
 	codeType := _struct.CheckCode(code)
 	if codeType != _struct.Success {
 		return false, nil
@@ -134,4 +118,17 @@ func (m *DjRadioDetailMenu) Reload() (bool, model.Page) {
 	m.menus = menux.GetViewFromSongs(m.songs)
 
 	return true, nil
+}
+
+func (m *DjRadioDetailMenu) fetchPrograms(offset int) (float64, []byte) {
+	svc := service.DjProgramService{
+		RID:    strconv.FormatInt(m.djRadioId, 10),
+		Limit:  strconv.Itoa(m.limit),
+		Offset: strconv.Itoa(offset),
+		Asc:    m.sortOrder,
+	}
+	if m.fetch != nil {
+		return m.fetch(&svc)
+	}
+	return svc.DjProgram()
 }

@@ -17,6 +17,7 @@ const (
 	CommentResourceSong     CommentResourceType = 0
 	CommentResourcePlaylist CommentResourceType = 2
 	CommentResourceAlbum    CommentResourceType = 3
+	CommentResourcePodcast  CommentResourceType = 4
 )
 
 // CommentSort 对应评论列表 sortType。

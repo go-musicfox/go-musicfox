@@ -151,6 +151,11 @@ func actionItemsForMenu(n *Netease, from string, playing bool, selectedIndex int
 	if playing || isSongsProvider(menu) {
 		actions = append(actions, buildSongActions(n, isSelected)...)
 	}
+	if isSelected && !isSongsProvider(menu) {
+		if radio, ok := podcastAt(menu, selectedIndex); ok {
+			actions = append(actions, buildPodcastSubscriptionActions(n, radio)...)
+		}
+	}
 
 	if canCollectPlaylist(menu) {
 		actions = append(actions, buildPlaylistActions(n)...)
@@ -342,6 +347,9 @@ func buildAlbumActions(n *Netease) []ActionItem {
 }
 
 func buildSongActions(n *Netease, isSelected bool) []ActionItem {
+	if song, ok := getTargetSong(n, isSelected); ok && song.DjRadioEpisodeId != 0 {
+		return buildPodcastSongActions(n, song, isSelected)
+	}
 	items := []ActionItem{
 		{
 			title:    model.MenuItem{Title: actionIconPrefix(symbol.Album) + "所属专辑"},

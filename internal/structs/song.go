@@ -16,9 +16,10 @@ type Song struct {
 	Duration         time.Duration `json:"duration"`
 	Artists          []Artist      `json:"artists"`
 	Album            `json:"album"`
-	DjRadioEpisodeId int64   `json:"djRadioEpisodeId"` // 若为播客，则非 0
-	DjRadio          DjRadio `json:"djRadio"`          // 播客，电台使用
-	UnMatched        bool    `json:"unMatched"`        // 云盘内资源匹配状态
+	DjRadioEpisodeId int64   `json:"djRadioEpisodeId"`      // 若为播客，则非 0
+	DjRadio          DjRadio `json:"djRadio"`               // 播客，电台使用
+	PublishTime      int64   `json:"publishTime,omitempty"` // Podcast publication time in milliseconds.
+	UnMatched        bool    `json:"unMatched"`             // 云盘内资源匹配状态
 	// DirectURL 是 API 直接给出的媒体地址（直播流、音乐电台曲目）。
 	// 非空时跳过歌曲 URL 接口；不持久化，避免保存会过期的地址。
 	DirectURL string `json:"-"`
@@ -166,7 +167,7 @@ func NewSongFromDjRadioProgramJson(json []byte, keys ...string) (Song, error) {
 		targetData = extractedData
 	}
 
-	id, err := jsonparser.GetInt(json, "mainSong", "id")
+	id, err := jsonparser.GetInt(targetData, "mainSong", "id")
 	if err != nil {
 		return song, err
 	}
@@ -191,6 +192,16 @@ func NewSongFromDjRadioProgramJson(json []byte, keys ...string) (Song, error) {
 	}
 	if dj, err := NewUserFromJson(targetData, "dj"); err == nil {
 		song.DjRadio.Dj = dj
+	}
+	if published, err := jsonparser.GetInt(targetData, "createTime"); err == nil {
+		song.PublishTime = published
+	}
+	if cover, _ := jsonparser.GetString(targetData, "coverUrl"); cover != "" {
+		song.Album.PicUrl = cover
+	} else if song.DjRadio.PicUrl != "" {
+		song.Album.PicUrl = song.DjRadio.PicUrl
+	} else if song.Album.PicUrl == "" {
+		song.Album.PicUrl, _ = jsonparser.GetString(targetData, "mainSong", "album", "blurPicUrl")
 	}
 
 	var artist Artist

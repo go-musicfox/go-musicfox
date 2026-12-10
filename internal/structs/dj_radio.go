@@ -42,13 +42,16 @@ func NewDjRadioFromJson(json []byte, keys ...string) (DjRadio, error) {
 	if picUrl, err := jsonparser.GetString(targetData, "picUrl"); err == nil {
 		radio.PicUrl = picUrl
 	}
+	if radio.PicUrl == "" {
+		radio.PicUrl, _ = jsonparser.GetString(targetData, "coverUrl")
+	}
 
-	if dj, err := NewUserFromJson(json, "dj"); err == nil {
+	if dj, err := NewUserFromJson(targetData, "dj"); err == nil {
 		radio.Dj = dj
 	}
 
 	// privacy as bool
-	if privacy, err := jsonparser.GetBoolean(json, "privacy"); err == nil {
+	if privacy, err := jsonparser.GetBoolean(targetData, "privacy"); err == nil {
 		radio.Privacy = privacy
 	}
 

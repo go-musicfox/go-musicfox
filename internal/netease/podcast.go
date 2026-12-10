@@ -73,3 +73,28 @@ func parsePodcastListPage(response []byte, limit int) PodcastListPage {
 	page.HasMore = hasMore
 	return page
 }
+
+// SetPodcastSubscribed collects or uncollects a podcast, not an individual episode.
+func SetPodcastSubscribed(radioID int64, subscribe bool) _struct.ResCode {
+	t := "0"
+	if subscribe {
+		t = "1"
+	}
+	svc := service.DjSubService{RID: strconv.FormatInt(radioID, 10), T: t}
+	code, response := svc.DjSub()
+	return resolveResponseCode(code, response)
+}
+
+// FetchPodcastChapters reads the official time-stamped program description.
+func FetchPodcastChapters(programID int64) ([]structs.PodcastChapter, _struct.ResCode) {
+	svc := service.DjProgramDetailService{ID: strconv.FormatInt(programID, 10)}
+	rawCode, response := svc.DjProgramDetail()
+	if code := resolveResponseCode(rawCode, response); code != _struct.Success {
+		return nil, code
+	}
+	chapters, err := structs.ParsePodcastChapters(response)
+	if err != nil {
+		return nil, _struct.UnknownError
+	}
+	return chapters, _struct.Success
+}

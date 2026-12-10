@@ -4,6 +4,7 @@ package menux
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/anhoder/foxful-cli/model"
 
@@ -15,11 +16,13 @@ import (
 func GetViewFromSongs(songs []ds.Song) []model.MenuItem {
 	var menus []model.MenuItem
 	for _, song := range songs {
-		var artists []string
-		for _, artist := range song.Artists {
-			artists = append(artists, artist.Name)
+		subtitle := ""
+		if song.DjRadioEpisodeId != 0 && song.PublishTime > 0 {
+			subtitle = time.UnixMilli(song.PublishTime).In(time.Local).Format("2006-01-02")
+		} else {
+			subtitle = song.ArtistName()
 		}
-		menus = append(menus, model.MenuItem{Title: _struct.ReplaceSpecialStr(song.Name), Subtitle: _struct.ReplaceSpecialStr(strings.Join(artists, ","))})
+		menus = append(menus, model.MenuItem{Title: _struct.ReplaceSpecialStr(song.Name), Subtitle: _struct.ReplaceSpecialStr(subtitle)})
 	}
 
 	return menus

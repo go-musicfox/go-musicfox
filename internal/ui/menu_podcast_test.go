@@ -1,9 +1,15 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/anhoder/foxful-cli/model"
+	"github.com/go-musicfox/netease-music/service"
+
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
+	"github.com/go-musicfox/go-musicfox/internal/playlist"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
@@ -72,5 +78,156 @@ func TestPodcastRecommendLoadsOnceWithLimit(t *testing.T) {
 	}
 	if len(menu.radios) != 2 || len(menu.menus) != 2 {
 		t.Fatalf("recommendations not applied: %+v", menu.radios)
+	}
+}
+
+func TestPodcastSubscriptionActionsFromListsAndCurrentEpisode(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	radio := structs.DjRadio{Id: 7, Name: "Podcast"}
+	for _, menu := range []Menu{
+		&PodcastRecommendMenu{baseMenu: newBaseMenu(n), radios: []structs.DjRadio{radio}, menus: []model.MenuItem{{Title: radio.Name}}},
+		&PodcastListMenu{baseMenu: newBaseMenu(n), radios: []structs.DjRadio{radio}, menus: []model.MenuItem{{Title: radio.Name}}},
+		&SearchResultMenu{baseMenu: newBaseMenu(n), result: []structs.Voicelist{{ID: 7, Name: "Podcast"}}, menus: []model.MenuItem{{Title: radio.Name}}},
+	} {
+		got, ok := podcastAt(menu, 0)
+		if !ok || got.Id != radio.Id {
+			t.Fatalf("podcast not resolved from %T: %+v", menu, got)
+		}
+		if _, ok := podcastAt(menu, -1); ok {
+			t.Fatalf("negative index resolved in %T", menu)
+		}
+	}
+	song := structs.Song{Id: 42, DjRadioEpisodeId: 99, DjRadio: radio}
+	n.player = &Player{playlistManager: playlist.NewPlaylistManager()}
+	if err := n.player.playlistManager.Initialize(0, []structs.Song{song}); err != nil {
+		t.Fatal(err)
+	}
+	menu := NewDjRadioDetailMenu(newBaseMenu(n), radio.Id)
+	menu.songs = []structs.Song{song}
+	menu.menus = []model.MenuItem{{Title: "Episode"}}
+	menu.fetch = func(*service.DjProgramService) (float64, []byte) {
+		return 200, []byte(`{"code":200,"programs":[{"id":99,"mainSong":{"id":42},"radio":{"id":7,"name":"Podcast"}}],"count":1}`)
+	}
+	app.MustMain().EnterMenu(menu, &model.MenuItem{Title: "Podcast"})
+	for _, selected := range []bool{true, false} {
+		found := map[string]bool{}
+		for _, action := range buildSongActions(n, selected) {
+			for _, title := range []string{"收藏播客", "取消收藏播客", "下载口播文本"} {
+				if strings.HasSuffix(action.title.Title, title) {
+					found[title] = true
+				}
+			}
+			if strings.Contains(action.title.Title, "专辑") || strings.Contains(action.title.Title, "歌手") || strings.Contains(action.title.Title, "喜欢") {
+				t.Fatalf("podcast exposed music action: %s", action.title.Title)
+			}
+		}
+		if len(found) != 3 {
+			t.Fatalf("missing podcast actions (selected=%v): %+v", selected, found)
+		}
+	}
+}
+
+func TestPodcastProgramRequestsStayNewestFirstAcrossPages(t *testing.T) {
+	menu := NewDjRadioDetailMenu(baseMenu{}, 7)
+	menu.limit = 1
+	var requests []service.DjProgramService
+	menu.fetch = func(svc *service.DjProgramService) (float64, []byte) {
+		requests = append(requests, *svc)
+		if svc.Offset == "1" {
+			return 200, []byte(`{"count":2,"programs":[{"id":2,"createTime":1700000000000,"mainSong":{"id":22}}]}`)
+		}
+		return 200, []byte(`{"count":2,"programs":[{"id":3,"createTime":1800000000000,"mainSong":{"id":33}}]}`)
+	}
+	if ok, _ := menu.BeforeEnterMenuHook()(nil); !ok {
+		t.Fatal("initial page failed")
+	}
+	if ok, _ := menu.BottomOutHook()(nil); !ok {
+		t.Fatal("second page failed")
+	}
+	if len(menu.songs) != 2 || menu.songs[0].Id != 33 || menu.songs[1].Id != 22 {
+		t.Fatalf("program order changed: %+v", menu.songs)
+	}
+	if ok, _ := menu.Reload(); !ok {
+		t.Fatal("reload failed")
+	}
+	for i, offset := range []string{"0", "1", "0"} {
+		if requests[i].Asc != "false" || requests[i].Offset != offset || requests[i].RID != "7" {
+			t.Fatalf("request %d is not newest-first: %+v", i, requests[i])
+		}
+	}
+}
+
+func TestPodcastCollectionEntryAndRefresh(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	n.user = &structs.User{UserId: 1, Nickname: "Test"}
+	entry := NewBroadcastMenu(newBaseMenu(n))
+	found := false
+	for i, item := range entry.MenuViews() {
+		if item.Title == "我的播客收藏" {
+			_, found = entry.SubMenu(app, i).(*DjSubListMenu)
+		}
+	}
+	if !found {
+		t.Fatal("podcast collection is not reachable from the broadcast menu")
+	}
+	calls := 0
+	rankMenuNetwork(t, func(path string) string {
+		if !strings.Contains(path, "/djradio/get/subed") {
+			t.Fatalf("unexpected endpoint %s", path)
+		}
+		calls++
+		if calls == 1 {
+			return `{"code":200,"count":1,"djRadios":[{"id":7,"name":"Podcast"}]}`
+		}
+		return `{"code":200,"count":0,"djRadios":[]}`
+	})
+	menu := NewDjSubListMenu(newBaseMenu(n))
+	if ok, _ := menu.BeforeEnterMenuHook()(app.MustMain()); !ok || len(menu.radios) != 1 || menu.total != 1 {
+		t.Fatalf("collection not loaded: %+v", menu)
+	}
+	if menu.BottomOutHook() != nil {
+		t.Fatal("short collection should not request more pages")
+	}
+	if ok, _ := menu.BeforeEnterMenuHook()(app.MustMain()); !ok || len(menu.radios) != 0 || len(menu.menus) != 0 {
+		t.Fatalf("collection stayed stale after subscription change: %+v", menu)
+	}
+}
+
+func TestPodcastCollectionPaginatesAndUnauthenticatedSubscribeDoesNotWrite(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	n.login = NewLoginPage(n)
+	n.coverRenderer = &CoverRenderer{}
+	calls := 0
+	rankMenuNetwork(t, func(path string) string {
+		calls++
+		if !strings.Contains(path, "/djradio/get/subed") {
+			t.Fatalf("unexpected write endpoint %s", path)
+		}
+		if calls == 1 {
+			var radios []string
+			for i := 1; i <= 50; i++ {
+				radios = append(radios, fmt.Sprintf(`{"id":%d,"name":"Podcast%d"}`, i, i))
+			}
+			return `{"code":200,"count":51,"djRadios":[` + strings.Join(radios, ",") + `]}`
+		}
+		return `{"code":200,"count":51,"djRadios":[{"id":51,"name":"Last"}]}`
+	})
+	if page := subscribePodcast(n, structs.DjRadio{Id: 7}, true); page != n.login || calls != 0 {
+		t.Fatalf("unauthenticated subscription performed a request: page=%T calls=%d", page, calls)
+	}
+	n.user = &structs.User{UserId: 1}
+	menu := NewDjSubListMenu(newBaseMenu(n))
+	if ok, _ := menu.BeforeEnterMenuHook()(app.MustMain()); !ok {
+		t.Fatal("first collection page failed")
+	}
+	hook := menu.BottomOutHook()
+	if hook == nil {
+		t.Fatal("full first collection page stopped early")
+	}
+	if ok, _ := hook(app.MustMain()); !ok || len(menu.radios) != 51 || menu.radios[50].Id != 51 || menu.offset != 51 || calls != 2 {
+		t.Fatalf("collection pagination failed: count=%d offset=%d calls=%d", len(menu.radios), menu.offset, calls)
+	}
+	if menu.BottomOutHook() != nil {
+		t.Fatal("collection did not stop at total")
 	}
 }

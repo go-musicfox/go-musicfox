@@ -43,7 +43,7 @@ func (m *DjSubListMenu) MenuViews() []model.MenuItem {
 }
 
 func (m *DjSubListMenu) SubMenu(_ *model.App, index int) model.Menu {
-	if index >= len(m.radios) {
+	if index < 0 || index >= len(m.radios) {
 		return nil
 	}
 
@@ -51,10 +51,10 @@ func (m *DjSubListMenu) SubMenu(_ *model.App, index int) model.Menu {
 }
 
 func (m *DjSubListMenu) ItemToShare(index int) any {
-		if index >= 0 && index < len(m.radios) {
-			return m.radios[index]
-		}
-		return  nil
+	if index >= 0 && index < len(m.radios) {
+		return m.radios[index]
+	}
+	return nil
 }
 
 func (m *DjSubListMenu) BeforeEnterMenuHook() model.Hook {
@@ -64,11 +64,7 @@ func (m *DjSubListMenu) BeforeEnterMenuHook() model.Hook {
 			page, _ := m.netease.ToLoginPage(EnterMenuCallback(main))
 			return false, page
 		}
-
-		// 不重复请求
-		if len(m.menus) > 0 && len(m.radios) > 0 {
-			return true, nil
-		}
+		m.offset = 0
 
 		djSublistService := service.DjSublistService{
 			Limit:  strconv.Itoa(m.limit),
@@ -80,14 +76,23 @@ func (m *DjSubListMenu) BeforeEnterMenuHook() model.Hook {
 			page, _ := m.netease.ToLoginPage(EnterMenuCallback(main))
 			return false, page
 		} else if codeType != _struct.Success {
+			notifyPodcastLoadFailed()
 			return false, nil
 		}
 
-		if total, err := jsonparser.GetInt(response, "count"); err != nil {
+		m.total = -1
+		if total, err := jsonparser.GetInt(response, "count"); err == nil {
 			m.total = int(total)
 		}
 
 		m.radios = _struct.GetDjRadios(response)
+		m.offset = len(m.radios)
+		if len(m.radios) < m.limit {
+			m.total = len(m.radios)
+		}
+		if len(m.radios) == 0 {
+			notifyPodcastEmpty()
+		}
 		m.menus = menux.GetViewFromDjRadios(m.radios)
 
 		return true, nil
@@ -95,12 +100,12 @@ func (m *DjSubListMenu) BeforeEnterMenuHook() model.Hook {
 }
 
 func (m *DjSubListMenu) BottomOutHook() model.Hook {
-	if len(m.radios) >= m.total {
+	if m.total >= 0 && len(m.radios) >= m.total {
 		return nil
 	}
 
 	return func(main *model.Main) (bool, model.Page) {
-		m.offset += m.limit
+		offset := m.offset
 
 		if _struct.CheckUserInfo(m.netease.user) == _struct.NeedLogin {
 			page, _ := m.netease.ToLoginPage(EnterMenuCallback(main))
@@ -109,7 +114,7 @@ func (m *DjSubListMenu) BottomOutHook() model.Hook {
 
 		djSublistService := service.DjSublistService{
 			Limit:  strconv.Itoa(m.limit),
-			Offset: strconv.Itoa(m.offset),
+			Offset: strconv.Itoa(offset),
 		}
 		code, response := djSublistService.DjSublist()
 		codeType := _struct.CheckCode(code)
@@ -120,7 +125,7 @@ func (m *DjSubListMenu) BottomOutHook() model.Hook {
 			return false, nil
 		}
 
-		if total, err := jsonparser.GetInt(response, "count"); err != nil {
+		if total, err := jsonparser.GetInt(response, "count"); err == nil {
 			m.total = int(total)
 		}
 
@@ -129,6 +134,10 @@ func (m *DjSubListMenu) BottomOutHook() model.Hook {
 
 		m.radios = append(m.radios, radios...)
 		m.menus = append(m.menus, menus...)
+		m.offset += len(radios)
+		if len(radios) < m.limit {
+			m.total = len(m.radios)
+		}
 
 		return true, nil
 	}

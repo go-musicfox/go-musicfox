@@ -1,6 +1,9 @@
 package structs
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestParsePodcastCategories(t *testing.T) {
 	response := []byte(`{
@@ -55,5 +58,30 @@ func TestFlattenPodcastCategoriesEmpty(t *testing.T) {
 	entries := FlattenPodcastCategories([]PodcastCategory{{ID: "1", Name: "empty"}})
 	if len(entries) != 0 {
 		t.Fatalf("parents without children must not be selectable: %+v", entries)
+	}
+}
+
+func TestPodcastProgramMetadataAndCoverFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, cover, radioCover, albumCover, want string
+	}{
+		{"episode", "episode.jpg", "radio.jpg", "album.jpg", "episode.jpg"},
+		{"radio", "", "radio.jpg", "album.jpg", "radio.jpg"},
+		{"album", "", "", "album.jpg", "album.jpg"},
+		{"missing", "", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(fmt.Sprintf(`{"program":{"id":99,"createTime":1735689600000,"coverUrl":%q,"mainSong":{"id":42,"name":"Episode","album":{"id":0,"picUrl":%q}},"radio":{"id":7,"name":"Podcast","picUrl":%q,"dj":{"userId":8,"nickname":"Host"},"privacy":true}}}`, tc.cover, tc.albumCover, tc.radioCover))
+			song, err := NewSongFromDjRankProgramJson(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if song.Id != 42 || song.DjRadioEpisodeId != 99 || song.PublishTime != 1735689600000 || song.Album.PicUrl != tc.want {
+				t.Fatalf("incorrect program metadata: %+v", song)
+			}
+			if song.DjRadio.Id != 7 || song.DjRadio.Dj.Nickname != "Host" || !song.DjRadio.Privacy || song.ArtistName() != "Host" {
+				t.Fatalf("nested radio metadata lost: %+v", song.DjRadio)
+			}
+		})
 	}
 }
