@@ -7,6 +7,7 @@ import (
 
 	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 )
 
@@ -77,6 +78,15 @@ func TestChapterPreviewTracksRangeAndPointer(t *testing.T) {
 	}
 	if text := Preview(100, 100*time.Second, nil, 0, false); text != "" {
 		t.Fatalf("empty chapters preview=%q", text)
+	}
+}
+
+func TestChapterPreviewHiddenForInsufficientCue(t *testing.T) {
+	cues := []structs.PodcastChapter{{Title: "副歌", Start: 10 * time.Second, HidePreview: true}}
+	for _, offset := range []int{0, 5, 10, 20} {
+		if text := Preview(100, 100*time.Second, cues, offset, false); text != "" {
+			t.Fatalf("offset=%d preview=%q", offset, text)
+		}
 	}
 }
 

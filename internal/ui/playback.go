@@ -69,8 +69,8 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 		},
 		Control:     n.controlPlaybackPage,
 		Seek:        n.seekPlaybackProgress,
-		Chapters:    n.podcastProgressChapters,
-		SeekChapter: n.seekPodcastChapter,
+		Chapters:    n.progressChapters,
+		SeekChapter: n.seekChapter,
 		Liked:       likelist.IsLikeSong,
 		Activity:    activity,
 		ToggleLike: func(songID int64) tea.Cmd {

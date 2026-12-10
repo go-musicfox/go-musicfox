@@ -268,14 +268,14 @@ func selectedContextTitle(menu model.Menu, index int) string {
 
 // selectedTypeIcon identifies the selected resource, falling back to selection.
 func selectedTypeIcon(menu model.Menu) string {
-	switch menu.(type) {
-	case SongsMenu:
+	switch {
+	case isSongsProvider(menu):
 		return actionIconPrefix(symbol.Song)
-	case PlaylistsMenu:
+	case canCollectPlaylist(menu):
 		return actionIconPrefix(symbol.Playlist)
-	case AlbumsMenu:
+	case isAlbumsProvider(menu):
 		return actionIconPrefix(symbol.Album)
-	case ArtistsMenu:
+	case isArtistsProvider(menu):
 		return actionIconPrefix(symbol.Artist)
 	default:
 		return actionIconPrefix(symbol.Target)
@@ -494,18 +494,48 @@ func canOpenInWeb(menu model.Menu) bool {
 	return canShare(menu)
 }
 
+// searchResultIs reports whether menu is a search result holding []T.
+// SearchResultMenu implements every collection getter regardless of the
+// current result type, so provider checks must inspect result instead of the
+// method set.
+func searchResultIs[T any](menu model.Menu) (matched, isSearch bool) {
+	search, ok := menu.(*SearchResultMenu)
+	if !ok {
+		return false, false
+	}
+	_, matched = search.result.([]T)
+	return matched, true
+}
+
 func canCollectPlaylist(menu model.Menu) bool {
+	if matched, isSearch := searchResultIs[structs.Playlist](menu); isSearch {
+		return matched
+	}
 	_, ok := menu.(PlaylistsMenu)
 	return ok
 }
 
 func isSongsProvider(menu model.Menu) bool {
+	if matched, isSearch := searchResultIs[structs.Song](menu); isSearch {
+		return matched
+	}
 	_, ok := menu.(SongsMenu)
 	return ok
 }
 
 func isAlbumsProvider(menu model.Menu) bool {
+	if matched, isSearch := searchResultIs[structs.Album](menu); isSearch {
+		return matched
+	}
 	_, ok := menu.(AlbumsMenu)
+	return ok
+}
+
+func isArtistsProvider(menu model.Menu) bool {
+	if matched, isSearch := searchResultIs[structs.Artist](menu); isSearch {
+		return matched
+	}
+	_, ok := menu.(ArtistsMenu)
 	return ok
 }
 

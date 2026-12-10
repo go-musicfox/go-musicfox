@@ -279,6 +279,16 @@ func (m *SearchResultMenu) ItemToShare(index int) any {
 		if index >= 0 && index < len(items) {
 			return items[index]
 		}
+	case []ds2.Voicelist:
+		if index >= 0 && index < len(items) {
+			item := items[index]
+			return ds2.DjRadio{
+				Id:     item.ID,
+				Name:   item.Name,
+				PicUrl: item.CoverURL,
+				Dj:     ds2.User{Nickname: item.Creator},
+			}
+		}
 	}
 
 	return nil

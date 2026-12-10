@@ -8,6 +8,7 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/go-musicfox/netease-music/service"
 
+	"github.com/go-musicfox/go-musicfox/internal/composer"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/playlist"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
@@ -124,6 +125,89 @@ func TestPodcastSubscriptionActionsFromListsAndCurrentEpisode(t *testing.T) {
 		if len(found) != 3 {
 			t.Fatalf("missing podcast actions (selected=%v): %+v", selected, found)
 		}
+	}
+}
+
+func TestPodcastSearchResultActionsExposePodcastOperations(t *testing.T) {
+	app, n := newFormPageTestApp(t)
+	n.search = NewSearchPage(n)
+	cases := []struct {
+		name       string
+		searchType SearchType
+		result     any
+	}{
+		{"voicelist", StVoicelist, []structs.Voicelist{{ID: 7, Name: "Podcast"}}},
+		{"djradio", StRadio, []structs.DjRadio{{Id: 7, Name: "Podcast"}}},
+	}
+	for _, tc := range cases {
+		n.search.searchType = tc.searchType
+		n.search.result = tc.result
+		n.search.wordsInput.SetValue("podcast")
+
+		menu := NewSearchResultMenu(newBaseMenu(n), tc.searchType)
+		app.MustMain().EnterMenu(menu, &model.MenuItem{Title: "播客搜索"})
+		if app.MustMain().CurMenu() != menu {
+			t.Fatalf("%s: search result menu not entered: %T", tc.name, app.MustMain().CurMenu())
+		}
+
+		var titles []string
+		for _, action := range actionItemsForMenu(n, menu.GetMenuKey(), false, 0) {
+			titles = append(titles, action.title.Title)
+		}
+		joined := strings.Join(titles, "\n")
+		for _, want := range []string{"收藏播客", "取消收藏播客"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("%s: missing %q in actions: %v", tc.name, want, titles)
+			}
+		}
+		for _, unwanted := range []string{"所属专辑", "所属歌手", "收藏专辑", "收藏歌手", "歌单评论", "添加到喜欢"} {
+			if strings.Contains(joined, unwanted) {
+				t.Fatalf("%s: podcast search exposed %q: %v", tc.name, unwanted, titles)
+			}
+		}
+	}
+}
+
+func TestPodcastSearchResultShareAndWebTargets(t *testing.T) {
+	radio := structs.DjRadio{Id: 7, Name: "Podcast", PicUrl: "cover", Dj: structs.User{Nickname: "Host"}}
+	cases := map[string]any{
+		"voicelist": []structs.Voicelist{{ID: 7, Name: "Podcast", CoverURL: "cover", Creator: "Host"}},
+		"djradio":   []structs.DjRadio{radio},
+	}
+	for name, result := range cases {
+		menu := &SearchResultMenu{result: result}
+		item := menu.ItemToShare(0)
+		got, ok := item.(structs.DjRadio)
+		if !ok || got.Id != radio.Id || got.Name != radio.Name || got.PicUrl != radio.PicUrl {
+			t.Fatalf("%s: share item = %#v", name, item)
+		}
+		if url := webURLOfItem(got); url != "https://music.163.com/djradio?id=7" {
+			t.Fatalf("%s: web url = %q", name, url)
+		}
+		text, err := composer.NewShareService().Share(got)
+		if err != nil || !strings.Contains(text, "Podcast") || !strings.Contains(text, "Host") {
+			t.Fatalf("%s: share text = %q, err = %v", name, text, err)
+		}
+		if menu.ItemToShare(1) != nil {
+			t.Fatalf("%s: out-of-range item must not be shared", name)
+		}
+	}
+}
+
+func TestPodcastEpisodeWebTargets(t *testing.T) {
+	episode := structs.Song{Id: 42, DjRadioEpisodeId: 99, DjRadio: structs.DjRadio{Id: 7}}
+	menu := &DjRadioDetailMenu{songs: []structs.Song{episode}}
+	if got, ok := selectedItem(menu, 0).(structs.Song); !ok || got.Id != episode.Id {
+		t.Fatalf("selected item = %#v", selectedItem(menu, 0))
+	}
+	if url := webURLOfItem(selectedItem(menu, 0)); url != "https://music.163.com/m/program?id=99" {
+		t.Fatalf("episode web url = %q", url)
+	}
+	if url := webURLOfItem(structs.Song{Id: 42}); url != "https://music.163.com/#/song?id=42" {
+		t.Fatalf("song web url = %q", url)
+	}
+	if url := webURLOfItem(selectedItem(menu, 1)); url != "" {
+		t.Fatalf("out-of-range url = %q", url)
 	}
 }
 

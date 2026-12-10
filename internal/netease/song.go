@@ -39,6 +39,20 @@ func resolveResponseCode(code float64, response []byte) _struct.ResCode {
 	return _struct.CheckCode(businessCode)
 }
 
+// FetchSongChorus returns the provider-defined chorus interval of a song.
+func FetchSongChorus(songID int64) (structs.SongChorus, _struct.ResCode) {
+	svc := service.SongChorusService{Id: strconv.FormatInt(songID, 10)}
+	rawCode, response := svc.SongChorus()
+	if code := resolveResponseCode(rawCode, response); code != _struct.Success {
+		return structs.SongChorus{}, code
+	}
+	chorus, err := structs.ParseSongChorus(response)
+	if err != nil {
+		return structs.SongChorus{}, _struct.UnknownError
+	}
+	return chorus, _struct.Success
+}
+
 func extractPlaylistTrackIDs(response []byte) []int64 {
 	trackIDs := make([]int64, 0)
 	_, _ = jsonparser.ArrayEach(response, func(value []byte, _ jsonparser.ValueType, _ int, _ error) {

@@ -10,11 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
-
-	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
@@ -244,7 +243,7 @@ func (r *ProgressRenderer) updateHover(x, y int, a *model.App, main *model.Main)
 }
 
 func (r *ProgressRenderer) chapterView(a *model.App, main *model.Main, song structs.Song, locked bool) string {
-	chapters := r.netease.podcastProgressChapters(song)
+	chapters := r.netease.progressChapters(song)
 	if len(chapters) == 0 || r.cachedWidth <= 0 {
 		return r.cachedView
 	}
@@ -258,6 +257,6 @@ func (r *ProgressRenderer) Overlay(view string, a *model.App, main *model.Main) 
 		return view
 	}
 	song := r.state.CurSong()
-	preview := chapterbar.Preview(r.renderedWidth, song.Duration, r.netease.podcastProgressChapters(song), offset, r.netease.localPlaybackLocked())
+	preview := chapterbar.Preview(r.renderedWidth, song.Duration, r.netease.progressChapters(song), offset, r.netease.localPlaybackLocked())
 	return chapterbar.Overlay(view, preview, offset, r.renderedHeight-2, a.WindowWidth(), a.WindowHeight())
 }

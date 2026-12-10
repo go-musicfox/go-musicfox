@@ -8,10 +8,14 @@ import (
 	"time"
 )
 
-// PodcastChapter is an official program-description cue, not an inferred transcript section.
+// PodcastChapter is an official program-description cue or a provider-defined
+// timeline segment, not an inferred transcript section.
 type PodcastChapter struct {
 	Title string
 	Start time.Duration
+	// HidePreview suppresses the hover tooltip when the source provides a
+	// marker but too little context to describe it.
+	HidePreview bool
 }
 
 func ParsePodcastChapters(response []byte) ([]PodcastChapter, error) {

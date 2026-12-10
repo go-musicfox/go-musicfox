@@ -10,6 +10,7 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 )
 
@@ -85,6 +86,11 @@ func clean(text string) string {
 func Preview(width int, duration time.Duration, chapters []structs.PodcastChapter, offset int, locked bool) string {
 	if width <= 0 || offset < 0 || offset >= width || duration < time.Second || len(chapters) == 0 {
 		return ""
+	}
+	for _, c := range chapters {
+		if c.HidePreview {
+			return ""
+		}
 	}
 	position := time.Duration(float64(offset) / float64(width) * float64(duration))
 	if target, ok := Target(offset, width, duration, chapters); ok {

@@ -19,3 +19,11 @@ func WebUrlOfArtist(artistId int64) string {
 func WebUrlOfAlbum(artistId int64) string {
 	return "https://music.163.com/#/album?id=" + strconv.FormatInt(artistId, 10)
 }
+
+func WebUrlOfDjRadio(radioId int64) string {
+	return "https://music.163.com/djradio?id=" + strconv.FormatInt(radioId, 10)
+}
+
+func WebUrlOfProgram(programId int64) string {
+	return "https://music.163.com/m/program?id=" + strconv.FormatInt(programId, 10)
+}

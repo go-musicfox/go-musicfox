@@ -19,8 +19,9 @@ func mainChapterProgressFixture(t *testing.T) (*model.App, *Netease, *ProgressRe
 	t.Helper()
 	a, p, engine, _ := newChapterTestPage(t)
 	n := p.netease
-	n.podcastProgress.episode = p.song.DjRadioEpisodeId
-	n.podcastProgress.chapters = p.chapters
+	n.chapterProgress.episode = p.song.DjRadioEpisodeId
+	n.chapterProgress.songID = p.song.Id
+	n.chapterProgress.chapters = p.chapters
 	r := NewProgressRenderer(n, n.player)
 	n.progressRenderer = r
 	r.View(a, a.MustMain())
@@ -34,9 +35,9 @@ func mainChapterFrame(a *model.App) string {
 func TestMainChapterMarkersRefreshCachedProgress(t *testing.T) {
 	a, n, r, _ := mainChapterProgressFixture(t)
 	main := a.MustMain()
-	n.podcastProgress.chapters = nil
+	n.chapterProgress.chapters = nil
 	ordinary, _ := r.View(a, main)
-	n.podcastProgress.chapters = []structs.PodcastChapter{{Title: "异步章节", Start: 35 * time.Second}}
+	n.chapterProgress.chapters = []structs.PodcastChapter{{Title: "异步章节", Start: 35 * time.Second}}
 	marked, _ := r.View(a, main)
 	x := int(float64(35*time.Second) / float64(n.player.CurSong().Duration) * float64(r.renderedWidth))
 	if got := ansi.Cut(ansi.Strip(marked), x, x+1); got != symbol.Get(symbol.Vertical) {
@@ -82,7 +83,7 @@ func TestMainChapterClickUsesExactCueAndOrdinarySeek(t *testing.T) {
 			engine.state = types.Paused
 		}
 		start := 35*time.Second + 750*time.Millisecond
-		n.podcastProgress.chapters = []structs.PodcastChapter{{Title: "精确章节", Start: start}}
+		n.chapterProgress.chapters = []structs.PodcastChapter{{Title: "精确章节", Start: start}}
 		h := &EventHandler{netease: n}
 		main := a.MustMain()
 		x := int(float64(start) / float64(engine.music.Duration) * float64(r.renderedWidth))
@@ -118,7 +119,7 @@ func TestMainChapterHoverRejectsStaleTrackResizeAndPopup(t *testing.T) {
 	if r.Overlay(frame, a, main) != frame {
 		t.Fatal("old song tooltip survived a track change")
 	}
-	n.podcastProgress.episode = q.song.DjRadioEpisodeId
+	n.chapterProgress.episode = q.song.DjRadioEpisodeId
 	r.View(a, main)
 	if r.hoveredOffset != -1 {
 		t.Fatal("song switch reused the previous mouse offset")
@@ -181,7 +182,7 @@ func TestMainChapterLockedPreviewDoesNotSeek(t *testing.T) {
 	if engine.seeks != 0 || engine.resumes != 0 {
 		t.Fatal("locked progress sought or resumed playback")
 	}
-	if _, ok := chapterbar.Target(-1, r.renderedWidth, engine.music.Duration, n.podcastProgress.chapters); ok {
+	if _, ok := chapterbar.Target(-1, r.renderedWidth, engine.music.Duration, n.chapterProgress.chapters); ok {
 		t.Fatal("negative mouse offset resolved a chapter")
 	}
 }

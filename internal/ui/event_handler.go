@@ -340,7 +340,7 @@ func (h *EventHandler) enterKeyHandle() (stopPropagation bool, newPage model.Pag
 			}
 			showConfirmPopup(h.netease.App, "从歌单移除", content, func() {
 				addSongToUserPlaylist(h.netease, false)
-				h.netease.App.Rerender(false)
+				h.netease.Rerender(false)
 			})
 			return true, h.netease.MustMain(), nil
 		}
@@ -624,8 +624,8 @@ func (h *EventHandler) handleProgressBarSeek(msg tea.MouseMsg, a *model.App, mai
 			return true, main, nil
 		}
 		song := h.netease.player.CurSong()
-		if start, ok := chapterbar.Target(x, progressBarWidth, song.Duration, h.netease.podcastProgressChapters(song)); ok {
-			if h.netease.seekPodcastChapter(start) {
+		if start, ok := chapterbar.Target(x, progressBarWidth, song.Duration, h.netease.progressChapters(song)); ok {
+			if h.netease.seekChapter(start) {
 				return true, main, a.Tick(time.Nanosecond)
 			}
 			return true, main, nil

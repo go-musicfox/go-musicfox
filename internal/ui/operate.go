@@ -446,42 +446,72 @@ func goToArtistOfSong(n *Netease, isSelected bool) {
 // openInWeb 在浏览器中打开
 func openInWeb(n *Netease, isSelected bool, selectedIndex int) {
 	op := NewOperation(n, func(n *Netease) model.Page {
-		if !isSelected {
-			if song, ok := getTargetSong(n, false); ok {
-				_ = open.Start(netease.WebUrlOfSong(song.Id))
-			}
-			return nil
+		var item any
+		if isSelected {
+			menu := n.MustMain().CurMenu()
+			item = selectedItem(menu, menu.RealDataIndex(selectedIndex))
+		} else if song, ok := getTargetSong(n, false); ok {
+			item = song
 		}
 
-		main := n.MustMain()
-		menu := main.CurMenu()
-		selectedIndex := menu.RealDataIndex(selectedIndex)
-
-		// FIXME: 暂时这样简化，相应函数应进一步通用化命名
-		if sharer, ok := menu.(composer.Sharer); ok {
-			item := sharer.ItemToShare(selectedIndex)
-			var url string
-			switch v := item.(type) {
-			case structs.Song:
-				url = netease.WebUrlOfSong(v.Id)
-			case structs.Playlist:
-				url = netease.WebUrlOfPlaylist(v.Id)
-			case structs.Album:
-				url = netease.WebUrlOfAlbum(v.Id)
-			case structs.Artist:
-				url = netease.WebUrlOfArtist(v.Id)
-			}
-			if url != "" {
-				slog.Debug("URL has been generated and will open soon", "url", url)
-				if err := open.Start(url); err != nil {
-					slog.Error("Failed to open URL", "url", url, "err", err)
-				}
-
-			}
+		url := webURLOfItem(item)
+		if url == "" {
+			return nil
+		}
+		slog.Debug("URL has been generated and will open soon", "url", url)
+		if err := open.Start(url); err != nil {
+			slog.Error("Failed to open URL", "url", url, "err", err)
 		}
 		return nil
 	})
 	op.ShowLoading().Execute()
+}
+
+// selectedItem returns the resource selected in menu for sharing or opening in a browser.
+func selectedItem(menu model.Menu, index int) any {
+	if sharer, ok := menu.(composer.Sharer); ok {
+		return sharer.ItemToShare(index)
+	}
+	switch m := menu.(type) {
+	case SongsMenu:
+		if songs := m.Songs(); index >= 0 && index < len(songs) {
+			return songs[index]
+		}
+	case AlbumsMenu:
+		if albums := m.Albums(); index >= 0 && index < len(albums) {
+			return albums[index]
+		}
+	case ArtistsMenu:
+		if artists := m.Artists(); index >= 0 && index < len(artists) {
+			return artists[index]
+		}
+	case PlaylistsMenu:
+		if playlists := m.Playlists(); index >= 0 && index < len(playlists) {
+			return playlists[index]
+		}
+	}
+	return nil
+}
+
+// webURLOfItem maps supported menu items to their web page.
+func webURLOfItem(item any) string {
+	switch v := item.(type) {
+	case structs.Song:
+		if v.DjRadioEpisodeId > 0 {
+			return netease.WebUrlOfProgram(v.DjRadioEpisodeId)
+		}
+		return netease.WebUrlOfSong(v.Id)
+	case structs.Playlist:
+		return netease.WebUrlOfPlaylist(v.Id)
+	case structs.Album:
+		return netease.WebUrlOfAlbum(v.Id)
+	case structs.Artist:
+		return netease.WebUrlOfArtist(v.Id)
+	case structs.DjRadio:
+		return netease.WebUrlOfDjRadio(v.Id)
+	default:
+		return ""
+	}
 }
 
 // collectSelectedPlaylist 收藏或取消收藏选中歌单
@@ -934,33 +964,8 @@ func shareItem(n *Netease, isSelected bool, selectedIndex int) {
 			itemToShare = song
 		}
 	} else {
-		main := n.MustMain()
-		menu := main.CurMenu()
-		selectedIndex := menu.RealDataIndex(selectedIndex)
-		if sharer, ok := menu.(composer.Sharer); ok {
-			itemToShare = sharer.ItemToShare(selectedIndex)
-		} else { // 兼容旧菜单类型
-			switch me := menu.(type) {
-			case SongsMenu:
-				if selectedIndex < len(me.Songs()) {
-					itemToShare = me.Songs()[selectedIndex]
-				}
-			case AlbumsMenu:
-				if selectedIndex < len(me.Albums()) {
-					itemToShare = me.Albums()[selectedIndex]
-				}
-			case ArtistsMenu:
-				if selectedIndex < len(me.Artists()) {
-					itemToShare = me.Artists()[selectedIndex]
-				}
-			case PlaylistsMenu:
-				if selectedIndex < len(me.Playlists()) {
-					itemToShare = me.Playlists()[selectedIndex]
-				}
-			default:
-				slog.Error(fmt.Sprintf("不支持的分享页面: %T", me))
-			}
-		}
+		menu := n.MustMain().CurMenu()
+		itemToShare = selectedItem(menu, menu.RealDataIndex(selectedIndex))
 	}
 
 	if itemToShare == nil {
