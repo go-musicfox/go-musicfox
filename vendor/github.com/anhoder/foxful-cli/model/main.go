@@ -18,6 +18,7 @@ import (
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 
 	"github.com/anhoder/foxful-cli/symbol"
 )
@@ -88,6 +89,10 @@ type Main struct {
 	// 对 29 行未变化的行重复 lipgloss 组装。
 	menuLineCache map[int]menuLineViewCacheEntry
 
+	titleScrollPhase   int64
+	titleScrollPending bool
+	titleScrolling     bool
+
 	// lastViewAt 记录 Main.View 最近一次执行时间，用于把鼠标 hover 引发的
 	// 渲染合并到 tick 帧率（hover 状态即时更新，渲染 ≤33ms 延迟由 tick 兜底）。
 	lastViewAt time.Time
@@ -122,6 +127,43 @@ type tabState struct {
 }
 
 type tickMainMsg struct{}
+
+type menuTitleTickMsg struct{ main *Main }
+
+func (m *Main) nextTitleTick() tea.Cmd {
+	if m.titleScrollPending {
+		return nil
+	}
+	m.titleScrollPending = true
+	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg {
+		return menuTitleTickMsg{main: m}
+	})
+}
+
+// scrollingTitle advances whole grapheme clusters within a fixed cell budget.
+func (m *Main) scrollingTitle(title string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if ansi.StringWidth(title) <= width {
+		return title
+	}
+	m.titleScrolling = true
+	cycle := title + "   "
+	clusters := uniseg.NewGraphemes(cycle)
+	count := 0
+	for clusters.Next() {
+		count++
+	}
+	step := m.titleScrollPhase % int64(count)
+	clusters.Reset()
+	start := 0
+	for i := int64(0); i <= step && clusters.Next(); i++ {
+		start, _ = clusters.Positions()
+	}
+	visible := ansi.Truncate(cycle[start:]+cycle[:start], width, "")
+	return visible + strings.Repeat(" ", max(0, width-ansi.StringWidth(visible)))
+}
 
 // enterMenuDeferred holds the state for a deferred submenu entry.
 // Instead of executing BeforeEnterMenuHook synchronously (which blocks the
@@ -269,7 +311,7 @@ func (m *Main) computeTitleStartRow() int {
 	return titleStartRow
 }
 
-func (m *Main) Update(msg tea.Msg, a *App) (Page, tea.Cmd) {
+func (m *Main) Update(msg tea.Msg, a *App) (page Page, cmd tea.Cmd) {
 	// Deliver every message to registered components after primary handling.
 	// Components read from the original tea.Msg and mutate their own state.
 	defer m.updateComponents(msg, a)
@@ -1176,9 +1218,9 @@ func (m *Main) forceEntryLength(item *MenuItem, targetLength int) string {
 	minSubtitleWidth := 5
 	if titleWidth >= targetLength-minSubtitleWidth {
 		title := item.Title
-		// Truncate overlong titles to avoid lipgloss wrapping to a second line.
+		// Keep overlong titles on one line while revealing their full text.
 		if titleWidth > targetLength {
-			title = truncateVisualWidth(title, targetLength)
+			title = m.scrollingTitle(title, targetLength)
 		}
 		return lipgloss.NewStyle().
 			Width(targetLength).
@@ -1425,6 +1467,7 @@ type menuItemViewCacheEntry struct {
 	dualColumn    bool
 	styleGen      uint64
 	scrollPhase   int64
+	titlePhase    int64
 	view          string
 	width         int
 }
@@ -1456,7 +1499,8 @@ func (m *Main) menuItemView(a *App, index int) (string, int) {
 			e.selected == isSelected && e.hovered == isHovered &&
 			e.windowWidth == windowWidth && e.maxIndexWidth == maxIndexWidth &&
 			e.dualColumn == m.isDualColumn &&
-			e.styleGen == style.StyleGeneration() && e.scrollPhase == scrollPhase {
+			e.styleGen == style.StyleGeneration() && e.scrollPhase == scrollPhase &&
+			e.titlePhase == m.titleScrollPhase {
 			return e.view, e.width
 		}
 	}
@@ -1531,7 +1575,12 @@ func (m *Main) menuItemView(a *App, index int) (string, int) {
 
 	var tmp string
 	if menuTitleLen > contentMaxLen {
-		truncated := truncateVisualWidth(menuTitle, contentMaxLen)
+		prefixWidth := menuTitleLen - lipgloss.Width(m.menuList[index].Title)
+		if !isSelected {
+			prefixWidth--
+		}
+		prefix := truncateVisualWidth(menuTitle, min(prefixWidth, contentMaxLen))
+		truncated := prefix + m.scrollingTitle(m.menuList[index].Title, contentMaxLen-lipgloss.Width(prefix))
 		menuName = renderTitlePart(truncated)
 		// truncateVisualWidth may stop before a wide (CJK/full-width) rune,
 		// leaving the item 1 cell short of contentMaxLen. Pad the gap so the
@@ -1598,6 +1647,7 @@ func (m *Main) menuItemView(a *App, index int) (string, int) {
 			dualColumn:    m.isDualColumn,
 			styleGen:      style.StyleGeneration(),
 			scrollPhase:   scrollPhase,
+			titlePhase:    m.titleScrollPhase,
 			view:          view,
 			width:         itemMaxLen,
 		}
@@ -1619,6 +1669,7 @@ type menuLineViewCacheEntry struct {
 	dualColumn                   bool
 	styleGen                     uint64
 	scrollPhase                  int64
+	titlePhase                   int64
 	view                         string
 }
 
@@ -1654,7 +1705,8 @@ func (m *Main) menuLineView(a *App, line int) string {
 				e.leftTitle == leftItem.Title && e.leftSubtitle == leftItem.Subtitle &&
 				e.leftSelected == m.isSelected(index) && e.leftHovered == (!m.inSearching && index == m.hoveredMenuItemIdx) &&
 				e.windowWidth == a.WindowWidth() && e.menuStartColumn == m.menuStartColumn &&
-				e.dualColumn == m.isDualColumn && e.styleGen == gen && e.scrollPhase == scrollPhase
+				e.dualColumn == m.isDualColumn && e.styleGen == gen && e.scrollPhase == scrollPhase &&
+				e.titlePhase == m.titleScrollPhase
 			if keyMatch && rightItem == nil {
 				return e.view
 			}
@@ -1716,6 +1768,7 @@ func (m *Main) menuLineView(a *App, line int) string {
 		dualColumn:      m.isDualColumn,
 		styleGen:        style.StyleGeneration(),
 		view:            row,
+		titlePhase:      m.titleScrollPhase,
 	}
 	if m.isDualColumn && index+1 < len(m.menuList) {
 		entry.rightIndex = index + 1

@@ -210,9 +210,15 @@ func resetMousePointer() {
 
 func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 	var notificationHoverCmd tea.Cmd
+	titleTickStopped := false
 	defer func() {
 		if notificationHoverCmd != nil {
 			returnCmd = tea.Batch(notificationHoverCmd, returnCmd)
+		}
+		// Page returns and modal dismissals can bypass Main.Update entirely.
+		// Resume its animation timer whenever the main menu becomes active.
+		if !titleTickStopped && a.main != nil && a.page == a.main && len(a.modalStack) == 0 && !a.quiting {
+			returnCmd = tea.Batch(returnCmd, a.main.nextTitleTick())
 		}
 	}()
 	if _, ok := msg.(tea.KeyMsg); ok {
@@ -233,6 +239,16 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, returnCmd tea.Cmd) {
 	// regardless of any open modal. These are never Key/Mouse messages, so the
 	// locks at the top of Update do not apply.
 	switch msgWithType := msg.(type) {
+	case menuTitleTickMsg:
+		m := msgWithType.main
+		m.titleScrollPending = false
+		if a.page != m || len(a.modalStack) > 0 || !m.titleScrolling {
+			titleTickStopped = true
+			return a, nil
+		}
+		m.titleScrolling = false
+		m.titleScrollPhase++
+		return a, nil
 	case ShowNotificationMsg:
 		return a, a.handleShowNotification(msgWithType.Spec)
 	case notificationExpireMsg:
