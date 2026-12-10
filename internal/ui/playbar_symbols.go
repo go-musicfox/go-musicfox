@@ -64,7 +64,7 @@ func playbarRegions(state playerRendererState, column, width int, centered, lock
 	}
 	add(1, PlaybarElementState, playbarStateText(state.State()))
 	song := state.CurSong()
-	if song.Id > 0 {
+	if song.CanLike() {
 		add(2, PlaybarElementHeart, playbarFavoriteText())
 	}
 	if state.CurSongIndex() < len(state.Playlist()) {

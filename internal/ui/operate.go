@@ -123,9 +123,12 @@ func getSelectedPlaylist(n *Netease) (structs.Playlist, bool) {
 // isLike: true 为喜欢, false 为取消喜欢。
 // isSelected: true 操作选中的歌曲, false 操作正在播放的歌曲。
 func likeSong(n *Netease, isLike bool, isSelected bool) model.Page {
+	if song, ok := getTargetSong(n, isSelected); !ok || !song.CanLike() {
+		return nil
+	}
 	coreLogic := func(n *Netease) model.Page {
 		song, ok := getTargetSong(n, isSelected)
-		if !ok {
+		if !ok || !song.CanLike() {
 			return nil
 		}
 

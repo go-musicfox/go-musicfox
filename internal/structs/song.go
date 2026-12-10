@@ -25,6 +25,12 @@ type Song struct {
 	DirectURL string `json:"-"`
 }
 
+// CanLike reports whether the track supports the song favorites playlist.
+// Podcast resource likes are separate from song favorites.
+func (s Song) CanLike() bool {
+	return s.Id > 0 && s.DjRadioEpisodeId == 0
+}
+
 func (s Song) ArtistName() string {
 	var artistNames []string
 	for _, artist := range s.Artists {

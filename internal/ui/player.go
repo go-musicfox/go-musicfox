@@ -881,7 +881,7 @@ func (p *Player) PlayingInfo() control.PlayingInfo {
 		TrackID:        song.Id,
 		QueueIndex:     p.CurSongIndex(),
 		QueueCount:     len(p.Playlist()),
-		Liked:          likelist.IsLikeSong(song.Id),
+		Liked:          song.CanLike() && likelist.IsLikeSong(song.Id),
 		PicUrl:         song.PicUrl,
 		Name:           song.Name,
 		Album:          song.Album.Name,

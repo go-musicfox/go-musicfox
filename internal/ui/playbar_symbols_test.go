@@ -89,3 +89,33 @@ func TestSymbolPresetChangeInvalidatesPlaybackCaches(t *testing.T) {
 		}
 	}
 }
+
+func TestPodcastPlaybarHidesSongHeartAndHitRegion(t *testing.T) {
+	for _, centered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("centered=%t", centered), func(t *testing.T) {
+			a, n := newFormPageTestApp(t, func(opts *model.Options) { opts.CenterEverything = centered })
+			s := &songInfoTestState{song: structs.Song{Id: 42, Name: "节目", Artists: []structs.Artist{{Name: "主播"}}}}
+			r := NewSongInfoRenderer(n, s)
+			view, _ := r.View(a, a.MustMain())
+			if !strings.Contains(ansi.Strip(view), playbarFavoriteText()) {
+				t.Fatal("song heart missing")
+			}
+			s.song.DjRadioEpisodeId = 99
+			view, _ = r.View(a, a.MustMain())
+			if strings.Contains(ansi.Strip(view), playbarFavoriteText()) {
+				t.Fatal("podcast retained cached song heart")
+			}
+			regions := playbarRegions(s, a.MustMain().MenuStartColumn(), a.WindowWidth(), centered, false)
+			for _, region := range regions {
+				if region.element == PlaybarElementHeart && region.end > region.start {
+					t.Fatal("hidden podcast heart retained a clickable region")
+				}
+			}
+			s.song.DjRadioEpisodeId = 0
+			view, _ = r.View(a, a.MustMain())
+			if !strings.Contains(ansi.Strip(view), playbarFavoriteText()) {
+				t.Fatal("song heart not restored after podcast")
+			}
+		})
+	}
+}

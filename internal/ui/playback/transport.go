@@ -112,7 +112,7 @@ func (p *Page) activateControl(index int, a *model.App) (model.Page, tea.Cmd) {
 // toggleLike runs the host's like request and refreshes the page afterwards, so
 // a paused page still repaints its heart once the request settles.
 func (p *Page) toggleLike() tea.Cmd {
-	if p.state == nil || p.deps.ToggleLike == nil {
+	if !p.likeVisible() {
 		return nil
 	}
 	song := p.state.CurSong()
@@ -130,7 +130,7 @@ func (p *Page) toggleLike() tea.Cmd {
 
 // likeVisible reports whether the current song can be favorited by this page.
 func (p *Page) likeVisible() bool {
-	return p.state != nil && p.state.CurSong().Id > 0 &&
+	return p.state != nil && p.state.CurSong().CanLike() &&
 		p.deps.Liked != nil && p.deps.ToggleLike != nil
 }
 

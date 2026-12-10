@@ -28,6 +28,7 @@ type SongInfoRenderer struct {
 	cachedView      string
 	cachedLines     int
 	cachedSongId    int64
+	cachedCanLike   bool
 	cachedState     types.State
 	cachedVolume    int
 	cachedMode      types.Mode
@@ -77,14 +78,14 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 	}
 
 	var isLike bool
-	if song.Id > 0 {
+	if song.CanLike() {
 		isLike = likelist.IsLikeSong(song.Id)
 	}
 
 	// Output caching: skip full rebuild when nothing changed. styleGen guards
 	// against replaying stale-colored output after a theme switch.
 	styleGen := style.StyleGeneration()
-	if song.Id == r.cachedSongId && state == r.cachedState && volume == r.cachedVolume &&
+	if song.Id == r.cachedSongId && song.CanLike() == r.cachedCanLike && state == r.cachedState && volume == r.cachedVolume &&
 		mode == r.cachedMode && isLike == r.cachedLike && width == r.cachedWidth &&
 		centered == r.cachedCentered && hoveredElement == r.cachedHover &&
 		styleGen == r.cachedStyleGen && r.cachedSymbolGen == symbol.Generation() && locked == r.cachedLocked {
@@ -164,7 +165,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 		addSegment(playbarStateText(state), c, false, stateBold)
 	}
 
-	if song.Id > 0 {
+	if song.CanLike() {
 		var icolor color.Color
 		if isLike {
 			icolor = heartLikedColor
@@ -254,6 +255,7 @@ func (r *SongInfoRenderer) View(a *model.App, main *model.Main) (view string, li
 	r.cachedView = builder.String() + "\n"
 	r.cachedLines = lines
 	r.cachedSongId = song.Id
+	r.cachedCanLike = song.CanLike()
 	r.cachedState = state
 	r.cachedVolume = volume
 	r.cachedMode = mode

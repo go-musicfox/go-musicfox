@@ -197,3 +197,34 @@ func TestPlaybackLikeControlTogglesAndReflectsState(t *testing.T) {
 		t.Fatal("unliked heart did not return to the ordinary transport style")
 	}
 }
+
+func TestPlaybackPodcastHidesSongLikeControl(t *testing.T) {
+	a, p, state := newPlaybackPageTest(t)
+	reads, toggles := 0, 0
+	p.deps.Liked = func(int64) bool { reads++; return true }
+	p.deps.ToggleLike = func(int64) tea.Cmd { toggles++; return nil }
+	p.View(a)
+	if p.controlButtons[controlLike].width == 0 {
+		t.Fatal("ordinary song lost its like button")
+	}
+	state.song.DjRadioEpisodeId = 99
+	p.controlFocus, p.buttonFocused = controlLike, true
+	reads = 0
+	view := ansi.Strip(p.View(a))
+	if p.controlButtons[controlLike].width != 0 || strings.Contains(view, symbol.Get(symbol.Favorite)) || reads != 0 {
+		t.Fatalf("podcast retained song favorite UI or query: reads=%d view=%q", reads, view)
+	}
+	if cmd := p.toggleLike(); cmd != nil || toggles != 0 {
+		t.Fatal("podcast issued a song favorite request")
+	}
+	p.controlKey(tea.KeyPressMsg{Code: ',', Text: ","})
+	p.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, a)
+	if toggles != 0 {
+		t.Fatal("keyboard activated hidden podcast like control")
+	}
+	state.song.DjRadioEpisodeId = 0
+	p.View(a)
+	if p.controlButtons[controlLike].width == 0 {
+		t.Fatal("returning to a song did not restore the like button")
+	}
+}

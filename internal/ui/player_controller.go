@@ -100,7 +100,7 @@ func (p *Player) setNowPlayingLiked(isLike bool) {
 	}
 
 	song := p.CurSong()
-	if song.Id == 0 {
+	if !song.CanLike() {
 		return
 	}
 
