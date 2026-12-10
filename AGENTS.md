@@ -139,9 +139,12 @@ go-musicfox 是基于 Go 和 bubbletea 的网易云音乐 TUI 客户端，支持
 
 播放页歌词随窗口高度扩展，原文与译文上下分行；支持鼠标滚轮浏览前后文，停止滚动 3 秒后恢复跟随当前播放进度，切歌时立即恢复。浏览不改变播放进度，歌词高亮仍对应实际播放位置。
 
+播放页进度条支持点击定位，比例与秒粒度沿用主菜单，暂停时定位后继续播放；未知时长与多人房同步状态不允许本地定位。
+
 `internal/ui/playback.go` 在主菜单记录键鼠活动，经消息扩展切换页面，不打断表单或弹窗。`openPlaybackPage`（默认 `Ctrl+P`）可在播放或暂停时手动打开；`main.playbackPage.idleSeconds <= 0` 仅禁用自动进入，`enable = false` 禁用整个播放页。播放、暂停及切歌过渡时均留在播放页，中断播放时返回原菜单；`Esc` 或「收起」返回原菜单并重置闲置等待，`q` / `Q` / `Ctrl+C` 直接退出程序。
 
-播放页在进度条上方以一空行分隔提供喜欢（心形）、上一曲、暂停 / 继续、下一曲、收起图标按钮（不使用方括号包裹），播放状态行与歌曲信息之间保留一个空行；读取 `favorite`、`previous`、`pause` / `play`、`next`、`close` 语义符号并适配三字符集；心形按当前歌曲状态显示播放栏的喜欢 / 未喜欢配色，悬停时切换为主色，点击添加或取消喜欢，未登录时提示登录。`Tab` / `Shift+Tab` 循环聚焦（首次聚焦收起），`Enter` 激活焦点按钮。播放控制复用主页面的 `configs.EffectiveKeybindings`，优先于按钮焦点，空格不会激活焦点按钮；自定义播放绑定同样生效。键盘执行上一曲、下一曲、暂停 / 播放或喜欢（`OpLikePlayingSong`，默认 `,`）时，对应按钮短暂高亮作为响应。`OpPlayOrToggle` 与 `OpToggle` 均作用于当前播放曲，不依赖背后菜单的选中项；多人房中禁止本地播放、切歌、快进快退与模式切换，音量控制和收起仍可用。
+播放页在进度条上方以一空行分隔提供喜欢（心形）、上一曲、暂停 / 继续、下一曲、收起图标按钮，读取 `favorite`、`previous`、`pause` / `play`、`next`、`close` 语义符号并适配三字符集；未喜欢心形与其他按钮使用相同默认色，已喜欢使用主题喜欢色，悬停与焦点使用统一控件样式，点击添加或取消喜欢，未登录时提示登录。`Tab` / `Shift+Tab` 循环聚焦（首次聚焦收起），`Enter` 激活焦点按钮。播放控制复用主页面的 `configs.EffectiveKeybindings`，优先于按钮焦点，空格不会激活焦点按钮；自定义播放绑定同样生效。上一曲、下一曲、暂停 / 播放与喜欢的按钮回显由播放器业务操作驱动，覆盖键鼠、系统媒体键、远程控制与自动切歌，各按钮独立短暂高亮；播放引擎的外部暂停 / 恢复同样回显，进入页面不重放历史操作。`OpPlayOrToggle` 与 `OpToggle` 均作用于当前播放曲，不依赖背后菜单的选中项；多人房中禁止本地播放、切歌、快进快退与模式切换，音量控制和收起仍可用。
+歌曲喜欢能力由 `structs.Song.CanLike()` 统一判定；播客节目不显示主界面与播放页心形按钮，也不调用歌曲喜欢接口。节目资源点赞与播客订阅是独立操作。
 
 ### 核心接口
 
@@ -189,17 +192,20 @@ type Player interface {
 ### 功能模块
 
 - **歌词**：LRC/YRC 格式，支持 smooth/wave/glow 渲染模式。`lyric.Service` 异步加载歌词并支持取消（新请求作废旧请求，`Stop` 清理状态）；`track.Manager.GetLyric` 用 `singleflight` 合并并发请求。未匹配的云盘歌曲优先获取云盘内嵌歌词，失败回退普通歌词接口。
+  主界面与播放页的当前长歌词共用 `internal/lyric` 的时间驱动横向视口，按句持续时间和超出宽度调整速度，保留 ANSI 高亮；暂停时静止，定位后重算，前后文仅截断。
 - **播放列表**：列表循环/顺序/单曲循环/随机/无限随机/智能心动模式。随机序由 `internal/playlist` 维护，队列不变时前后切歌在随机序内移动。心动模式可在任意菜单按 `P` 启动，起始歌曲按「我喜欢的音乐」歌单选中项、正在播放的已喜欢歌曲、账号喜欢歌曲 ID 缓存随机选的优先级选取（缓存为空时刷新接口）；仅当起始歌曲正在播放时保留进度并仅替换队列，非播放状态回退为随机喜欢歌曲；未登录时进入登录页并在登录后继续。心动队列耗尽后自动追加下一批推荐并续播，手动切歌同样支持续接。
 - **曲风浏览**：一级菜单「曲风」按两级标签浏览歌曲/歌单/歌手，接口封装在 `internal/netease/style.go`；「曲风推荐」读取账号曲风日推，右键「设置曲风偏好」进入 `StylePreferencePage`（Tabs + `huh.MultiSelect`），通过 `RecommendCategory*`（weapi）保存，未登录不展示配置入口。
 - **榜单**：一级菜单「排行榜」通过 `internal/netease/rank.go` 读取新版分类榜单并兼容旧列表。详情复用 `PlaylistDetailMenu`，按榜单有序歌曲 ID 快照分批浏览；开始播放或整榜入队前补齐快照，保留歌单评论与播放操作。普通歌单不使用榜单分页。
 - **一起听**：一级菜单「一起听」支持创建双人房/多人房、分享链接或 `roomId inviterId [multi]` 加入、从剪贴板加入、退出与重启恢复。`internal/together` 封装双人房间（`sync/playlist`）与多人房间（`multi/match`）API；房间状态由 HTTP 轮询与心跳维护，不建立长连接。双人房双向同步播放列表与指令，多人房按 `status` 与 `nextSongs` 跟随播放，禁用本地播放控制和队列修改，保留音量、浏览与收藏，退出后恢复控制。播放控制通过 `together.Player` 与 `internal/ui.Player` 对接；关闭应用时结束房间并停止心跳。
 - **一起听房间状态**：输入邀请或从剪贴板加入成功后进入 `TogetherRoomMenu`，查看房间、成员、歌曲与进度，提供复制邀请、刷新、退出；多人房额外提供「想切歌」、推歌搜索入口与 `TogetherQueueMenu` 待播列表，歌曲操作菜单可推歌。待播按推荐业务 ID 分页并保留同歌不同推荐，支持顶歌与经归属校验、确认后的删除本人待播推荐。状态栏以房间类型图标（`togetherDouble` / `togetherMulti`）与人数打开详情；多人房播放栏显示「房间同步·只读」及禁用弱色。邀请支持 `share`/`multishare` 与 `163cn.tv`/`url.cn` 短链。
-- **播客/广播**：一级菜单「播客/广播」提供广播电台（分类/地区筛选、当前节目、登录后订阅/收藏）、音乐电台（DIFM）、播客推荐、播客分类与播客搜索（`SearchType` 新增「按播客」，播客节目复用 `DjRadioDetailMenu`）。播客分类来自 `DjCategoryList`，按分类分页读取 `DjRadioHot`。接口封装在 `internal/netease/broadcast.go`、`internal/netease/podcast.go`，模型在 `internal/structs/broadcast.go`、`internal/structs/podcast.go`。广播直播流与 DIFM 曲目通过 `structs.Song.DirectURL` 由 `internal/track` 直链解析，直播流需要支持 HLS 的播放引擎。
-- **歌词增强**：`/api/song/lyric/v1` 返回的 `yrc` 由 `internal/lyric` 解析并驱动逐字渲染，无 YRC 时回退 LRC；`yv`/`ytv` 参数不影响返回结果。当前播放歌曲的操作菜单提供「歌词摘录」，通过 `SongLyricsMarkAdd` 将当前歌词行写入账号歌词本，失败与未登录均有提示。接口封装在 `utils/netease/lyric.go`，UI 逻辑在 `internal/ui/lyric_mark.go`。
+- **播客/广播**：一级菜单「播客/广播」提供广播电台、DIFM、播客推荐、分类、搜索与「我的播客收藏」；账号订阅使用 `DjSub` / `DjSublist`。节目复用 `DjRadioDetailMenu`，默认按发布时间倒序并显示短日期、节目封面；按 `DjRadioEpisodeId` 查看节目评论。「节目章节」由官方 `programDesc` 时间戳驱动，点击或 Enter 定位当前节目，暂停时恢复，多人房禁止本地定位；页面位于 `internal/ui/podcast_chapters_page.go`。接口位于 `internal/netease/{broadcast,podcast}.go`；直播流与 DIFM 曲目经 `structs.Song.DirectURL` 直链解析，直播流需要支持 HLS 的播放引擎。
+  主界面与播放页的进度条共享 `internal/ui/chapterbar` 章节标记与悬停预览，官方章节按当前节目异步加载；边界点击定位章节开头，其余位置保留精确定位，未知时长与多人房禁止本地跳转。
+- **歌词增强**：歌曲接口 `/api/song/lyric/v1` 的 `yrc` 驱动逐字渲染，无 YRC 时回退 LRC；播客按节目 ID 请求 `/api/voice/lyric/get`，下载官方带时间戳的口播文本并接入共享歌词链路，无文本时保持空歌词。当前播放歌曲操作菜单提供「歌词摘录」，通过 `SongLyricsMarkAdd` 写入账号歌词本，失败与未登录均有提示；UI 逻辑位于 `internal/ui/lyric_mark.go`。
 - **评论**：歌曲/专辑/歌单右键「查看评论」进入自定义页面 `CommentListPage`，支持顶层分页（推荐/最热/最新）、楼中楼展开与逐页异步加载（同一时刻最多一个请求，失败后停止自动翻页）、点赞、回复、发表、删除（仅自己）、复制与键盘/鼠标操作（hover/单击/双击/右键/滚轮）。根评论经上游 `MarkdownComponent`（Glamour）排版为块级阅读流，正文去除全部终端样式（前景色、背景色、粗体、斜体）后输出纯文本：作者用主色、元信息弱化，点赞右对齐，已点赞的心形用主题红色并支持鼠标点击点赞/取消点赞；头部整行带统一弱色下划线，正文去除 Glamour 固定边距与行尾填充；楼中楼回复使用 tree 风格 `├──` / `└──` 连接符压成单行「作者 回复 @xxx: 内容」，正文同样不带样式，超长时只截断正文并保留作者/回复对象样式，右侧显示点赞数与时间。评论列表与详情页内容超出视口时，阅读列右侧显示垂直滚动条，支持拖动滑块与点击轨道跳转。根评论之间留空行，评论页固定 100 列并居中；选中组用左侧选中色条，hover 用弱色条，色条不延伸至组尾空行；展开楼层后聚焦第一条回复。`v` 或操作弹窗进入 `CommentDetailPage` 查看全文纯文本，作者/时间/点赞在同一行。输入页为 `CommentInputPage`，未登录时先跳转登录。三张评论页标题紧贴顶部状态栏（留 3 行空白），并响应 `WindowSizeMsg`：按新窗口重算居中列、标题行与可视区，清理宽度相关的 Markdown 缓存。展示前统一清洗评论正文、昵称与 IP 中的 ANSI 转义和控制字符，避免用户内容影响终端样式。进入评论页前调用 `coverRenderer.ClearDisplayed()` 清理主界面残留的 Kitty/tmux 封面图。接口封装在 `internal/netease/comment.go`（新 xeapi 写接口失败时回退旧 weapi），数据模型与解析在 `internal/structs/comment.go`。评论页颜色取自 `style.CurrentStyleSet()`；评论正文不使用 Markdown 主题配色。
 - **远程控制**：MPRIS(Linux)、Now Playing(macOS)、System Media(Windows)。macOS 侧 `internal/macdriver` 在框架不可用时静默降级，禁用对应功能而不影响启动。
 - **状态栏组件**：`model.DefaultStatusBar.Components` 注入 `StatusBarComponent`；交互组件实现 `InteractiveStatusBarComponent`，悬停组件额外实现 `HoverableStatusBarComponent.UpdateHover`，均使用局部坐标。房间标识与播放位置计数使用统一悬停样式，点击分别进入房间详情与定位当前播放列表。状态栏只负责布局、悬停分发与指针，不持有业务回调。
 - **悬停语义**：颜色沿用所在区域的主题 hover 样式；下划线仅标识左键单击导航到页面、菜单或 URL，原地操作与仅选择的列表行不加下划线。弹窗、右键菜单及通知动作通过 `Navigate` 声明导航语义，不根据回调类型或文案推断；键盘焦点与静态正文排版保持各自语义。
+- **菜单长标题**：foxful-cli 在列表可用宽度内循环滚动超长标题，索引与选择标记保持固定，支持居中、双列与宽字符；滚动不依赖歌曲播放进度。
 - **存储**：BoltDB，保存用户信息、播放状态、播放列表快照、桌面歌词窗口位置/显示器。播放列表快照丢弃依赖临时直链的条目（直播流、DIFM 曲目），避免重启后恢复为不可播放项。
 - **扫码登录**：`internal/ui/login_qr_page.go` 经 `internal/ui/qr_login_client.go` 直接请求网易云接口（非 `service.LoginQRService`），以 `req/v3` 的 `SetTLSFingerprintChrome()` 与完整浏览器 Headers 规避反爬检测；轮询每次绑定最新全局 CookieJar（`neteaseutil.GetGlobalCookieJar()`）。
 - **网页登录**：页面层 `internal/ui/login_webview_page.go` 平台无关，三平台实现均零 CGO——macOS WKWebView（`internal/macdriver/webkit`）、Windows WebView2（`internal/ui/login_webview_windows.go`，依赖 `13thgoutham/go-webview2` fork）、Linux WebKitGTK（`internal/webkitgtk`，优先 6.0 栈、回退 4.1）。通过原生 cookie API 轮询 HttpOnly 的 `MUSIC_U`；WebView 运行时不可用时「网页登录」入口自动隐藏。
@@ -235,6 +241,7 @@ type Player interface {
 ### 添加新渲染器
 
 1. 实现 `Update()` 和 `View()` 方法
+   需要悬停浮层时额外实现 `model.OverlayComponent.Overlay`，在整窗背景渲染后叠加；弹窗打开时不显示组件浮层。
 2. 在 `netease.go:Components()` 注册
 
 ### 更新依赖
