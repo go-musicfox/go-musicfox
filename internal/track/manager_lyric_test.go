@@ -20,6 +20,9 @@ type lyricFetcherStub struct {
 	songID       int64
 	regularCalls int
 	cloudCalls   int
+	podcast      structs.LRCData
+	programID    int64
+	podcastCalls int
 }
 
 func (f lyricFetcherStub) FetchPlayableInfo(context.Context, int64) (*netease.PlayableInfo, error) {
@@ -40,6 +43,12 @@ func (f *lyricFetcherStub) FetchCloudLyric(_ context.Context, userID, songID int
 	f.userID = userID
 	f.songID = songID
 	return f.cloud, f.cloudErr
+}
+
+func (f *lyricFetcherStub) FetchPodcastLyric(_ context.Context, programID int64) (structs.LRCData, error) {
+	f.podcastCalls++
+	f.programID = programID
+	return f.podcast, nil
 }
 
 func TestGetLyricUsesEmbeddedLyricsForUnmatchedCloudSong(t *testing.T) {
@@ -220,5 +229,18 @@ func TestGetLyricAlreadyCanceledDoesNotFetch(t *testing.T) {
 	}
 	if f.regularCalls != 0 || f.cloudCalls != 0 {
 		t.Fatal("canceled request fetched lyrics")
+	}
+}
+
+func TestGetLyricUsesOfficialPodcastTranscriptByProgramID(t *testing.T) {
+	f := &lyricFetcherStub{podcast: structs.LRCData{Original: "[00:08.190]official transcript"}}
+	m := &Manager{fetcher: f}
+	m.SetCloudUserID(12345)
+	got, err := m.GetLyric(context.Background(), structs.Song{Id: 42, DjRadioEpisodeId: 99, UnMatched: true})
+	if err != nil || got.Original != f.podcast.Original {
+		t.Fatalf("podcast lyric = %+v, %v", got, err)
+	}
+	if f.programID != 99 || f.podcastCalls != 1 || f.regularCalls != 0 || f.cloudCalls != 0 {
+		t.Fatalf("wrong lyric API: %+v", f)
 	}
 }

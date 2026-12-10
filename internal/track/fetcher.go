@@ -18,6 +18,7 @@ type Fetcher interface {
 	FetchStream(ctx context.Context, source PlayableSource) (io.ReadCloser, error)
 	FetchLyric(ctx context.Context, songID int64) (structs.LRCData, error)
 	FetchCloudLyric(ctx context.Context, userID, songID int64) (structs.LRCData, error)
+	FetchPodcastLyric(ctx context.Context, programID int64) (structs.LRCData, error)
 }
 
 type fetcher struct {

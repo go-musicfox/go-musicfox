@@ -198,7 +198,7 @@ func (m *Manager) DownloadLyric(ctx context.Context, song structs.Song) (string,
 	if song.Id == 0 {
 		return "", errors.New("song does not exist, id = 0")
 	}
-	key := fmt.Sprintf("lyric-download-%d", song.Id)
+	key := fmt.Sprintf("lyric-download-%d-%d", song.Id, song.DjRadioEpisodeId)
 	result, err, _ := m.sfGroup.Do(key, func() (any, error) {
 		fileName, err := m.nameGen.Lyric(song, "lrc")
 		if err != nil {
@@ -237,11 +237,14 @@ func (m *Manager) GetLyric(ctx context.Context, song structs.Song) (structs.LRCD
 	}
 	cloudUserID := m.cloudUserID.Load()
 	preferCloudLyric := shouldPreferCloudLyric(song)
-	key := fmt.Sprintf("lyric-fetch-%d-%d-%t", cloudUserID, song.Id, preferCloudLyric)
+	key := fmt.Sprintf("lyric-fetch-%d-%d-%d-%t", cloudUserID, song.Id, song.DjRadioEpisodeId, preferCloudLyric)
 	// The shared request must outlive any one waiter. The SDK does not support
 	// transport cancellation; callers can independently stop waiting below.
 	fetchCtx := context.WithoutCancel(ctx)
 	resultCh := m.sfGroup.DoChan(key, func() (any, error) {
+		if song.DjRadioEpisodeId != 0 {
+			return m.fetcher.FetchPodcastLyric(fetchCtx, song.DjRadioEpisodeId)
+		}
 		if preferCloudLyric && cloudUserID != 0 {
 			data, cloudErr := m.fetcher.FetchCloudLyric(fetchCtx, cloudUserID, song.Id)
 			if cloudErr == nil && data.Original != "" {
