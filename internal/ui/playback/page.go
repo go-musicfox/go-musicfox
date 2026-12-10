@@ -136,6 +136,10 @@ type lyricRenderState struct {
 	currentTimeMs int64
 	countdown     string
 	countdownRow  int
+	scrollRows    [2]int
+	scrollNowMs   int64
+	scrollStartMs int64
+	scrollEndMs   int64
 }
 
 func New(deps Dependencies, back model.Page) *Page {
@@ -359,6 +363,7 @@ func (p *Page) View(a *model.App) string {
 	bodyEnd, bodyContentEnd, stageEnd := 0, 0, 0
 	lines := make([]string, 0, height)
 	countdownLine := -1
+	lyricStart := -1
 	controlsLine := -1
 	controlBar := p.controlsView(contentWidth)
 	if controlBar != "" {
@@ -461,6 +466,7 @@ func (p *Page) View(a *model.App) string {
 				lyricCount--
 			}
 			lyricLines := p.lyricLines(lyricCount)
+			lyricStart = len(lines)
 			if p.lyrics.countdown != "" {
 				countdownLine = len(lines) + p.lyrics.countdownRow
 			}
@@ -539,7 +545,13 @@ func (p *Page) View(a *model.App) string {
 			if countdownLine >= 0 && i == countdownLine && lineWidth > 2*(ansi.StringWidth(p.lyrics.countdown)+1)+2 {
 				lineWidth -= 2 * (ansi.StringWidth(p.lyrics.countdown) + 1)
 			}
-			line = ansi.Truncate(playbackLineReplacer.Replace(lines[i]), lineWidth, "")
+			line = playbackLineReplacer.Replace(lines[i])
+			lyricRow := i - lyricStart
+			if lyricStart >= 0 && lyricRow >= 0 && (lyricRow == p.lyrics.scrollRows[0] || lyricRow == p.lyrics.scrollRows[1]) {
+				line = lyric.ScrollLine(line, lineWidth, p.lyrics.scrollNowMs, p.lyrics.scrollStartMs, p.lyrics.scrollEndMs)
+			} else {
+				line = ansi.Truncate(line, lineWidth, "")
+			}
 			if i == controlsLine {
 				p.buttonY = row
 			}
@@ -625,15 +637,41 @@ func playbackMetadataText(key symbol.Key, text string) string {
 }
 
 func (p *Page) lyricLines(count int) []string {
-	p.lyrics.lyricLines = count
-	p.lyrics.countdown = ""
-	if p.lyrics.lyricService != nil && p.lyrics.lyricService.State().ShowTranslation {
-		return p.stageLyricLines(count)
+	r := p.lyrics
+	r.lyricLines = count
+	r.countdown = ""
+	r.scrollRows = [2]int{-1, -1}
+	if r.lyricService == nil {
+		if configs.AppConfig.Main.PlaybackPage.LyricStage || p.hasCoverPalette() || !p.lyricScroll.until.IsZero() {
+			return p.stageLyricLines(count)
+		}
+		return p.deps.RenderLyrics(count, p.passedTime().Milliseconds())
 	}
-	if configs.AppConfig.Main.PlaybackPage.LyricStage || p.hasCoverPalette() || !p.lyricScroll.until.IsZero() {
-		return p.stageLyricLines(count)
+	state := r.lyricService.State()
+	if state.ShowTranslation || configs.AppConfig.Main.PlaybackPage.LyricStage || p.hasCoverPalette() || !p.lyricScroll.until.IsZero() {
+		return p.stageLyricLinesWithState(count, state)
+	}
+	index, _ := playbackLyricIndex(state, p.passedTime().Milliseconds())
+	yrc := state.YRCEnabled && len(state.YRCLines) > 0
+	serviceIndex := state.CurrentIndex
+	if yrc {
+		serviceIndex = state.YRCLineIndex
+	}
+	// The legacy renderer reads service indices, which must also follow seeks.
+	if serviceIndex != index {
+		r.lyricService.UpdatePosition(p.passedTime())
+	}
+	if state.IsRunning && index >= 0 {
+		p.setLyricScrollTiming(state, index, yrc)
+		r.scrollRows[0] = (count - 1) / 2
 	}
 	return p.deps.RenderLyrics(count, p.passedTime().Milliseconds())
+}
+
+func (p *Page) setLyricScrollTiming(state lyric.State, index int, yrc bool) {
+	r := p.lyrics
+	r.scrollNowMs = p.passedTime().Milliseconds() + state.OffsetMs
+	r.scrollStartMs, r.scrollEndMs = state.LineTimeRange(index, yrc, p.state.CurSong().Duration.Milliseconds()+state.OffsetMs)
 }
 
 func (p *Page) spectrumLines(width, height int) []string {

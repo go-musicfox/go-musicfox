@@ -10,11 +10,10 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
-	"github.com/go-musicfox/go-musicfox/utils/app"
 )
 
 var lyricBoldReplacer = strings.NewReplacer(
@@ -33,6 +32,7 @@ type lyricCacheKey struct {
 	isRunning            bool
 	yrcEnabled           bool
 	showTranslation      bool
+	offsetMs             int64
 	currentTimeHundredMs int64 // currentTimeMs / 100, ~100ms granularity
 	windowWidth          int
 	windowHeight         int
@@ -47,13 +47,15 @@ type LyricRenderer struct {
 	netease      *Netease
 	lyricService *lyric.Service
 
-	isVisible         bool
-	lyricLines        int // 3 or 5
-	lyricStartRow     int
-	lyrics            []string // Dynamic-size slice to hold lines for rendering
-	lyricNowScrollBar *app.XScrollBar
-	currentTimeMs     int64     // Current playback time in milliseconds for YRC rendering
-	lastViewTime      time.Time // For debug logging
+	isVisible          bool
+	lyricLines         int // 3 or 5
+	lyricStartRow      int
+	lyrics             []string // Dynamic-size slice to hold lines for rendering
+	currentTimeMs      int64    // Current playback time in milliseconds
+	currentLineNowMs   int64
+	currentLineStartMs int64
+	currentLineEndMs   int64
+	lastViewTime       time.Time // For debug logging
 
 	// output caching to avoid recomputation when nothing changed
 	cachedView  string
@@ -64,10 +66,9 @@ type LyricRenderer struct {
 // NewLyricRenderer creates a new lyric renderer component.
 func NewLyricRenderer(netease *Netease, lyricService *lyric.Service, initialVisibility bool) *LyricRenderer {
 	return &LyricRenderer{
-		netease:           netease,
-		lyricService:      lyricService,
-		isVisible:         initialVisibility,
-		lyricNowScrollBar: app.NewXScrollBar(),
+		netease:      netease,
+		lyricService: lyricService,
+		isVisible:    initialVisibility,
 	}
 }
 
@@ -76,7 +77,7 @@ func (r *LyricRenderer) SetVisibility(visible bool) {
 	r.isVisible = visible
 }
 
-// SetCurrentTime sets the current playback time for YRC word highlighting.
+// SetCurrentTime sets the playback time for lyric scrolling and word highlighting.
 func (r *LyricRenderer) SetCurrentTime(timeMs int64) {
 	r.currentTimeMs = timeMs
 }
@@ -256,7 +257,7 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 		return "", 0
 	}
 
-	// Update YRC playback time for word-level progress
+	// Use playback time for both line scrolling and word-level progress.
 	var currentTimeMs int64
 	if player := r.netease.Player(); player != nil {
 		currentTimeMs = player.PassedTime().Milliseconds()
@@ -266,6 +267,7 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 	// Build cache key and skip recomputation if nothing changed.
 	// Time is rounded to ~100ms granularity since lyrics don't need
 	// pixel-perfect timing — per-frame precision is wasteful.
+	r.lyricService.UpdatePosition(time.Duration(currentTimeMs) * time.Millisecond)
 	state := r.lyricService.State()
 	key := lyricCacheKey{
 		currentIndex:         state.CurrentIndex,
@@ -273,6 +275,7 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 		isRunning:            state.IsRunning,
 		yrcEnabled:           state.YRCEnabled,
 		showTranslation:      state.ShowTranslation,
+		offsetMs:             state.OffsetMs,
 		currentTimeHundredMs: currentTimeMs / 100,
 		windowWidth:          r.netease.WindowWidth(),
 		windowHeight:         r.netease.EffectiveWindowHeight(),
@@ -285,7 +288,7 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 		return r.cachedView, r.cachedLines
 	}
 
-	r.prepareLyricLines()
+	r.prepareLyricLines(state)
 
 	var lyricBuilder strings.Builder
 	topPadding := r.lyricStartRow - main.MenuBottomRow() - specLines
@@ -330,19 +333,28 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 	return viewResult, linesResult
 }
 
-// prepareLyricLines fetches the latest state from the service and prepares the `r.lyrics` array for rendering.
-func (r *LyricRenderer) prepareLyricLines() {
-	state := r.lyricService.State()
+// prepareLyricLines prepares lyrics and their viewport timing from one state snapshot.
+func (r *LyricRenderer) prepareLyricLines(state lyric.State) {
 	r.lyrics = make([]string, r.lyricLines) // Allocate based on current lyric line count
+	r.currentLineNowMs = r.currentTimeMs + state.OffsetMs
+	r.currentLineStartMs, r.currentLineEndMs = 0, 0
 
 	if !state.IsRunning {
 		return
 	}
 
 	centerIndex := (r.lyricLines - 1) / 2
+	var durationMs int64
+	if r.netease != nil {
+		if player := r.netease.Player(); player != nil {
+			durationMs = player.CurSong().Duration.Milliseconds()
+		}
+	}
+	durationMs += state.OffsetMs
 
 	// If YRC is enabled, render word-by-word lyrics
 	if state.YRCEnabled && len(state.YRCLines) > 0 && state.YRCLineIndex >= 0 {
+		r.currentLineStartMs, r.currentLineEndMs = state.LineTimeRange(state.YRCLineIndex, true, durationMs)
 		r.prepareYRCLines(state, centerIndex)
 		return
 	}
@@ -351,6 +363,7 @@ func (r *LyricRenderer) prepareLyricLines() {
 	if state.CurrentIndex < 0 {
 		return
 	}
+	r.currentLineStartMs, r.currentLineEndMs = state.LineTimeRange(state.CurrentIndex, false, durationMs)
 
 	r.renderLRCWithMode(state, centerIndex, r.currentTimeMs)
 }
@@ -470,29 +483,13 @@ func (r *LyricRenderer) buildLyricsCentered(_ *model.Main, lyricBuilder *strings
 
 	for i := startLine; i <= endLine; i++ {
 		line := r.lyrics[i]
-		hasAnsi := strings.Contains(line, "\033[")
-
-		if i == highlightLine && !hasAnsi {
-			line = r.lyricNowScrollBar.Tick(lyricsMaxLength, line)
-			line = strings.Trim(line, " ")
-		}
-
-		if !hasAnsi {
-			line = runewidth.Truncate(line, lyricsMaxLength, "")
+		if i == highlightLine {
+			line = lyric.ScrollLine(line, lyricsMaxLength, r.currentLineNowMs, r.currentLineStartMs, r.currentLineEndMs)
 		} else {
-			// ANSI (YRC) lines: if visible width exceeds limit, strip and truncate
-			visibleContent := stripAnsiCodes(line)
-			if runewidth.StringWidth(visibleContent) > lyricsMaxLength {
-				line = runewidth.Truncate(visibleContent, lyricsMaxLength, "")
-				hasAnsi = false
-			}
+			line = ansi.Truncate(line, lyricsMaxLength, "")
 		}
-
-		visibleLine := line
-		if hasAnsi {
-			visibleLine = stripAnsiCodes(line)
-		}
-		lineLength := runewidth.StringWidth(visibleLine)
+		hasAnsi := strings.Contains(line, "\033[")
+		lineLength := ansi.StringWidth(line)
 
 		paddingLeft := max(0, lyricStartCol+(availableWidth-lineLength)/2)
 		lyricBuilder.WriteString(strings.Repeat(" ", paddingLeft))
@@ -555,27 +552,13 @@ func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *s
 			lyricBuilder.WriteString(strings.Repeat(" ", startCol))
 		}
 
-		line := r.lyrics[idx]
-		hasAnsi := strings.Contains(line, "\033[")
-
-		var lyricLine string
-		if isHighlight && !hasAnsi {
-			lyricLine = r.lyricNowScrollBar.Tick(maxLen, line)
-		} else if hasAnsi {
-			// ANSI (YRC) lines: if visible width exceeds limit, strip and truncate
-			visibleContent := stripAnsiCodes(line)
-			if runewidth.StringWidth(visibleContent) > maxLen {
-				hasAnsi = false
-				lyricLine = runewidth.Truncate(runewidth.FillRight(visibleContent, maxLen), maxLen, "")
-			} else {
-				lyricLine = line
-			}
+		lyricLine := r.lyrics[idx]
+		if isHighlight {
+			lyricLine = lyric.ScrollLine(lyricLine, maxLen, r.currentLineNowMs, r.currentLineStartMs, r.currentLineEndMs)
 		} else {
-			lyricLine = runewidth.Truncate(runewidth.FillRight(line, maxLen), maxLen, "")
+			lyricLine = ansi.Truncate(lyricLine, maxLen, "")
 		}
-
-		lineHasAnsi := hasAnsi || strings.Contains(lyricLine, "\033[")
-		if !lineHasAnsi {
+		if !strings.Contains(lyricLine, "\033[") {
 			if isHighlight {
 				lyricLine = styleLyricText(lyricLine, lyricActiveColor())
 			} else {
@@ -588,11 +571,8 @@ func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *s
 
 		lyricBuilder.WriteString(lyricLine)
 
-		// Measure the visible width from the ANSI-stripped line: styleLyricText
-		// above wraps even non-ANSI lines in SGR codes, so counting the raw
-		// string would include escape bytes and shrink remainingWidth to zero,
-		// leaving the trailing margin unpainted (cover bleeds through).
-		lineLen := runewidth.StringWidth(stripAnsiCodes(lyricLine))
+		// Measure display cells without counting ANSI styling sequences.
+		lineLen := ansi.StringWidth(lyricLine)
 		remainingWidth := r.netease.WindowWidth() - startCol - lineLen
 		if remainingWidth > 0 {
 			lyricBuilder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", remainingWidth)))

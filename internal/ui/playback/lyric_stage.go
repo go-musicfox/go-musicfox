@@ -20,7 +20,15 @@ import (
 // It derives the active index from playback time so backward seeks cannot retain
 // a stale service index. The caller clips each ANSI line to its visible width.
 func (p *Page) stageLyricLines(count int) []string {
+	if p.lyrics.lyricService == nil {
+		return p.stageLyricLinesWithState(count, lyric.State{})
+	}
+	return p.stageLyricLinesWithState(count, p.lyrics.lyricService.State())
+}
+
+func (p *Page) stageLyricLinesWithState(count int, state lyric.State) []string {
 	p.lyrics.countdown = ""
+	p.lyrics.scrollRows = [2]int{-1, -1}
 	if count <= 0 {
 		return nil
 	}
@@ -40,7 +48,6 @@ func (p *Page) stageLyricLines(count int) []string {
 		}
 		return r.lyrics
 	}
-	state := r.lyricService.State()
 	yrc := state.YRCEnabled && len(state.YRCLines) > 0
 	size := len(state.Fragments)
 	if yrc {
@@ -67,6 +74,9 @@ func (p *Page) stageLyricLines(count int) []string {
 		return playbackText(state.Fragments[i].Content)
 	}
 	index, _ := playbackLyricIndex(state, r.currentTimeMs)
+	if index >= 0 {
+		p.setLyricScrollTiming(state, index, yrc)
+	}
 	anchor := max(0, index)
 	countdown := int64(0)
 	browsing := !p.lyricScroll.until.IsZero() && p.lyricScroll.songID == p.state.CurSong().Id
@@ -124,9 +134,15 @@ func (p *Page) stageLyricLines(count int) []string {
 	for i, row := first, firstRow; row < count && i < size; i++ {
 		originalRow := row
 		row++
+		if i == index {
+			r.scrollRows[0] = originalRow
+		}
 		translated := translation(i)
 		if translated != "" && row < count {
 			r.lyrics[row] = lipgloss.NewStyle().Foreground(translationColor).Render("[" + translated + "]")
+			if i == index {
+				r.scrollRows[1] = row
+			}
 			row++
 		}
 		if i == anchor && countdown > 0 {

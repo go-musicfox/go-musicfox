@@ -12,7 +12,6 @@ import (
 
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
-	appui "github.com/go-musicfox/go-musicfox/utils/app"
 )
 
 // withAppBackgroundTheme installs a theme whose app background is set, so glyph
@@ -57,7 +56,7 @@ func TestLyricTextLeavesCoverPaddingTransparent(t *testing.T) {
 	appBg := lipgloss.Color("#1E1E2E")
 	withAppBackgroundTheme(t, appBg)
 
-	r := &LyricRenderer{netease: netease, lyricLines: 3, lyricNowScrollBar: appui.NewXScrollBar()}
+	r := &LyricRenderer{netease: netease, lyricLines: 3}
 	r.lyrics = []string{"上一句歌词", "当前高亮歌词", "下一句歌词"}
 
 	var b strings.Builder
@@ -83,7 +82,7 @@ func TestLyricTraditionalFillsFullWidth(t *testing.T) {
 	app, netease := newFormPageTestApp(t)
 	withAppBackgroundTheme(t, lipgloss.Color("#1E1E2E"))
 
-	r := &LyricRenderer{netease: netease, lyricLines: 3, lyricNowScrollBar: appui.NewXScrollBar()}
+	r := &LyricRenderer{netease: netease, lyricLines: 3}
 	// Plain strings mirror the real "no lyric" placeholders (作曲：… / 纯音乐，请欣赏).
 	r.lyrics = []string{"作曲：和乐府", "纯音乐，请欣赏", ""}
 
@@ -111,7 +110,7 @@ func TestLyricCenteredTextLeavesCoverPaddingTransparent(t *testing.T) {
 
 	main := app.MustMain()
 
-	r := &LyricRenderer{netease: netease, lyricLines: 3, lyricNowScrollBar: appui.NewXScrollBar()}
+	r := &LyricRenderer{netease: netease, lyricLines: 3}
 	r.lyrics = []string{"上一句", "居中高亮歌词", "下一句"}
 
 	var b strings.Builder
@@ -134,7 +133,7 @@ func TestLyricYRCLineLeavesCoverPaddingTransparent(t *testing.T) {
 	appBg := lipgloss.Color("#1E1E2E")
 	withAppBackgroundTheme(t, appBg)
 
-	r := &LyricRenderer{netease: netease, lyricLines: 3, lyricNowScrollBar: appui.NewXScrollBar()}
+	r := &LyricRenderer{netease: netease, lyricLines: 3}
 	current := lyric.YRCLine{StartTime: 0, EndTime: 3000, Words: []lyric.YRCWord{
 		{Word: "当前", StartTime: 0, EndTime: 1000},
 		{Word: "歌词", StartTime: 1000, EndTime: 2000},
