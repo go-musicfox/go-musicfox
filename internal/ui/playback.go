@@ -257,6 +257,12 @@ func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
 
 // PlaybackPageMsgHandle preserves pending menu actions before entering the idle page.
 func (n *Netease) PlaybackPageMsgHandle(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
+	if expired, ok := msg.(progressHoverExpiredMsg); ok {
+		if n.progressRenderer != nil && n.progressRenderer.expireHover(expired.generation) {
+			return nil, a.RerenderCmd(false)
+		}
+		return nil, nil
+	}
 	request, ok := msg.(enterPlaybackPageMsg)
 	if !ok {
 		return nil, nil

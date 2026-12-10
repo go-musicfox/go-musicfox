@@ -140,6 +140,16 @@ func (m *Main) nextTitleTick() tea.Cmd {
 	})
 }
 
+// scrollCycleSeparator marks the wrap point so the end and the beginning of a
+// repeating title or subtitle are distinguishable. It keeps a plain gap when
+// the active symbol preset hides the separator.
+func scrollCycleSeparator() string {
+	if separator := symbol.Get(symbol.Separator); separator != "" {
+		return "  " + separator + "  "
+	}
+	return "   "
+}
+
 // scrollingTitle advances whole grapheme clusters within a fixed cell budget.
 func (m *Main) scrollingTitle(title string, width int) string {
 	if width <= 0 {
@@ -149,7 +159,7 @@ func (m *Main) scrollingTitle(title string, width int) string {
 		return title
 	}
 	m.titleScrolling = true
-	cycle := title + "   "
+	cycle := title + scrollCycleSeparator()
 	clusters := uniseg.NewGraphemes(cycle)
 	count := 0
 	for clusters.Next() {
@@ -1246,8 +1256,8 @@ func (m *Main) forceEntryLength(item *MenuItem, targetLength int) string {
 	// Case 3:
 	// Enough space for main title. Need to scroll subtitle.
 	subtitleSpace := targetLength - titleWidth - 1
-	// Need 2 extra spaces for visual separation between end of subtitle and beginning.
-	r := []rune(item.Subtitle + "  ")
+	// Mark where the subtitle wraps back to its beginning.
+	r := []rune(item.Subtitle + scrollCycleSeparator())
 	s := make([]rune, 0, subtitleSpace)
 	indexStart := 0
 	if m.options.Ticker != nil {
@@ -1601,7 +1611,7 @@ func (m *Main) menuItemView(a *App, index int) (string, int) {
 		if subWidth == 0 {
 			menuName = renderTitlePart(menuTitle)
 		} else {
-			r := []rune(m.menuList[index].Subtitle + "   ")
+			r := []rune(m.menuList[index].Subtitle + scrollCycleSeparator())
 			s := make([]rune, 0, subWidth)
 			indexStart := 0
 			if m.options.Ticker != nil {

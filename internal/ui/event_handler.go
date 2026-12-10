@@ -576,6 +576,7 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 	newHover := PlaybarElementNone
 	needsPointer := false
 	previewChanged := h.netease.progressRenderer.updateHover(mouse.X, mouse.Y, a, main)
+	hoverCmd := h.netease.progressRenderer.hoverExpireCmd()
 
 	progressBarWidth := a.WindowWidth() - ProgressTimeDisplayWidth
 	if a.CurPage() == main && !a.HasPopup() && mouse.Y == progressBarRow && mouse.X >= 0 && mouse.X < progressBarWidth && player.CurSong().Duration >= time.Second {
@@ -597,17 +598,28 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 		if needsPointer {
 			pointer = "pointer"
 		}
-		return true, tea.Sequence(a.RerenderCmd(true), a.SetMousePointer(pointer))
+		cmds := []tea.Cmd{a.RerenderCmd(true), a.SetMousePointer(pointer)}
+		if hoverCmd != nil {
+			cmds = append(cmds, hoverCmd)
+		}
+		return true, tea.Sequence(cmds...)
 	}
 
 	// Hover 未变化时，若鼠标仍停留在播放栏可点击元素上，必须消费该事件，
 	// 并重新发送 SetMousePointer，否则 foxful-cli 的 mouseMotionHandle 在后续
 	// motion 事件中会因 isOverClickableElement 不识别播放栏而重置指针为 "default"。
 	if newHover != PlaybarElementNone {
-		if !needsPointer {
-			return true, a.SetMousePointer("default")
+		pointer := "default"
+		if needsPointer {
+			pointer = "pointer"
 		}
-		return true, a.SetMousePointer("pointer")
+		if hoverCmd != nil {
+			return true, tea.Sequence(a.SetMousePointer(pointer), hoverCmd)
+		}
+		return true, a.SetMousePointer(pointer)
+	}
+	if hoverCmd != nil {
+		return true, hoverCmd
 	}
 
 	return false, nil

@@ -19,7 +19,10 @@ func TestChapterMarkersAndTargets(t *testing.T) {
 		symbol.Activate(symbol.Default(preset))
 		for _, width := range []int{1, 2, 10, 100} {
 			bar := strings.Repeat("-", width)
-			got := Markers(bar, width, 100*time.Second, cues, -1, false)
+			if got := Markers(bar, width, 100*time.Second, cues, -1, false); got != bar {
+				t.Fatalf("unhovered width=%d bar=%q", width, got)
+			}
+			got := Markers(bar, width, 100*time.Second, cues, 0, false)
 			if ansi.StringWidth(got) != width {
 				t.Fatalf("width=%d bar=%q", width, got)
 			}

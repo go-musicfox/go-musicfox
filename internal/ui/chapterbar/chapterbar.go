@@ -34,8 +34,9 @@ func Target(offset, width int, duration time.Duration, chapters []structs.Podcas
 }
 
 // Markers replaces boundary cells without changing the bar's geometry.
+// Cue separators only appear while the pointer hovers the bar.
 func Markers(bar string, width int, duration time.Duration, chapters []structs.PodcastChapter, hovered int, locked bool) string {
-	if width <= 0 || duration < time.Second || len(chapters) == 0 {
+	if width <= 0 || hovered < 0 || duration < time.Second || len(chapters) == 0 {
 		return bar
 	}
 	marker := symbol.Get(symbol.Vertical)

@@ -38,8 +38,13 @@ func TestMainChapterMarkersRefreshCachedProgress(t *testing.T) {
 	n.chapterProgress.chapters = nil
 	ordinary, _ := r.View(a, main)
 	n.chapterProgress.chapters = []structs.PodcastChapter{{Title: "异步章节", Start: 35 * time.Second}}
-	marked, _ := r.View(a, main)
+	hidden, _ := r.View(a, main)
+	if hidden != ordinary {
+		t.Fatal("chapter separators must stay hidden until the pointer hovers the bar")
+	}
 	x := int(float64(35*time.Second) / float64(n.player.CurSong().Duration) * float64(r.renderedWidth))
+	r.updateHover(x, main.EffectiveWindowHeight(a)-1, a, main)
+	marked, _ := r.View(a, main)
 	if got := ansi.Cut(ansi.Strip(marked), x, x+1); got != symbol.Get(symbol.Vertical) {
 		t.Fatalf("chapter boundary = %q, want %q", got, symbol.Get(symbol.Vertical))
 	}
@@ -184,5 +189,51 @@ func TestMainChapterLockedPreviewDoesNotSeek(t *testing.T) {
 	}
 	if _, ok := chapterbar.Target(-1, r.renderedWidth, engine.music.Duration, n.chapterProgress.chapters); ok {
 		t.Fatal("negative mouse offset resolved a chapter")
+	}
+}
+
+func TestMainChapterHoverExpiresWithoutMotion(t *testing.T) {
+	a, n, r, _ := mainChapterProgressFixture(t)
+	main := a.MustMain()
+	frame := mainChapterFrame(a)
+	y := main.EffectiveWindowHeight(a) - 1
+	r.updateHover(5, y, a, main)
+	if r.Overlay(frame, a, main) == frame {
+		t.Fatal("hover preview missing before expiry")
+	}
+	cmd := r.hoverExpireCmd()
+	if cmd == nil {
+		t.Fatal("hover did not schedule an expiry")
+	}
+	msg, ok := cmd().(progressHoverExpiredMsg)
+	if !ok {
+		t.Fatalf("expiry command returned %T", msg)
+	}
+	if !n.progressRenderer.expireHover(msg.generation) {
+		t.Fatal("current expiry was rejected")
+	}
+	if r.Overlay(frame, a, main) != frame {
+		t.Fatal("expired hover preview remained visible")
+	}
+}
+
+func TestMainChapterHoverExpiryRejectsStaleGeneration(t *testing.T) {
+	a, n, r, _ := mainChapterProgressFixture(t)
+	main := a.MustMain()
+	y := main.EffectiveWindowHeight(a) - 1
+	r.updateHover(5, y, a, main)
+	stale := r.hoverGeneration
+	r.updateHover(6, y, a, main)
+	if r.expireHover(stale) {
+		t.Fatal("stale expiry cleared the newer hover")
+	}
+	if r.hoveredOffset != 6 {
+		t.Fatalf("newer hover offset = %d, want 6", r.hoveredOffset)
+	}
+	if _, cmd := n.PlaybackPageMsgHandle(progressHoverExpiredMsg{generation: r.hoverGeneration}, a); cmd == nil {
+		t.Fatal("expiry handler did not request a rerender")
+	}
+	if r.hoveredOffset != -1 {
+		t.Fatal("expiry handler did not clear the preview")
 	}
 }

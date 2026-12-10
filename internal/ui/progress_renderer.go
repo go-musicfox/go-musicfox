@@ -20,6 +20,12 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/ui/chapterbar"
 )
 
+const progressHoverTTL = 2 * time.Second
+
+// progressHoverExpiredMsg clears a preview whose pointer left the terminal
+// without a final motion event.
+type progressHoverExpiredMsg struct{ generation uint64 }
+
 // ProgressRenderer is a dedicated UI component for rendering the playback progress bar.
 type ProgressRenderer struct {
 	netease *Netease
@@ -49,6 +55,7 @@ type ProgressRenderer struct {
 	renderedWidth    int
 	renderedHeight   int
 	hoveredOffset    int
+	hoverGeneration  uint64
 }
 
 // NewProgressRenderer creates a new progress bar renderer component.
@@ -235,10 +242,35 @@ func (r *ProgressRenderer) updateHover(x, y int, a *model.App, main *model.Main)
 		x >= 0 && x < r.renderedWidth && y == r.renderedHeight-1 {
 		offset = x
 	}
+	if offset >= 0 || r.hoveredOffset >= 0 {
+		r.hoverGeneration++
+	}
 	if offset == r.hoveredOffset {
 		return false
 	}
 	r.hoveredOffset = offset
+	return true
+}
+
+// hoverExpireCmd schedules clearing of the preview unless another motion
+// arrives first. Terminals stop reporting motion when the pointer leaves, so
+// without this a preview can remain visible indefinitely.
+func (r *ProgressRenderer) hoverExpireCmd() tea.Cmd {
+	if r == nil || r.hoveredOffset < 0 {
+		return nil
+	}
+	generation := r.hoverGeneration
+	return tea.Tick(progressHoverTTL, func(time.Time) tea.Msg {
+		return progressHoverExpiredMsg{generation: generation}
+	})
+}
+
+func (r *ProgressRenderer) expireHover(generation uint64) bool {
+	if r == nil || generation != r.hoverGeneration || r.hoveredOffset < 0 {
+		return false
+	}
+	r.hoveredOffset = -1
+	r.hoverGeneration++
 	return true
 }
 

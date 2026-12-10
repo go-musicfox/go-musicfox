@@ -34,13 +34,17 @@ func TestPlaybackChapterProgressUpdatesWithoutClockAdvance(t *testing.T) {
 	region := p.progressBar
 	cached := p.progress.text
 	chapters = []structs.PodcastChapter{{Title: "官方开场", Start: 0}, {Title: "第二章", Start: time.Minute}}
+	if got := p.View(a); got != before {
+		t.Fatal("chapter separators must stay hidden until the pointer hovers the bar")
+	}
+	p.progressHover = region.x
 	after := p.View(a)
 	lines := assertPlaybackPageDimensions(t, after, a.WindowWidth(), a.WindowHeight())
 	marker := symbol.Get(symbol.Vertical)
 	if got := ansi.Cut(lines[region.y], region.x, region.x+1); got != marker {
 		t.Fatalf("newly loaded chapter did not appear on cached progress: %q", got)
 	}
-	if reads != 2 || p.progress.text != cached || p.progressBar != region {
+	if reads != 3 || p.progress.text != cached || p.progressBar != region {
 		t.Fatalf("chapter render changed cached base or geometry: reads=%d region=%+v", reads, p.progressBar)
 	}
 	chapters = nil
@@ -69,7 +73,10 @@ func TestPlaybackChapterHoverMovesAndLeavesWhilePaused(t *testing.T) {
 			t.Fatalf("hover preview missing %q: %q", want, lines[region.y-1])
 		}
 	}
-	if p.progressBar != region || p.controlButtons != controls || p.buttonY != controlsY || lines[controlsY] != base[controlsY] || lines[region.y] != base[region.y] {
+	if !strings.Contains(ansi.Strip(lines[region.y]), symbol.Get(symbol.Vertical)) {
+		t.Fatalf("hover must reveal chapter separators: %q", ansi.Strip(lines[region.y]))
+	}
+	if p.progressBar != region || p.controlButtons != controls || p.buttonY != controlsY || lines[controlsY] != base[controlsY] {
 		t.Fatal("preview shifted footer, controls, or progress hit areas")
 	}
 	p.Update(tea.MouseMotionMsg{X: region.x + region.width*3/4, Y: region.y}, a)
@@ -82,8 +89,8 @@ func TestPlaybackChapterHoverMovesAndLeavesWhilePaused(t *testing.T) {
 	}
 	p.Update(tea.MouseMotionMsg{X: region.x - 1, Y: region.y}, a)
 	left := assertPlaybackPageDimensions(t, p.View(a), 100, 24)
-	if p.progressHover != -1 || left[region.y-1] != base[region.y-1] {
-		t.Fatal("leaving progress retained the chapter preview")
+	if p.progressHover != -1 || left[region.y-1] != base[region.y-1] || left[region.y] != base[region.y] {
+		t.Fatal("leaving progress retained the chapter preview or separators")
 	}
 }
 
@@ -359,5 +366,48 @@ func TestPlaybackChapterTitlesStaySingleLineAcrossPresetsAndNarrowSizes(t *testi
 				}
 			})
 		}
+	}
+}
+
+func TestPlaybackChapterHoverExpiresWithoutMotion(t *testing.T) {
+	a, p, state := newPlaybackPageTest(t)
+	a.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	setPlaybackTestProgress()
+	state.status = types.Paused
+	p.deps.Chapters = func(structs.Song) []structs.PodcastChapter {
+		return []structs.PodcastChapter{{Title: "会自动消失的章节", Start: 0}}
+	}
+	p.View(a)
+	region := p.progressBar
+	p.Update(tea.MouseMotionMsg{X: region.x + region.width/2, Y: region.y}, a)
+	if p.progressHover < 0 {
+		t.Fatal("motion did not set a progress hover")
+	}
+	if p.progressHoverExpireCmd() == nil {
+		t.Fatal("hover did not schedule an expiry")
+	}
+	generation := p.progressGeneration
+	if _, cmd := p.Update(playbackProgressHoverExpiredMsg{page: p, generation: generation}, a); cmd != nil {
+		t.Fatal("expiry should only clear state")
+	}
+	if p.progressHover != -1 {
+		t.Fatalf("expired hover offset = %d, want -1", p.progressHover)
+	}
+	if strings.Contains(ansi.Strip(p.View(a)), "会自动消失的章节") {
+		t.Fatal("expired hover preview remained visible")
+	}
+}
+
+func TestPlaybackChapterHoverExpiryRejectsStaleGeneration(t *testing.T) {
+	a, p, _ := newPlaybackPageTest(t)
+	p.progressHover = 5
+	p.progressGeneration = 7
+	p.Update(playbackProgressHoverExpiredMsg{page: p, generation: 6}, a)
+	if p.progressHover != 5 {
+		t.Fatal("stale expiry cleared the current hover")
+	}
+	p.Update(playbackProgressHoverExpiredMsg{page: p, generation: 7}, a)
+	if p.progressHover != -1 {
+		t.Fatal("current expiry did not clear the hover")
 	}
 }

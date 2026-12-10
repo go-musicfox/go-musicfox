@@ -40,7 +40,17 @@ type playbackControlFlashMsg struct {
 	token uint64
 }
 
-const playbackControlFlashDuration = 150 * time.Millisecond
+const (
+	playbackControlFlashDuration = 150 * time.Millisecond
+	playbackProgressHoverTTL     = 2 * time.Second
+)
+
+// playbackProgressHoverExpiredMsg clears the progress preview when the
+// pointer leaves the terminal and no further motion event arrives.
+type playbackProgressHoverExpiredMsg struct {
+	page       *Page
+	generation uint64
+}
 
 // Page displays live player state independently of the menu layout.
 type Page struct {
@@ -75,18 +85,19 @@ type Page struct {
 
 	// Per-frame memoization: PassedTime crosses cgo on the osx engine and is
 	// read several times per render.
-	framePassed      time.Duration
-	framePassedValid bool
-	rendering        bool
-	frameSize        int
-	progress         playbackProgressCache
-	progressBar      playbackProgressRegion
-	progressHover    int
-	progressSongID   int64
-	progressDuration time.Duration
-	progressWidth    int
-	progressHeight   int
-	progressChapters []structs.PodcastChapter
+	framePassed        time.Duration
+	framePassedValid   bool
+	rendering          bool
+	frameSize          int
+	progress           playbackProgressCache
+	progressBar        playbackProgressRegion
+	progressHover      int
+	progressGeneration uint64
+	progressSongID     int64
+	progressDuration   time.Duration
+	progressWidth      int
+	progressHeight     int
+	progressChapters   []structs.PodcastChapter
 }
 
 // playbackProgressCache keeps the rendered progress bar until its visible
@@ -253,15 +264,26 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 	case tea.MouseMotionMsg:
 		p.controlHover = p.controlAt(msg.X, msg.Y)
 		p.buttonHovered = p.controlHover == controlClose
+		previousProgressHover := p.progressHover
 		p.progressHover = -1
 		if p.progressAt(msg.X, msg.Y) {
 			p.progressHover = msg.X - p.progressBar.x
+		}
+		if p.progressHover >= 0 || previousProgressHover >= 0 {
+			p.progressGeneration++
 		}
 		pointer := "default"
 		if p.controlHover >= 0 || p.progressHover >= 0 && !p.playbackLocked() && (p.deps.Seek != nil || p.deps.SeekChapter != nil) {
 			pointer = "pointer"
 		}
-		return p, a.SetMousePointer(pointer)
+		cmds := []tea.Cmd{a.SetMousePointer(pointer)}
+		if expire := p.progressHoverExpireCmd(); expire != nil {
+			cmds = append(cmds, expire)
+		}
+		if len(cmds) == 1 {
+			return p, cmds[0]
+		}
+		return p, tea.Batch(cmds...)
 	case tea.MouseWheelMsg:
 		delta := 0
 		switch msg.Button {
@@ -291,6 +313,11 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 				return p, tea.Batch(p.nextTick(), p.syncPalette())
 			}
 		}
+	case playbackProgressHoverExpiredMsg:
+		if msg.page == p {
+			p.expireProgressHover(msg.generation)
+		}
+		return p, nil
 	case tea.WindowSizeMsg:
 		p.buttonWidth = 0
 		p.buttonHovered = false
@@ -353,6 +380,28 @@ func (p *Page) animating() bool {
 
 func (p *Page) refreshInterval() time.Duration {
 	return configs.AppConfig.Main.FrameRate.Interval()
+}
+
+// progressHoverExpireCmd resets the preview timer after every pointer motion
+// over the bar. Terminals stop reporting motion when the pointer leaves, so a
+// silent expiry is the only portable way to remove a stale preview.
+func (p *Page) progressHoverExpireCmd() tea.Cmd {
+	if p.progressHover < 0 {
+		return nil
+	}
+	generation := p.progressGeneration
+	return tea.Tick(playbackProgressHoverTTL, func(time.Time) tea.Msg {
+		return playbackProgressHoverExpiredMsg{page: p, generation: generation}
+	})
+}
+
+func (p *Page) expireProgressHover(generation uint64) bool {
+	if generation != p.progressGeneration || p.progressHover < 0 {
+		return false
+	}
+	p.progressHover = -1
+	p.progressGeneration++
+	return true
 }
 
 func (p *Page) collapse(a *model.App) (model.Page, tea.Cmd) {

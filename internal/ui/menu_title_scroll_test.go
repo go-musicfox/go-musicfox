@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
+	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -38,6 +39,10 @@ func menuTitleTimer(t *testing.T, cmd tea.Cmd) tea.Cmd {
 }
 
 func TestMenuLongTitlesScrollWithoutPlayback(t *testing.T) {
+	previous := symbol.Current()
+	symbol.Activate(symbol.Default(symbol.Unicode))
+	t.Cleanup(func() { symbol.Activate(previous) })
+
 	for _, centered := range []bool{false, true} {
 		for _, width := range []int{44, 130} {
 			for _, title := range []string{
@@ -104,6 +109,23 @@ func TestMenuLongTitlesScrollWithoutPlayback(t *testing.T) {
 					}
 					if !seenTail {
 						t.Fatalf("title suffix %q never becomes visible", tail)
+					}
+					separator := symbol.Get(symbol.Separator)
+					if separator == "" {
+						t.Fatal("separator symbol is empty")
+					}
+					seenSeparator := strings.Contains(afterRow, separator)
+					for step := 0; step < 200 && !seenSeparator; step++ {
+						app.Update(tick)
+						for _, line := range strings.Split(ansi.Strip(app.View().Content), "\n") {
+							if strings.Contains(line, "0. ") && strings.Contains(line, separator) {
+								seenSeparator = true
+								break
+							}
+						}
+					}
+					if !seenSeparator {
+						t.Fatalf("title wrap separator %q never becomes visible", separator)
 					}
 					// A resize must replace the scrolling budget, not retain the old row.
 					app.Update(tea.WindowSizeMsg{Width: 32, Height: 20})
