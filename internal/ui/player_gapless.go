@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -107,6 +108,7 @@ func (p *Player) commitGaplessTransition(transition player.GaplessTransition) {
 	p.LocatePlayingSong()
 	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
 	p.updateDesktopLyrics()
+	p.recordPlaybackControl(keybindings.OpNext)
 	p.netease.Rerender(false)
 	go notify.Notify(notify.NotifyContent{
 		Title:     "正在播放: " + song.Name,

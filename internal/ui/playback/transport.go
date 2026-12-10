@@ -42,48 +42,53 @@ func (p *Page) controlKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		if !p.likeVisible() {
 			return true, nil
 		}
-		return true, tea.Batch(p.flashControl(controlLike), p.toggleLike())
+		return true, p.toggleLike()
 	case keybindings.OpPlayOrToggle, keybindings.OpToggle,
 		keybindings.OpPrevious, keybindings.OpNext,
 		keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s,
 		keybindings.OpSeekForward5s, keybindings.OpSeekForward10s,
 		keybindings.OpVolumeDown, keybindings.OpVolumeUp, keybindings.OpSwitchPlayMode:
 		p.performPlaybackControl(op)
-		return true, p.flashForOperation(op)
+		return true, nil
 	}
 	return false, nil
 }
 
-// flashForOperation highlights the control a keyboard operation acts on.
-// Seeks, volume and mode changes have no matching button.
-func (p *Page) flashForOperation(op keybindings.OperateType) tea.Cmd {
-	if p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked() {
-		return nil
-	}
-	index := -1
-	switch op {
-	case keybindings.OpPlayOrToggle, keybindings.OpToggle:
-		index = controlToggle
-	case keybindings.OpPrevious:
-		index = controlPrevious
-	case keybindings.OpNext:
-		index = controlNext
-	}
-	return p.flashControl(index)
-}
-
-// flashControl briefly renders the control as hovered so keyboard input gets
-// the same visible response as a pointer.
+// flashControl gives every business operation the same transient feedback.
 func (p *Page) flashControl(index int) tea.Cmd {
 	if index < 0 || index >= len(p.controlButtons) {
 		return nil
 	}
-	p.controlFlash = index
-	p.flashToken++
-	token := p.flashToken
+	p.controlFlashes[index] = true
+	p.flashTokens[index]++
+	token := p.flashTokens[index]
 	return tea.Tick(playbackControlFlashDuration, func(time.Time) tea.Msg {
-		return playbackControlFlashMsg{page: p, token: token}
+		return playbackControlFlashMsg{page: p, index: index, token: token}
 	})
+}
+
+func (p *Page) syncControlActivity() tea.Cmd {
+	sequence := p.activitySeen
+	if p.deps.Activity != nil {
+		sequence = p.deps.Activity.Snapshot()
+	}
+	var cmds []tea.Cmd
+	if p.state != nil {
+		state, song := p.state.State(), p.state.CurSong().Id
+		if song == p.observedSong && state != p.observedState &&
+			(state == types.Playing || state == types.Paused) && sequence[controlToggle] == p.activitySeen[controlToggle] {
+			// Backends can receive controls outside the application's methods.
+			cmds = append(cmds, p.flashControl(controlToggle))
+		}
+		p.observedState, p.observedSong = state, song
+	}
+	for index, count := range sequence {
+		if count != p.activitySeen[index] {
+			cmds = append(cmds, p.flashControl(index))
+		}
+	}
+	p.activitySeen = sequence
+	return tea.Batch(cmds...)
 }
 
 func (p *Page) performPlaybackControl(op keybindings.OperateType) {
@@ -148,6 +153,24 @@ func (p *Page) controlAt(x, y int) int {
 	return -1
 }
 
+func (p *Page) playbackLocked() bool {
+	return p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked()
+}
+
+func (p *Page) progressAt(x, y int) bool {
+	b := p.progressBar
+	if p.state == nil || !configs.AppConfig.Main.PlaybackPage.ShowProgress || b.width <= 0 || b.y < 0 || y != b.y || x < b.x || x >= b.x+b.width {
+		return false
+	}
+	if p.deps.WindowSize != nil {
+		if width, height := p.deps.WindowSize(); width != p.progressWidth || height != p.progressHeight {
+			return false
+		}
+	}
+	song := p.state.CurSong()
+	return song.Id != 0 && song.Id == p.progressSongID && song.Duration >= time.Second && song.Duration == p.progressDuration
+}
+
 func (p *Page) controlsView(width int) string {
 	p.controlButtons = [5]playbackControlButton{}
 	icons := [5]symbol.Key{symbol.Favorite, symbol.Previous, symbol.Pause, symbol.Next, symbol.Close}
@@ -164,7 +187,7 @@ func (p *Page) controlsView(width int) string {
 		if label == "" {
 			continue
 		}
-		highlight := p.controlHover == i || p.controlFlash == i
+		highlight := p.controlHover == i || p.controlFlashes[i]
 		switch {
 		case i == controlLike:
 			buttons[i] = likeButton(label, liked, p.buttonFocused && p.controlFocus == i, highlight)

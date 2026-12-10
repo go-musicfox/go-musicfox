@@ -423,10 +423,13 @@ func assertPlaybackPageDimensions(t *testing.T, view string, width, height int) 
 
 type playbackTransportAudio struct {
 	player.Player
-	status  types.State
-	volume  int
-	toggles int
-	passed  time.Duration
+	status    types.State
+	volume    int
+	toggles   int
+	passed    time.Duration
+	music     player.URLMusic
+	seekCalls int
+	resumes   int
 }
 
 func (e *playbackTransportAudio) State() types.State { return e.status }
@@ -445,7 +448,9 @@ func (e *playbackTransportAudio) Volume() int               { return e.volume }
 func (e *playbackTransportAudio) UpVolume()                 { e.volume++ }
 func (e *playbackTransportAudio) DownVolume()               { e.volume-- }
 
-func (e *playbackTransportAudio) Seek(d time.Duration) { e.passed = d }
+func (e *playbackTransportAudio) Seek(d time.Duration)      { e.passed = d; e.seekCalls++ }
+func (e *playbackTransportAudio) CurMusic() player.URLMusic { return e.music }
+func (e *playbackTransportAudio) Resume()                   { e.status = types.Playing; e.resumes++ }
 
 type playbackTransportRemote struct {
 	info remote_control.PlayingInfo
@@ -554,6 +559,172 @@ func TestPlaybackTransportMultiroomReadOnly(t *testing.T) {
 	_, n, engine := newMultiroomControlTestApp(t)
 	for _, op := range []keybindings.OperateType{keybindings.OpToggle, keybindings.OpPlayOrToggle, keybindings.OpPrevious, keybindings.OpNext, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s, keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSwitchPlayMode} {
 		n.controlPlaybackPage(op)
+	}
+	assertMultiroomQueueUnchanged(t, n, engine)
+}
+
+func TestPlaybackProgressSeekMatchesMainPage(t *testing.T) {
+	root := os.Getenv("MUSICFOX_PROGRESS_TEST_ROOT")
+	if root == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestPlaybackProgressSeekMatchesMainPage$", "-test.v")
+		cmd.Env = append(os.Environ(), "MUSICFOX_PROGRESS_TEST_ROOT="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("progress integration failed: %v\n%s", err, out)
+		}
+		return
+	}
+	apputils.SetupPureRoot(root)
+	storage.DBManager = &storage.LocalDBManager{}
+	if _, err := storage.DBManager.GetDBFromCache(storage.PlayerSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, caller := range []string{"main", "playback"} {
+		for _, scenario := range []string{"playing", "paused", "first cell", "last cell", "unknown duration", "negative duration", "subsecond duration", "no song", "before bar", "after bar", "wrong row", "right button"} {
+			t.Run(caller+"/"+scenario, func(t *testing.T) {
+				a, n := newFormPageTestApp(t)
+				configs.AppConfig.Main.PlaybackPage = configs.PlaybackPageConfig{Enable: true, ShowProgress: true}
+				configs.AppConfig.Theme.Progress = configs.ProgressConfig{
+					FullChar: "~", FullCharWhenFirst: "~", FullCharWhenLast: "~", LastFullChar: "~",
+					EmptyChar: "~", EmptyCharWhenFirst: "~", EmptyCharWhenLast: "~", FirstEmptyChar: "~",
+				}
+				song := structs.Song{Id: 1, Name: "Seek fixture", Duration: 181500 * time.Millisecond}
+				engine := &playbackTransportAudio{status: types.Playing, passed: 17 * time.Second, music: player.URLMusic{Song: song}}
+				n.lyricService = lyric.NewService(nil, false, 0, false)
+				queue := playlist.NewPlaylistManager()
+				if err := queue.Initialize(0, []structs.Song{song}); err != nil {
+					t.Fatal(err)
+				}
+				remote := &playbackTransportRemote{}
+				n.player = &Player{netease: n, Player: engine, playlistManager: queue, lyricService: n.lyricService, stateHandler: remote}
+				p := n.playbackPage(a.MustMain())
+				left, row, width := 0, a.MustMain().EffectiveWindowHeight(a)-1, a.WindowWidth()-ProgressTimeDisplayWidth
+				if caller == "playback" {
+					found := false
+					for y, line := range strings.Split(ansi.Strip(p.View(a)), "\n") {
+						if first := strings.Index(line, "~"); first >= 0 {
+							left, row, width = ansi.StringWidth(line[:first]), y, strings.LastIndex(line, "~")-first+1
+							found = true
+						}
+					}
+					if !found {
+						t.Fatal("playback progress bar missing")
+					}
+				}
+				offset := width / 2
+				click := tea.MouseClickMsg{X: left + offset, Y: row, Button: tea.MouseLeft}
+				wantSeek := true
+				switch scenario {
+				case "paused":
+					engine.status = types.Paused
+				case "first cell":
+					offset = 0
+					click.X = left
+				case "last cell":
+					offset = width - 1
+					click.X = left + offset
+				case "unknown duration":
+					engine.music.Duration = 0
+					wantSeek = false
+				case "negative duration":
+					engine.music.Duration = -time.Second
+					wantSeek = false
+				case "subsecond duration":
+					engine.music.Duration = time.Second - 1
+					wantSeek = false
+				case "no song":
+					engine.music.Id = 0
+					wantSeek = false
+				case "before bar":
+					click.X = left - 1
+					wantSeek = false
+				case "after bar":
+					click.X = left + width
+					wantSeek = false
+				case "wrong row":
+					click.Y--
+					wantSeek = false
+				case "right button":
+					click.Button = tea.MouseRight
+					wantSeek = false
+				}
+				if caller == "main" {
+					h := &EventHandler{netease: n}
+					_, next, cmd := h.handleProgressBarSeek(click, a, a.MustMain())
+					if next != a.MustMain() || (cmd != nil) != wantSeek {
+						t.Fatal("main seek returned incorrect page or redraw")
+					}
+				} else {
+					next, _ := p.Update(click, a)
+					if next != p {
+						t.Fatal("seek left playback page")
+					}
+				}
+				if !wantSeek {
+					if engine.seekCalls != 0 || engine.resumes != 0 || engine.passed != 17*time.Second {
+						t.Fatal("invalid seek reached backend")
+					}
+					return
+				}
+				want := time.Duration(float64(offset)*song.Duration.Seconds()/float64(width)) * time.Second
+				if engine.seekCalls != 1 || engine.passed != want || remote.seek != want || remote.info.PassedDuration != want {
+					t.Fatalf("seek position: backend=%v remote=%v info=%v want=%v", engine.passed, remote.seek, remote.info.PassedDuration, want)
+				}
+				wantResumes := 0
+				if scenario == "paused" {
+					wantResumes = 1
+				}
+				if engine.status != types.Playing || engine.resumes != wantResumes {
+					t.Fatal("seek did not preserve playing state or resume paused playback")
+				}
+				clock := fmt.Sprintf("%02d:%02d / 03:01", int(want/time.Second)/60, int(want/time.Second)%60)
+				if view := ansi.Strip(p.View(a)); !strings.Contains(view, clock) {
+					t.Fatalf("seeked time missing from rendered page: want %q", clock)
+				}
+			})
+		}
+	}
+}
+
+func TestPlaybackProgressSeekRejectsMissingPlayerAndWidth(t *testing.T) {
+	n := &Netease{}
+	if n.seekPlaybackProgress(0, 80) {
+		t.Fatal("seek succeeded without a player")
+	}
+	n.player = &Player{}
+	for _, point := range [][2]int{{0, 80}, {0, 0}, {0, -1}, {-1, 80}, {80, 80}} {
+		if n.seekPlaybackProgress(point[0], point[1]) {
+			t.Fatalf("seek succeeded with unavailable player or invalid dimensions: %v", point)
+		}
+	}
+}
+
+func TestPlaybackProgressSeekMultiroomReadOnly(t *testing.T) {
+	a, n, engine := newMultiroomControlTestApp(t)
+	if n.seekPlaybackProgress(10, 80) {
+		t.Fatal("multiroom seek reported success")
+	}
+	configs.AppConfig.Main.PlaybackPage = configs.PlaybackPageConfig{Enable: true, ShowProgress: true}
+	configs.AppConfig.Theme.Progress = configs.ProgressConfig{
+		FullChar: "~", FullCharWhenFirst: "~", FullCharWhenLast: "~", LastFullChar: "~",
+		EmptyChar: "~", EmptyCharWhenFirst: "~", EmptyCharWhenLast: "~", FirstEmptyChar: "~",
+	}
+	engine.music.Duration = time.Minute
+	songs := n.player.Playlist()
+	songs[0].Duration = engine.music.Duration
+	if err := n.player.playlistManager.Initialize(0, songs); err != nil {
+		t.Fatal(err)
+	}
+	p := n.playbackPage(a.MustMain())
+	view := strings.Split(ansi.Strip(p.View(a)), "\n")
+	found := false
+	for y, line := range view {
+		if first := strings.Index(line, "~"); first >= 0 {
+			p.Update(tea.MouseClickMsg{X: ansi.StringWidth(line[:first]), Y: y, Button: tea.MouseLeft}, a)
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("multiroom fixture did not render its progress bar")
 	}
 	assertMultiroomQueueUnchanged(t, n, engine)
 }

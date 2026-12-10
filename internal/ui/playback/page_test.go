@@ -317,9 +317,9 @@ func TestPlaybackPageQuitAndPauseReturn(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("page initialization did not schedule its independent refresh")
 	}
-	next, duplicate := p.Update(p.Msg(), app)
-	if next != p || duplicate != nil {
-		t.Fatal("player refresh duplicated the independent animation timer")
+	next, feedback := p.Update(p.Msg(), app)
+	if next != p || feedback == nil || !p.controlFlashes[controlToggle] {
+		t.Fatal("resuming did not provide playback feedback")
 	}
 	if _, duplicate := p.Update(app.MustMain().Msg(), app); duplicate != nil {
 		t.Fatal("background rerender started a duplicate animation timer")

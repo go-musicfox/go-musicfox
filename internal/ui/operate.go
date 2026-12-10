@@ -15,6 +15,7 @@ import (
 	"github.com/buger/jsonparser"
 	"github.com/go-musicfox/go-musicfox/internal/composer"
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
@@ -180,6 +181,9 @@ func likeSong(n *Netease, isLike bool, isSelected bool) model.Page {
 
 		go func() {
 			likelist.RefreshLikeList(n.user.UserId)
+			if n.player.CurSong().Id == song.Id {
+				n.player.recordPlaybackControl(keybindings.OpLikePlayingSong)
+			}
 			n.Rerender(false)
 		}()
 

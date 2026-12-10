@@ -8,6 +8,7 @@ import (
 	"github.com/buger/jsonparser"
 	"github.com/go-musicfox/netease-music/service"
 
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/remote_control"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/likelist"
@@ -143,6 +144,7 @@ func (p *Player) setNowPlayingLiked(isLike bool) {
 	// Refresh like list and update NowPlaying
 	likelist.RefreshLikeList(user.UserId)
 	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	p.recordPlaybackControl(keybindings.OpLikePlayingSong)
 
 	// Send notification
 	title := "已添加到我喜欢的歌曲"

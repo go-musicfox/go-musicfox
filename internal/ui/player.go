@@ -13,6 +13,7 @@ import (
 	"github.com/go-musicfox/netease-music/service"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 	neteaseapi "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/player"
@@ -98,7 +99,8 @@ type Player struct {
 	gaplessLoading  bool
 	gaplessTriedFor int64
 
-	renderTicker *tickerByPlayer // renderTicker 用于渲染
+	renderTicker    *tickerByPlayer // renderTicker 用于渲染
+	controlActivity playbackpage.ControlActivity
 
 	// mprisPosThrottle 限制 MPRIS Position 属性更新频率：每个时间 tick 都
 	// 广播会以 UI 帧率灌满 DBus 会话总线（60fps 时 60 次/秒）。
@@ -290,7 +292,7 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	_ = table.SetByKVModel(storage.PlayerSnapshot{}, storage.NewPlayerSnapshot(p.CurSongIndex(), p.Playlist(), p.playlistUpdateAt))
 
 	p.LocatePlayingSong()
-	p.Pause()
+	p.Player.Pause()
 	url, musicType, err := p.getPlayInfo(song)
 
 	var skip bool
@@ -327,6 +329,11 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		Song: song,
 		Type: player.SongTypeMapping[musicType],
 	})
+	if direction == DurationPrev {
+		p.recordPlaybackControl(keybindings.OpPrevious)
+	} else {
+		p.recordPlaybackControl(keybindings.OpNext)
+	}
 	slog.Info("Start play song", slog.String("url", url), slog.String("type", musicType), slog.Any("song", song))
 
 	// 上报开始播放（直播流使用合成负数 ID，不上报）
@@ -456,7 +463,7 @@ func (p *Player) PreviousSong(manual bool) {
 	}
 
 	if song, err := p.playlistManager.PreviousSong(manual); err == nil {
-		p.PlaySong(song, DurationNext)
+		p.PlaySong(song, DurationPrev)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/symbol"
-	"github.com/anhoder/foxful-cli/util"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -38,25 +37,18 @@ func themeButtonHoverView(text string, navigate bool) string {
 	return style.CurrentStyleSet().Button.Underline(navigate).Render(text)
 }
 
-// likeButton renders the heart with the playbar's liked/unliked colors, or the
-// primary hover color, while following the rest of the playback controls.
+// likeButton shares the transport's idle and active styles; only a liked heart
+// uses a semantic color while idle, independent of the cover palette.
 func likeButton(text string, liked, focused, hovered bool) string {
-	colors := configs.GetCurrentAppColors()
-	var fg color.Color
-	switch {
-	case hovered:
-		fg = configs.SafeGetForegroundColor(colors.PlaybarHover, util.GetPrimaryColor())
-	case liked:
-		fg = configs.SafeGetForeground(colors.PlaybarHeartLiked, configs.PlaybarHeartLikedColor)
-	default:
-		fg = configs.SafeGetForeground(colors.PlaybarHeartUnliked, configs.PlaybarHeartUnlikedColor)
-	}
 	ss := style.CurrentStyleSet()
 	buttonStyle := ss.ButtonBlurred
 	if focused || hovered {
 		buttonStyle = ss.Button
+	} else if liked {
+		colors := configs.GetCurrentAppColors()
+		buttonStyle = buttonStyle.Foreground(configs.SafeGetForeground(colors.PlaybarHeartLiked, configs.PlaybarHeartLikedColor))
 	}
-	return buttonStyle.Foreground(fg).Render(text)
+	return buttonStyle.Render(text)
 }
 
 func lyricInactiveColor() color.Color {

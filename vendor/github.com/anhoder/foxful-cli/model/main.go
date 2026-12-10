@@ -665,7 +665,15 @@ func (m *Main) View(a *App) string {
 	} else {
 		content = body
 	}
-	return renderAppBackground(content, w, ss.AppBackground, a.appBackgroundExclusion)
+	content = renderAppBackground(content, w, ss.AppBackground, a.appBackgroundExclusion)
+	if !a.HasPopup() {
+		for _, component := range m.components {
+			if overlay, ok := component.(OverlayComponent); ok {
+				content = overlay.Overlay(content, a, m)
+			}
+		}
+	}
+	return content
 }
 
 // renderAppBackground fills the frame with the app background. Rewritten to

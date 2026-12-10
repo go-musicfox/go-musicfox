@@ -68,6 +68,7 @@ type Netease struct {
 	trackManager *track.Manager
 
 	playbarHoveredElement PlaybarElement
+	podcastProgress       podcastProgressCache
 
 	windowTitle                           *windowTitleController
 	playbackIdle                          playbackIdleState

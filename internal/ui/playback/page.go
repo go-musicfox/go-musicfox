@@ -22,6 +22,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/internal/ui/chapterbar"
 )
 
 const PageType model.PageType = "playback"
@@ -35,6 +36,7 @@ type playbackTickMsg struct {
 }
 type playbackControlFlashMsg struct {
 	page  *Page
+	index int
 	token uint64
 }
 
@@ -62,8 +64,11 @@ type Page struct {
 	controlKeys    map[string]keybindings.OperateType
 	controlFocus   int
 	controlHover   int
-	controlFlash   int
-	flashToken     uint64
+	controlFlashes [5]bool
+	flashTokens    [5]uint64
+	activitySeen   [4]uint64
+	observedState  types.State
+	observedSong   int64
 	lyricScroll    playbackLyricScroll
 
 	// Per-frame memoization: PassedTime crosses cgo on the osx engine and is
@@ -73,6 +78,13 @@ type Page struct {
 	rendering        bool
 	frameSize        int
 	progress         playbackProgressCache
+	progressBar      playbackProgressRegion
+	progressHover    int
+	progressSongID   int64
+	progressDuration time.Duration
+	progressWidth    int
+	progressHeight   int
+	progressChapters []structs.PodcastChapter
 }
 
 // playbackProgressCache keeps the rendered progress bar until its visible
@@ -80,6 +92,7 @@ type Page struct {
 type playbackProgressCache struct {
 	text     string
 	songID   int64
+	duration time.Duration
 	second   int64
 	filled   int
 	width    int
@@ -87,6 +100,8 @@ type playbackProgressCache struct {
 	accent   color.RGBA
 	valid    bool
 }
+
+type playbackProgressRegion struct{ x, y, width int }
 
 type State interface {
 	CurSong() structs.Song
@@ -120,8 +135,12 @@ type Dependencies struct {
 	Visualizer     Visualizer
 	RenderLyrics   func(count int, passedMs int64) []string
 	Control        func(keybindings.OperateType)
+	Seek           func(offset, width int) bool
+	Chapters       func(structs.Song) []structs.PodcastChapter
+	SeekChapter    func(time.Duration) bool
 	Liked          func(songID int64) bool
 	ToggleLike     func(songID int64) tea.Cmd
+	Activity       *ControlActivity
 	PlaybackLocked func() bool
 	OnCollapse     func()
 	CellSize       func() (int, int)
@@ -143,16 +162,24 @@ type lyricRenderState struct {
 }
 
 func New(deps Dependencies, back model.Page) *Page {
-	return &Page{
-		back:         back,
-		state:        deps.State,
-		lyrics:       &lyricRenderState{lyricService: deps.Lyrics},
-		cover:        deps.Cover,
-		deps:         deps,
-		controlFocus: controlClose,
-		controlHover: -1,
-		controlFlash: -1,
+	p := &Page{
+		back:          back,
+		state:         deps.State,
+		lyrics:        &lyricRenderState{lyricService: deps.Lyrics},
+		cover:         deps.Cover,
+		deps:          deps,
+		controlFocus:  controlClose,
+		controlHover:  -1,
+		progressHover: -1,
 	}
+	if deps.Activity != nil {
+		p.activitySeen = deps.Activity.Snapshot()
+	}
+	if deps.State != nil {
+		p.observedState = deps.State.State()
+		p.observedSong = deps.State.CurSong().Id
+	}
+	return p
 }
 
 // Close cancels palette work belonging to this page visit.
@@ -182,7 +209,11 @@ func (p *Page) Init(_ *model.App) tea.Cmd {
 
 func (*Page) IgnoreQuitKeyMsg(tea.KeyMsg) bool { return false }
 
-func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
+func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) {
+	if tick, ok := msg.(playbackTickMsg); ok && (tick.page != p || tick.generation != p.generation) {
+		return p, nil
+	}
+	defer func() { cmd = tea.Batch(cmd, p.syncControlActivity()) }()
 	switch msg := msg.(type) {
 	case playbackPaletteMsg:
 		p.applyPalette(msg)
@@ -220,8 +251,12 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 	case tea.MouseMotionMsg:
 		p.controlHover = p.controlAt(msg.X, msg.Y)
 		p.buttonHovered = p.controlHover == controlClose
+		p.progressHover = -1
+		if p.progressAt(msg.X, msg.Y) {
+			p.progressHover = msg.X - p.progressBar.x
+		}
 		pointer := "default"
-		if p.controlHover >= 0 {
+		if p.controlHover >= 0 || p.progressHover >= 0 && !p.playbackLocked() && (p.deps.Seek != nil || p.deps.SeekChapter != nil) {
 			pointer = "pointer"
 		}
 		return p, a.SetMousePointer(pointer)
@@ -244,24 +279,34 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		if index := p.controlAt(msg.X, msg.Y); msg.Button == tea.MouseLeft && index >= 0 {
 			return p.activateControl(index, a)
 		}
+		if msg.Button == tea.MouseLeft && p.progressAt(msg.X, msg.Y) && !p.playbackLocked() {
+			offset := msg.X - p.progressBar.x
+			if start, marker := chapterbar.Target(offset, p.progressBar.width, p.progressDuration, p.progressChapters); marker {
+				if p.deps.SeekChapter != nil && p.deps.SeekChapter(start) {
+					return p, tea.Batch(p.nextTick(), p.syncPalette())
+				}
+			} else if p.deps.Seek != nil && p.deps.Seek(offset, p.progressBar.width) {
+				return p, tea.Batch(p.nextTick(), p.syncPalette())
+			}
+		}
 	case tea.WindowSizeMsg:
 		p.buttonWidth = 0
 		p.buttonHovered = false
 		p.controlButtons = [5]playbackControlButton{}
 		p.controlHover = -1
+		p.progressBar = playbackProgressRegion{y: -1}
+		p.progressHover = -1
+		p.progressChapters = nil
 		return p, tea.Batch(p.nextTick(), tea.Raw(ansi.WindowOp(16)))
 	case uv.CellSizeEvent:
 		if msg.Width > 0 && msg.Height > 0 {
 			p.deps.SetCellSize(msg.Width, msg.Height)
 		}
 	case playbackTickMsg:
-		if msg.page != p || msg.generation != p.generation {
-			return p, nil
-		}
 		p.tickPending = false
 	case playbackControlFlashMsg:
-		if msg.page == p && msg.token == p.flashToken {
-			p.controlFlash = -1
+		if msg.page == p && msg.index >= 0 && msg.index < len(p.flashTokens) && msg.token == p.flashTokens[msg.index] {
+			p.controlFlashes[msg.index] = false
 		}
 	case playbackRefreshMsg:
 		if msg.page != p {
@@ -313,6 +358,9 @@ func (p *Page) collapse(a *model.App) (model.Page, tea.Cmd) {
 	p.tickPending = false
 	p.cancelPalette()
 	p.lyricScroll = playbackLyricScroll{}
+	p.progressHover = -1
+	p.progressBar = playbackProgressRegion{y: -1}
+	p.progressChapters = nil
 	if p.deps.OnCollapse != nil {
 		p.deps.OnCollapse()
 	}
@@ -343,10 +391,14 @@ func (p *Page) View(a *model.App) string {
 	}()
 	p.buttonWidth = 0
 	p.controlButtons = [5]playbackControlButton{}
+	previousProgress := p.progressBar
+	p.progressChapters = nil
+	p.progressBar = playbackProgressRegion{y: -1}
 	if p.state != nil && p.lyricScroll.songID != p.state.CurSong().Id {
 		p.lyricScroll = playbackLyricScroll{}
 	}
 	if width <= 0 || height <= 0 {
+		p.progressHover = -1
 		if p.cover != nil {
 			p.cover.HideIfVisible()
 		}
@@ -365,6 +417,7 @@ func (p *Page) View(a *model.App) string {
 	countdownLine := -1
 	lyricStart := -1
 	controlsLine := -1
+	progressLine := -1
 	controlBar := p.controlsView(contentWidth)
 	if controlBar != "" {
 		for i := range p.controlButtons {
@@ -503,6 +556,7 @@ func (p *Page) View(a *model.App) string {
 			if controlBar != "" {
 				lines = append(lines, "")
 			}
+			progressLine = len(lines)
 			lines = append(lines, p.progressLine(contentWidth))
 		}
 	}
@@ -572,6 +626,19 @@ func (p *Page) View(a *model.App) string {
 			line = prefix + line
 			lineWidth += prefixWidth
 		}
+		if i == progressLine && progressLine >= 0 && p.progressBar.width > 0 {
+			p.progressBar.x, p.progressBar.y = left, row
+			song := p.state.CurSong()
+			if previousProgress != p.progressBar || p.progressSongID != song.Id || p.progressDuration != song.Duration || p.progressWidth != width || p.progressHeight != height {
+				p.progressHover = -1
+			}
+			p.progressSongID, p.progressDuration = song.Id, song.Duration
+			p.progressWidth, p.progressHeight = width, height
+			if song.Id != 0 && song.Duration >= time.Second && p.deps.Chapters != nil {
+				p.progressChapters = p.deps.Chapters(song)
+				line = chapterbar.Markers(line, p.progressBar.width, song.Duration, p.progressChapters, p.progressHover, p.playbackLocked())
+			}
+		}
 		if breathing && row >= coverTop && row < coverTop+coverRows {
 			writeSpaces(&frame, groupLeft)
 			writeBackgrounded(&frame, p.breathingLine(row-coverTop, coverCols, coverRows), background)
@@ -593,6 +660,13 @@ func (p *Page) View(a *model.App) string {
 	}
 	p.frameSize = frame.Len()
 	view := frame.String()
+	if p.progressBar.y < 0 || p.progressDuration < time.Second || p.progressSongID == 0 {
+		p.progressHover = -1
+	}
+	if p.progressHover >= 0 && !a.HasPopup() {
+		preview := chapterbar.Preview(p.progressBar.width, p.progressDuration, p.progressChapters, p.progressHover, p.playbackLocked())
+		view = chapterbar.Overlay(view, preview, p.progressBar.x+p.progressHover, p.progressBar.y-1, width, height)
+	}
 	if coverCols > 0 {
 		col, row := groupLeft+1, coverTop+1
 		cols, rows := coverCols, coverRows
@@ -703,13 +777,14 @@ func (p *Page) progressLine(width int) string {
 	if barWidth < 4 {
 		return p.accentStyle().Render(times)
 	}
+	p.progressBar.width = barWidth
 	filled := int(float64(barWidth) * float64(passed) / float64(duration))
 	cache := playbackProgressCache{
-		songID: song.Id, second: int64(passed / time.Second), filled: filled,
+		songID: song.Id, duration: duration, second: int64(passed / time.Second), filled: filled,
 		width: width, styleGen: style.StyleGeneration(), accent: playback.RGBA(p.accentColor()),
 	}
-	if p.progress.valid && p.progress.songID == cache.songID && p.progress.second == cache.second &&
-		p.progress.filled == cache.filled && p.progress.width == cache.width &&
+	if p.progress.valid && p.progress.songID == cache.songID && p.progress.duration == cache.duration &&
+		p.progress.second == cache.second && p.progress.filled == cache.filled && p.progress.width == cache.width &&
 		p.progress.styleGen == cache.styleGen && p.progress.accent == cache.accent {
 		return p.progress.text
 	}

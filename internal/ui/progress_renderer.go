@@ -5,16 +5,20 @@ import (
 	"image/color"
 	"math"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/ui/chapterbar"
 )
 
 // ProgressRenderer is a dedicated UI component for rendering the playback progress bar.
@@ -27,20 +31,33 @@ type ProgressRenderer struct {
 	progressRampGen   uint64
 
 	cachedView      string
+	cachedBar       string
+	cachedTail      string
 	cachedLines     int
 	cachedPassedSec int // rounded to seconds
 	cachedDuration  int // total seconds
 	cachedWidth     int
 	cachedStyleGen  uint64
 	cachedSymbolGen uint64
+	cachedSong      int64
+	cachedEpisode   int64
 	cachedLocked    bool
+
+	rendered         bool
+	renderedSong     int64
+	renderedEpisode  int64
+	renderedDuration time.Duration
+	renderedWidth    int
+	renderedHeight   int
+	hoveredOffset    int
 }
 
 // NewProgressRenderer creates a new progress bar renderer component.
 func NewProgressRenderer(netease *Netease, state playerRendererState) *ProgressRenderer {
 	return &ProgressRenderer{
-		netease: netease,
-		state:   state,
+		netease:       netease,
+		state:         state,
+		hoveredOffset: -1,
 	}
 }
 
@@ -65,8 +82,16 @@ func (r *ProgressRenderer) getRenderMode() progressRenderMode {
 // View renders the progress bar component.
 func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, lines int) {
 	song := r.state.CurSong()
+	width := max(0, a.WindowWidth()-ProgressTimeDisplayWidth)
+	height := main.EffectiveWindowHeight(a)
+	if !r.sameGeometry(song, width, height) {
+		r.hoveredOffset = -1
+	}
+	r.rendered = true
+	r.renderedSong, r.renderedEpisode = song.Id, song.DjRadioEpisodeId
+	r.renderedDuration, r.renderedWidth, r.renderedHeight = song.Duration, width, height
 	allDuration := int(song.Duration.Seconds())
-	if allDuration == 0 {
+	if allDuration <= 0 {
 		r.progressRamp = nil
 		return "", 1
 	}
@@ -85,18 +110,14 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	}
 	progress := float64(progressPct) / 100.0
 
-	width := r.netease.WindowWidth() - ProgressTimeDisplayWidth
-	if width < 0 {
-		width = 0
-	}
-
 	// Output caching: skip rebuild when progress has not ticked to the next second.
 	// styleGen guards against replaying stale-colored output after a theme switch.
 	styleGen := style.StyleGeneration()
 	locked := r.netease.localPlaybackLocked()
 	if passedDuration == r.cachedPassedSec && allDuration == r.cachedDuration &&
+		song.Id == r.cachedSong && song.DjRadioEpisodeId == r.cachedEpisode &&
 		width == r.cachedWidth && styleGen == r.cachedStyleGen && r.cachedSymbolGen == symbol.Generation() && locked == r.cachedLocked {
-		return r.cachedView, r.cachedLines
+		return r.chapterView(a, main, song, locked), r.cachedLines
 	}
 
 	fullSize := int(math.Round(float64(width) * progress))
@@ -168,6 +189,9 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	if remainingWidth > 0 {
 		view += appBg.Render(strings.Repeat(" ", remainingWidth))
 	}
+	r.cachedBar = progressView
+	r.cachedTail = view[len(progressView):]
+	view = ansi.Truncate(view, max(0, a.WindowWidth()), "")
 
 	// Store output cache
 	r.cachedView = view
@@ -178,6 +202,62 @@ func (r *ProgressRenderer) View(a *model.App, main *model.Main) (view string, li
 	r.cachedStyleGen = styleGen
 	r.cachedSymbolGen = symbol.Generation()
 	r.cachedLocked = locked
+	r.cachedSong = song.Id
+	r.cachedEpisode = song.DjRadioEpisodeId
 
-	return r.cachedView, r.cachedLines
+	return r.chapterView(a, main, song, locked), r.cachedLines
+}
+
+func (r *ProgressRenderer) sameGeometry(song structs.Song, width, height int) bool {
+	return r.rendered && r.renderedSong == song.Id && r.renderedEpisode == song.DjRadioEpisodeId &&
+		r.renderedDuration == song.Duration && r.renderedWidth == width && r.renderedHeight == height
+}
+
+func (r *ProgressRenderer) validGeometry(a *model.App, main *model.Main) bool {
+	return r != nil && a.CurPage() == main && !a.HasPopup() && a.WindowWidth() > 0 &&
+		main.EffectiveWindowHeight(a) > 0 && r.sameGeometry(r.state.CurSong(),
+		max(0, a.WindowWidth()-ProgressTimeDisplayWidth), main.EffectiveWindowHeight(a))
+}
+
+func (r *ProgressRenderer) hoverOffset(a *model.App, main *model.Main) int {
+	if !r.validGeometry(a, main) {
+		return -1
+	}
+	return r.hoveredOffset
+}
+
+// updateHover keeps preview movement independent of the playback tick and base cache.
+func (r *ProgressRenderer) updateHover(x, y int, a *model.App, main *model.Main) bool {
+	if r == nil {
+		return false
+	}
+	offset := -1
+	if r.validGeometry(a, main) && r.renderedDuration >= time.Second &&
+		x >= 0 && x < r.renderedWidth && y == r.renderedHeight-1 {
+		offset = x
+	}
+	if offset == r.hoveredOffset {
+		return false
+	}
+	r.hoveredOffset = offset
+	return true
+}
+
+func (r *ProgressRenderer) chapterView(a *model.App, main *model.Main, song structs.Song, locked bool) string {
+	chapters := r.netease.podcastProgressChapters(song)
+	if len(chapters) == 0 || r.cachedWidth <= 0 {
+		return r.cachedView
+	}
+	return ansi.Truncate(chapterbar.Markers(r.cachedBar, r.cachedWidth, song.Duration, chapters, r.hoverOffset(a, main), locked)+r.cachedTail, max(0, a.WindowWidth()), "")
+}
+
+// Overlay paints the preview after the app background and outside component flow.
+func (r *ProgressRenderer) Overlay(view string, a *model.App, main *model.Main) string {
+	offset := r.hoverOffset(a, main)
+	if offset < 0 {
+		return view
+	}
+	song := r.state.CurSong()
+	preview := chapterbar.Preview(r.renderedWidth, song.Duration, r.netease.podcastProgressChapters(song), offset, r.netease.localPlaybackLocked())
+	return chapterbar.Overlay(view, preview, offset, r.renderedHeight-2, a.WindowWidth(), a.WindowHeight())
 }

@@ -160,7 +160,7 @@ func TestPlaybackLikeControlTogglesAndReflectsState(t *testing.T) {
 	}
 	p.Update(tea.MouseMotionMsg{X: heart.x, Y: p.buttonY}, a)
 	if view := p.View(a); !strings.Contains(view, likeButton(symbol.Get(symbol.Favorite), false, false, true)) {
-		t.Fatal("hovered heart did not switch to the primary color")
+		t.Fatal("hovered heart did not use the active transport style")
 	}
 	p.Update(tea.MouseMotionMsg{X: 0, Y: 0}, a)
 	p.View(a)
@@ -194,6 +194,6 @@ func TestPlaybackLikeControlTogglesAndReflectsState(t *testing.T) {
 		t.Fatalf("second click did not unlike the song: toggles=%d liked=%t", toggles, liked)
 	}
 	if view := p.View(a); !strings.Contains(view, likeButton(symbol.Get(symbol.Favorite), false, false, false)) {
-		t.Fatal("unliked heart did not return to the unliked color")
+		t.Fatal("unliked heart did not return to the ordinary transport style")
 	}
 }

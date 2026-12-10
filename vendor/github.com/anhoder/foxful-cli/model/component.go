@@ -24,3 +24,10 @@ type Component interface {
 	// render nothing. The lines return value is currently unused.
 	View(a *App, main *Main) (view string, lines int)
 }
+
+// OverlayComponent paints onto the completed main frame without adding layout rows.
+// Overlays are hidden while a popup or context menu is active.
+type OverlayComponent interface {
+	Component
+	Overlay(view string, a *App, main *Main) string
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/internal/ui/chapterbar"
 	"github.com/go-musicfox/go-musicfox/utils/likelist"
 	"github.com/go-musicfox/go-musicfox/utils/mathx"
 )
@@ -574,22 +575,23 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 
 	newHover := PlaybarElementNone
 	needsPointer := false
+	previewChanged := h.netease.progressRenderer.updateHover(mouse.X, mouse.Y, a, main)
 
 	progressBarWidth := a.WindowWidth() - ProgressTimeDisplayWidth
-	if mouse.Y == progressBarRow && mouse.X < progressBarWidth {
+	if a.CurPage() == main && !a.HasPopup() && mouse.Y == progressBarRow && mouse.X >= 0 && mouse.X < progressBarWidth && player.CurSong().Duration >= time.Second {
 		newHover = PlaybarElementProgressBar
-		needsPointer = true
+		needsPointer = !h.netease.localPlaybackLocked() && (h.netease.progressRenderer == nil || h.netease.progressRenderer.validGeometry(a, main))
 	} else if mouse.Y == playModeRow {
 		regions := playbarRegions(player, main.MenuStartColumn(), a.WindowWidth(), main.CenterEverything(), h.netease.localPlaybackLocked())
 		newHover = playbarElementAt(regions, mouse.X)
 		needsPointer = newHover != PlaybarElementNone
 	}
-	if h.netease.localPlaybackLocked() && (newHover == PlaybarElementMode || newHover == PlaybarElementState || newHover == PlaybarElementProgressBar) {
+	if h.netease.localPlaybackLocked() && (newHover == PlaybarElementMode || newHover == PlaybarElementState) {
 		newHover = PlaybarElementNone
 		needsPointer = false
 	}
 
-	if newHover != h.netease.playbarHoveredElement {
+	if newHover != h.netease.playbarHoveredElement || previewChanged {
 		h.netease.playbarHoveredElement = newHover
 		pointer := "default"
 		if needsPointer {
@@ -602,6 +604,9 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 	// 并重新发送 SetMousePointer，否则 foxful-cli 的 mouseMotionHandle 在后续
 	// motion 事件中会因 isOverClickableElement 不识别播放栏而重置指针为 "default"。
 	if newHover != PlaybarElementNone {
+		if !needsPointer {
+			return true, a.SetMousePointer("default")
+		}
 		return true, a.SetMousePointer("pointer")
 	}
 
@@ -609,23 +614,26 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 }
 
 func (h *EventHandler) handleProgressBarSeek(msg tea.MouseMsg, a *model.App, main *model.Main) (bool, model.Page, tea.Cmd) {
-	player := h.netease.player
 	x, y := msg.Mouse().X, msg.Mouse().Y
 	progressBarWidth := a.WindowWidth() - ProgressTimeDisplayWidth
-	if y+1 == main.EffectiveWindowHeight(a) && x+1 <= progressBarWidth {
-		if h.netease.blockLocalPlayback() {
+	if msg.Mouse().Button == tea.MouseLeft && y+1 == main.EffectiveWindowHeight(a) && x >= 0 && x < progressBarWidth {
+		if a.CurPage() != main || a.HasPopup() || (h.netease.progressRenderer != nil && !h.netease.progressRenderer.validGeometry(a, main)) {
 			return true, main, nil
 		}
-		allDuration := int(player.CurMusic().Duration.Seconds())
-		if allDuration == 0 {
+		if h.netease.player == nil {
 			return true, main, nil
 		}
-		duration := float64(x) * player.CurMusic().Duration.Seconds() / float64(progressBarWidth)
-		player.Seek(time.Second * time.Duration(duration))
-		if player.State() != types.Playing {
-			player.Resume()
+		song := h.netease.player.CurSong()
+		if start, ok := chapterbar.Target(x, progressBarWidth, song.Duration, h.netease.podcastProgressChapters(song)); ok {
+			if h.netease.seekPodcastChapter(start) {
+				return true, main, a.Tick(time.Nanosecond)
+			}
+			return true, main, nil
 		}
-		return true, main, a.Tick(time.Nanosecond)
+		if h.netease.seekPlaybackProgress(x, progressBarWidth) {
+			return true, main, a.Tick(time.Nanosecond)
+		}
+		return true, main, nil
 	}
 	return false, main, nil
 }

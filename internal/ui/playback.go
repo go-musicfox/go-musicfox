@@ -26,6 +26,10 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 	if n.coverRenderer != nil {
 		cover = playbackCover{n.coverRenderer}
 	}
+	var activity *playbackpage.ControlActivity
+	if n.player != nil {
+		activity = &n.player.controlActivity
+	}
 	spectrum := &SpectrumRenderer{}
 	spectrogram := &SpectrogramRenderer{nowFn: time.Now}
 	var provider player.SpectrumProvider
@@ -63,8 +67,12 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 			}
 			return lyrics.lyrics
 		},
-		Control: n.controlPlaybackPage,
-		Liked:   likelist.IsLikeSong,
+		Control:     n.controlPlaybackPage,
+		Seek:        n.seekPlaybackProgress,
+		Chapters:    n.podcastProgressChapters,
+		SeekChapter: n.seekPodcastChapter,
+		Liked:       likelist.IsLikeSong,
+		Activity:    activity,
 		ToggleLike: func(songID int64) tea.Cmd {
 			return func() tea.Msg {
 				if n.user == nil || n.user.UserId == 0 {
@@ -178,6 +186,28 @@ func (n *Netease) controlPlaybackPage(op keybindings.OperateType) {
 	case keybindings.OpSwitchPlayMode:
 		p.SwitchMode()
 	}
+}
+
+// seekPlaybackProgress keeps both progress bars on the same whole-second seek
+// contract and resumes paused playback after a successful pointer seek.
+func (n *Netease) seekPlaybackProgress(offset, width int) bool {
+	if width <= 0 || offset < 0 || offset >= width || n.player == nil || n.player.Player == nil {
+		return false
+	}
+	if n.blockLocalPlayback() {
+		return false
+	}
+	p := n.player
+	music := p.CurMusic()
+	if music.Id == 0 || music.Duration < time.Second {
+		return false
+	}
+	seconds := time.Duration(float64(offset) * music.Duration.Seconds() / float64(width))
+	p.Seek(seconds * time.Second)
+	if p.State() != types.Playing {
+		p.Resume()
+	}
+	return true
 }
 
 type playbackIdleState struct {
