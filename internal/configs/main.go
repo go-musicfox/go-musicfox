@@ -1,6 +1,7 @@
 package configs
 
 import (
+	"strings"
 	"time"
 
 	"github.com/anhoder/foxful-cli/symbol"
@@ -71,6 +72,35 @@ type PlaybackPageConfig struct {
 	CoverColors        bool `koanf:"coverColors"`
 	LyricStage         bool `koanf:"lyricStage"`
 	EnergyBreathing    bool `koanf:"energyBreathing"`
+	// EnergyEffect selects the breathing renderer: "ripple" or "spectrum".
+	EnergyEffect string `koanf:"energyEffect"`
+	// EnergyCentroid shifts effect hues between warm low frequencies and cool high frequencies.
+	EnergyCentroid bool `koanf:"energyCentroid"`
+	// EnergyStereo maps left and right channels to the two sides of the ring.
+	EnergyStereo bool `koanf:"energyStereo"`
+	// RippleTrail blends sub-frame ghost samples into the ripple effect.
+	RippleTrail bool `koanf:"rippleTrail"`
+}
+
+const (
+	// PlaybackEnergyEffectRipple draws expanding rounded contours around the cover.
+	PlaybackEnergyEffectRipple = "ripple"
+	// PlaybackEnergyEffectSpectrum arranges recent spectrum frames around the cover.
+	PlaybackEnergyEffectSpectrum = "spectrum"
+	// PlaybackEnergyEffectPulse emits expanding shockwaves on detected onsets.
+	PlaybackEnergyEffectPulse = "pulse"
+)
+
+// EnergyEffectStyle returns the configured energy effect, defaulting to ripples.
+func (c PlaybackPageConfig) EnergyEffectStyle() string {
+	switch strings.ToLower(strings.TrimSpace(c.EnergyEffect)) {
+	case PlaybackEnergyEffectSpectrum:
+		return PlaybackEnergyEffectSpectrum
+	case PlaybackEnergyEffectPulse:
+		return PlaybackEnergyEffectPulse
+	default:
+		return PlaybackEnergyEffectRipple
+	}
 }
 
 // IdleTimeout returns zero when automatic entry is disabled.

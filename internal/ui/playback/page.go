@@ -58,6 +58,8 @@ type Page struct {
 	buttonWidth    int
 	palette        playbackPalette
 	energy         playback.Energy
+	trail          playback.SpectralTrail
+	pulses         playback.PulseState
 	frame          player.SpectrumFrame
 	frameValid     bool
 	controlButtons [5]playbackControlButton
@@ -441,13 +443,46 @@ func (p *Page) View(a *model.App) string {
 		width >= 76 && height >= 16 && p.state.CurSong().PicUrl != "" {
 		coverCols, coverRows = p.coverLayout(width, max(0, contentHeight-footerHeight), breathing)
 	}
+	effect := cfg.EnergyEffectStyle()
 	if breathing && p.state.State() == types.Playing {
+		songID := p.state.CurSong().Id
+		now := time.Now()
 		frame := p.spectrumFrame()
-		p.energy.Advance(frame.Levels[:], time.Now(), p.state.CurSong().Id, configs.AppConfig.Main.FrameRate.Interval())
+		if frame.Stereo {
+			p.energy.AdvanceStereo(frame.Levels[:], frame.LevelsL[:], frame.LevelsR[:], now, songID, configs.AppConfig.Main.FrameRate.Interval())
+		} else {
+			p.energy.Advance(frame.Levels[:], now, songID, configs.AppConfig.Main.FrameRate.Interval())
+		}
+		if effect == configs.PlaybackEnergyEffectSpectrum {
+			p.trail.EnsureSong(songID)
+			if frame.Stereo && cfg.EnergyStereo {
+				p.trail.PushStereo(frame.LevelsL[:], frame.LevelsR[:])
+			} else {
+				p.trail.Push(frame.Levels[:])
+			}
+		} else {
+			p.trail.Reset()
+		}
+		if effect == configs.PlaybackEnergyEffectPulse {
+			p.pulses.EnsureSong(songID)
+			if p.energy.Onset {
+				p.pulses.Spawn(p.energy.Elapsed, p.energy.OnsetStrength)
+			}
+		} else {
+			p.pulses.Reset()
+		}
 	} else if breathing {
 		p.energy.Last = time.Now()
+		switch effect {
+		case configs.PlaybackEnergyEffectSpectrum:
+			p.trail.EnsureSong(p.state.CurSong().Id)
+		case configs.PlaybackEnergyEffectPulse:
+			p.pulses.EnsureSong(p.state.CurSong().Id)
+		}
 	} else {
 		p.energy = playback.Energy{}
+		p.trail.Reset()
+		p.pulses.Reset()
 	}
 	if coverRows == 0 && p.cover != nil {
 		p.cover.HideIfVisible()

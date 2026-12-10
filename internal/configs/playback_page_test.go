@@ -38,7 +38,37 @@ func TestPlaybackPageConfiguration(t *testing.T) {
 			if !got.CoverColors || !got.LyricStage || !got.EnergyBreathing {
 				t.Fatalf("playback effects must default to enabled: %+v", got)
 			}
+			if !got.EnergyCentroid || !got.EnergyStereo || !got.RippleTrail {
+				t.Fatalf("playback enhancements must default to enabled: %+v", got)
+			}
+			if got.EnergyEffectStyle() != PlaybackEnergyEffectRipple {
+				t.Fatalf("energy effect = %q, want ripple", got.EnergyEffectStyle())
+			}
 		})
+	}
+}
+
+func TestPlaybackPageEnergyEffectConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "musicfox.toml")
+	toml := "[main.playbackPage]\nenergyEffect = \" Spectrum \"\n"
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := NewConfigFromTomlFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Main.PlaybackPage.EnergyEffectStyle(); got != PlaybackEnergyEffectSpectrum {
+		t.Fatalf("energy effect = %q, want spectrum", got)
+	}
+	if got := (PlaybackPageConfig{EnergyEffect: " Pulse "}).EnergyEffectStyle(); got != PlaybackEnergyEffectPulse {
+		t.Fatalf("pulse effect resolved to %q", got)
+	}
+	for _, effect := range []string{"", "ripple", "unknown", "  "} {
+		c := PlaybackPageConfig{EnergyEffect: effect}
+		if got := c.EnergyEffectStyle(); got != PlaybackEnergyEffectRipple {
+			t.Errorf("effect %q resolved to %q, want ripple", effect, got)
+		}
 	}
 }
 
@@ -56,6 +86,9 @@ func TestPlaybackPageSwitchConfiguration(t *testing.T) {
 		{"coverColors", func(c PlaybackPageConfig) bool { return c.CoverColors }},
 		{"lyricStage", func(c PlaybackPageConfig) bool { return c.LyricStage }},
 		{"energyBreathing", func(c PlaybackPageConfig) bool { return c.EnergyBreathing }},
+		{"energyCentroid", func(c PlaybackPageConfig) bool { return c.EnergyCentroid }},
+		{"energyStereo", func(c PlaybackPageConfig) bool { return c.EnergyStereo }},
+		{"rippleTrail", func(c PlaybackPageConfig) bool { return c.RippleTrail }},
 	}
 	for _, disabled := range components {
 		t.Run(disabled.key, func(t *testing.T) {

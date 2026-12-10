@@ -49,6 +49,8 @@ type SpectrumFrame struct {
 	LevelsR [SpectrumBandCount]float64
 	PhasesL [SpectrumBandCount]float64
 	PhasesR [SpectrumBandCount]float64
+	// Stereo reports whether LevelsR carries a separate right channel.
+	Stereo bool
 }
 
 // RawSampleFrame holds raw PCM time-domain samples for oscilloscope/vectorscope.
@@ -115,6 +117,9 @@ type PCMAnalyzer struct {
 
 	target    SpectrumFrame // last known target, persists across dry ticks
 	processed uint64
+	// stereo records that the current source delivers a right channel, even
+	// when that channel is momentarily silent.
+	stereo bool
 }
 
 // spectrumAnalysisInterval serves terminal animation and desktop lyrics at their highest rate.
@@ -240,6 +245,7 @@ func (a *PCMAnalyzer) analyzeLatest() {
 		a.avgLevelsL = [SpectrumBandCount]float64{}
 		a.avgLevelsR = [SpectrumBandCount]float64{}
 		a.target = SpectrumFrame{}
+		a.stereo = false
 		a.processed = gen
 	}
 
@@ -296,6 +302,7 @@ func (a *PCMAnalyzer) analyzeLatest() {
 
 	// Right channel FFT
 	if latest.hasStereo {
+		a.stereo = true
 		if configs.AppConfig != nil && configs.AppConfig.Main.Visualizer.IsMono() {
 			// Mono mode: skip right FFT, use left channel for all
 			a.target.LevelsR = a.target.LevelsL
@@ -472,6 +479,7 @@ func (a *PCMAnalyzer) springFrame(target SpectrumFrame) SpectrumFrame {
 		frame.Levels = frame.LevelsL
 		frame.PhasesL = target.PhasesL
 		frame.PhasesR = target.PhasesL
+		frame.Stereo = false
 		return frame
 	}
 
@@ -510,6 +518,7 @@ func (a *PCMAnalyzer) springFrame(target SpectrumFrame) SpectrumFrame {
 	// Pass phases through unchanged (spring doesn't apply to phase).
 	frame.PhasesL = target.PhasesL
 	frame.PhasesR = target.PhasesR
+	frame.Stereo = a.stereo
 
 	return frame
 }

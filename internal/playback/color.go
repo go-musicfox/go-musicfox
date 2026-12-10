@@ -4,6 +4,9 @@ package playback
 
 import (
 	"image/color"
+	"math"
+
+	"github.com/lucasb-eyer/go-colorful"
 )
 
 // SameColor compares color values, including nil colors.
@@ -47,6 +50,18 @@ func RGBA(c color.Color) color.RGBA {
 		B: uint8(b >> 8),
 		A: 255,
 	}
+}
+
+// TemperatureColor shifts a hue toward warm for low centroids and cool for
+// high centroids. Saturation and lightness are kept so contrast stays stable.
+func TemperatureColor(c color.Color, centroid float64) color.RGBA {
+	base, ok := colorful.MakeColor(c)
+	if !ok {
+		return RGBA(c)
+	}
+	hue, saturation, lightness := base.Hsl()
+	hue = math.Mod(hue+(0.5-Clamp(centroid, 0, 1))*36+360, 360)
+	return color.RGBAModel.Convert(colorful.Hsl(hue, saturation, lightness)).(color.RGBA)
 }
 
 // Clamp restricts a value to a range.

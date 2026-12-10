@@ -72,6 +72,14 @@ coverColors = true
 lyricStage = true
 # 是否根据 PCM 音频能量绘制封面呼吸效果，需要开启 showCover 且引擎支持 PCM
 energyBreathing = true
+# 能量呼吸样式：ripple(扩散涟漪，默认), spectrum(频带随时间的径向频谱), pulse(节拍冲击波)
+energyEffect = "ripple"
+# 频谱质心配色：整体色相随低频/高频偏暖或偏冷
+energyCentroid = true
+# 立体声分侧：左右声道分别驱动环带两侧
+energyStereo = true
+# 时间拖尾：仅 ripple 样式在低帧率下叠加子帧残影
+rippleTrail = true
 
 # 实时频谱显示（目前仅支持 osx, beep 播放引擎）
 # 调高 main.frameRate 更丝滑

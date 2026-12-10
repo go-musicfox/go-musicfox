@@ -36,6 +36,9 @@ func TestPCMAnalyzerDetectsSineWave(t *testing.T) {
 			if distance := abs(peakBand - expectedBand); distance > 2 {
 				t.Fatalf("peak band = %d, want near %d", peakBand, expectedBand)
 			}
+			if frame.Stereo {
+				t.Fatal("mono source reported a separate right channel")
+			}
 			return
 		}
 		select {
@@ -133,6 +136,9 @@ func TestPCMAnalyzerStereoSeparatesChannels(t *testing.T) {
 			}
 			if abs(peakR-expectedR) > 2 {
 				t.Fatalf("R peak band = %d, want near %d", peakR, expectedR)
+			}
+			if !frame.Stereo {
+				t.Fatal("separate left and right channels did not set the stereo flag")
 			}
 			return
 		}
