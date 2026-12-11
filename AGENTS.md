@@ -191,7 +191,7 @@ type Player interface {
 
 ### 功能模块
 
-- **歌词**：LRC/YRC 格式，支持 smooth/wave/glow 渲染模式。`lyric.Service` 异步加载歌词并支持取消（新请求作废旧请求，`Stop` 清理状态）；`track.Manager.GetLyric` 用 `singleflight` 合并并发请求。未匹配的云盘歌曲优先获取云盘内嵌歌词，失败回退普通歌词接口。
+- **歌词**：LRC/YRC 格式，支持 smooth/wave/glow 渲染模式。`lyric.Service` 异步加载歌词并支持取消（`BeginSong` 递增 load ID，新请求作废旧请求，`Stop` 清理状态）；`track.Manager.GetLyric` 用 `singleflight` 合并并发请求。未匹配的云盘歌曲优先获取云盘内嵌歌词，失败回退普通歌词接口。
   主界面与播放页的当前长歌词共用 `internal/lyric` 的时间驱动横向视口，按句持续时间和超出宽度调整速度，保留 ANSI 高亮；暂停时静止，定位后重算，前后文仅截断。
 - **播放列表**：列表循环/顺序/单曲循环/随机/无限随机/智能心动模式。随机序由 `internal/playlist` 维护，队列不变时前后切歌在随机序内移动。心动模式可在任意菜单按 `P` 启动，起始歌曲按「我喜欢的音乐」歌单选中项、正在播放的已喜欢歌曲、账号喜欢歌曲 ID 缓存随机选的优先级选取（缓存为空时刷新接口）；仅当起始歌曲正在播放时保留进度并仅替换队列，非播放状态回退为随机喜欢歌曲；未登录时进入登录页并在登录后继续。心动队列耗尽后自动追加下一批推荐并续播，手动切歌同样支持续接。
 - **曲风浏览**：一级菜单「曲风」按两级标签浏览歌曲/歌单/歌手，接口封装在 `internal/netease/style.go`；「曲风推荐」读取账号曲风日推，右键「设置曲风偏好」进入 `StylePreferencePage`（Tabs + `huh.MultiSelect`），通过 `RecommendCategory*`（weapi）保存，未登录不展示配置入口。
@@ -202,7 +202,7 @@ type Player interface {
   主界面与播放页的进度条共享 `internal/ui/chapterbar` 章节标记与悬停预览，分隔符仅在指针悬停进度条时显示，官方章节按当前节目异步加载；普通歌曲以 `/api/song/chorus` 的副歌区间显示单个「副歌」标记，因仅有点位数据不提供悬停提示，点击定位到副歌起点；边界点击定位章节开头，其余位置保留精确定位，未知时长与多人房禁止本地跳转。
 - **歌词增强**：歌曲接口 `/api/song/lyric/v1` 的 `yrc` 驱动逐字渲染，无 YRC 时回退 LRC；播客按节目 ID 请求 `/api/voice/lyric/get`，下载官方带时间戳的口播文本并接入共享歌词链路，无文本时保持空歌词。当前播放歌曲操作菜单提供「歌词摘录」，通过 `SongLyricsMarkAdd` 写入账号歌词本，失败与未登录均有提示；UI 逻辑位于 `internal/ui/lyric_mark.go`。
 - **评论**：歌曲/专辑/歌单右键「查看评论」进入自定义页面 `CommentListPage`，支持顶层分页（推荐/最热/最新）、楼中楼展开与逐页异步加载（同一时刻最多一个请求，失败后停止自动翻页）、点赞、回复、发表、删除（仅自己）、复制与键盘/鼠标操作（hover/单击/双击/右键/滚轮）。根评论经上游 `MarkdownComponent`（Glamour）排版为块级阅读流，正文去除全部终端样式（前景色、背景色、粗体、斜体）后输出纯文本：作者用主色、元信息弱化，点赞右对齐，已点赞的心形用主题红色并支持鼠标点击点赞/取消点赞；头部整行带统一弱色下划线，正文去除 Glamour 固定边距与行尾填充；楼中楼回复使用 tree 风格 `├──` / `└──` 连接符压成单行「作者 回复 @xxx: 内容」，正文同样不带样式，超长时只截断正文并保留作者/回复对象样式，右侧显示点赞数与时间。评论列表与详情页内容超出视口时，阅读列右侧显示垂直滚动条，支持拖动滑块与点击轨道跳转。根评论之间留空行，评论页固定 100 列并居中；选中组用左侧选中色条，hover 用弱色条，色条不延伸至组尾空行；展开楼层后聚焦第一条回复。`v` 或操作弹窗进入 `CommentDetailPage` 查看全文纯文本，作者/时间/点赞在同一行。输入页为 `CommentInputPage`，未登录时先跳转登录。三张评论页标题紧贴顶部状态栏（留 3 行空白），并响应 `WindowSizeMsg`：按新窗口重算居中列、标题行与可视区，清理宽度相关的 Markdown 缓存。展示前统一清洗评论正文、昵称与 IP 中的 ANSI 转义和控制字符，避免用户内容影响终端样式。进入评论页前调用 `coverRenderer.ClearDisplayed()` 清理主界面残留的 Kitty/tmux 封面图。接口封装在 `internal/netease/comment.go`（新 xeapi 写接口失败时回退旧 weapi），数据模型与解析在 `internal/structs/comment.go`。评论页颜色取自 `style.CurrentStyleSet()`；评论正文不使用 Markdown 主题配色。
-- **远程控制**：MPRIS(Linux)、Now Playing(macOS)、System Media(Windows)。macOS 侧 `internal/macdriver` 在框架不可用时静默降级，禁用对应功能而不影响启动。
+- **远程控制**：MPRIS(Linux)、Now Playing(macOS)、System Media(Windows)。切歌时先同步清空歌词归属并立即发送基础元数据，音频起播不等待歌词网络请求；歌词后台加载按递增 load ID 执行 last-request-wins 提交，只有歌词 `CurrentSongID` 与当前歌曲一致时才发送 MPRIS `xesam:asText`，加载完成后立即补发元数据。macOS 侧 `internal/macdriver` 在框架不可用时静默降级，禁用对应功能而不影响启动。
 - **状态栏组件**：`model.DefaultStatusBar.Components` 注入 `StatusBarComponent`；交互组件实现 `InteractiveStatusBarComponent`，悬停组件额外实现 `HoverableStatusBarComponent.UpdateHover`，均使用局部坐标。房间标识与播放位置计数使用统一悬停样式，点击分别进入房间详情与定位当前播放列表。状态栏只负责布局、悬停分发与指针，不持有业务回调。
 - **悬停语义**：颜色沿用所在区域的主题 hover 样式；下划线仅标识左键单击导航到页面、菜单或 URL，原地操作与仅选择的列表行不加下划线。弹窗、右键菜单及通知动作通过 `Navigate` 声明导航语义，不根据回调类型或文案推断；键盘焦点与静态正文排版保持各自语义。
 - **菜单长标题**：foxful-cli 在列表可用宽度内循环滚动超长标题，仅当前选中项与鼠标悬停项滚动，其余项静态截断；索引与选择标记保持固定，支持居中、双列与宽字符；滚动不依赖歌曲播放进度。标题与副标题循环回绕处插入当前符号集的 `Separator`，用于区分文本结尾与开头。

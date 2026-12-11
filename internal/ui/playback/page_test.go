@@ -100,8 +100,11 @@ func loadPlaybackLyrics(t *testing.T, p *Page, data structs.LRCData) {
 	t.Helper()
 	svc := lyric.NewService(playbackPageLyricFetcher{data: data}, true, 0, false)
 	svc.EnableYRC(true)
-	if err := svc.SetSong(context.Background(), p.state.CurSong()); err != nil {
-		t.Fatal(err)
+	song := p.state.CurSong()
+	loadID := svc.BeginSong(song.Id)
+	loaded, err := svc.SetSong(context.Background(), song, loadID)
+	if err != nil || !loaded {
+		t.Fatalf("SetSong() = loaded %v, error %v", loaded, err)
 	}
 	svc.UpdatePosition(p.state.PassedTime())
 	p.lyrics.lyricService = svc

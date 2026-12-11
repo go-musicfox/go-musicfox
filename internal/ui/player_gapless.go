@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"time"
@@ -104,11 +103,19 @@ func (p *Player) commitGaplessTransition(transition player.GaplessTransition) {
 	}
 	p.reporter.ReportEnd(transition.PlayedTime)
 	p.reporter.ReportStart(song)
-	p.lyricService.LoadSong(context.Background(), song)
+	var lyricLoadID uint64
+	if p.lyricService != nil {
+		lyricLoadID = p.lyricService.BeginSong(song.Id)
+	}
 	p.LocatePlayingSong()
-	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	if p.stateHandler != nil {
+		p.updatePlayingInfo()
+	}
 	p.updateDesktopLyrics()
 	p.recordPlaybackControl(keybindings.OpNext)
+	if p.lyricService != nil {
+		p.loadLyrics(song, lyricLoadID)
+	}
 	p.netease.Rerender(false)
 	go notify.Notify(notify.NotifyContent{
 		Title:     "正在播放: " + song.Name,

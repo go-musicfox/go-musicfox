@@ -16,6 +16,24 @@ func (f lyricFetchFunc) GetLyric(ctx context.Context, song structs.Song) (struct
 	return f(ctx, song)
 }
 
+// setSong keeps the synchronous two-argument contract used by these tests:
+// an already-canceled context does not reset lyrics, and a superseded load
+// reports context.Canceled.
+func setSong(s *Service, ctx context.Context, song structs.Song) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	loadID := s.BeginSong(song.Id)
+	loaded, err := s.SetSong(ctx, song, loadID)
+	if err != nil {
+		return err
+	}
+	if !loaded {
+		return context.Canceled
+	}
+	return nil
+}
+
 func awaitLoad(t *testing.T, done <-chan error) error {
 	t.Helper()
 	select {
@@ -36,7 +54,7 @@ func TestStateRemainsResponsiveWhileLoading(t *testing.T) {
 		return structs.LRCData{Original: "[00:00.00]loaded"}, nil
 	}), false, 0, false)
 	done := make(chan error, 1)
-	go func() { done <- s.SetSong(context.Background(), structs.Song{Id: 1}) }()
+	go func() { done <- setSong(s, context.Background(), structs.Song{Id: 1}) }()
 	<-entered
 	responsive := make(chan error, 1)
 	go func() {
@@ -67,11 +85,11 @@ func TestLateLyricsCannotReplaceNewerRequest(t *testing.T) {
 		return structs.LRCData{Original: "[00:00.00]new"}, nil
 	}), false, 0, false)
 	oldDone := make(chan error, 1)
-	go func() { oldDone <- s.SetSong(context.Background(), structs.Song{Id: 1}) }()
+	go func() { oldDone <- setSong(s, context.Background(), structs.Song{Id: 1}) }()
 	<-entered
 	newDone := make(chan error, 1)
 	// Repeat the same song ID: identity alone must not authorize an old result.
-	go func() { newDone <- s.SetSong(context.Background(), structs.Song{Id: 1}) }()
+	go func() { newDone <- setSong(s, context.Background(), structs.Song{Id: 1}) }()
 	if err := awaitLoad(t, newDone); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +114,7 @@ func TestStopCancelsPendingLyrics(t *testing.T) {
 		return structs.LRCData{Original: "[00:00.00]stale"}, nil
 	}), false, 0, false)
 	done := make(chan error, 1)
-	go func() { done <- s.SetSong(context.Background(), structs.Song{Id: 1}) }()
+	go func() { done <- setSong(s, context.Background(), structs.Song{Id: 1}) }()
 	<-entered
 	stopped := make(chan error, 1)
 	go func() { s.Stop(); stopped <- nil }()
@@ -123,7 +141,7 @@ func TestLoadSongResetsSynchronouslyAndUsesCurrentOptions(t *testing.T) {
 		}
 		return structs.LRCData{Original: "[00:00.00]original", Translated: "[00:00.00]translated"}, nil
 	}), false, 0, false)
-	if err := s.SetSong(context.Background(), structs.Song{Id: 1}); err != nil {
+	if err := setSong(s, context.Background(), structs.Song{Id: 1}); err != nil {
 		t.Fatal(err)
 	}
 	s.LoadSong(context.Background(), structs.Song{Id: 2})
@@ -162,12 +180,12 @@ func TestCanceledSongDoesNotResetCurrentLyrics(t *testing.T) {
 	s := NewService(lyricFetchFunc(func(context.Context, structs.Song) (structs.LRCData, error) {
 		return structs.LRCData{Original: "[00:00.00]current"}, nil
 	}), false, 0, false)
-	if err := s.SetSong(context.Background(), structs.Song{Id: 1}); err != nil {
+	if err := setSong(s, context.Background(), structs.Song{Id: 1}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.SetSong(ctx, structs.Song{Id: 2}); !errors.Is(err, context.Canceled) {
+	if err := setSong(s, ctx, structs.Song{Id: 2}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v", err)
 	}
 	s.LoadSong(ctx, structs.Song{Id: 2})
@@ -185,7 +203,7 @@ func TestLoadSongUsesYRCAndFallsBackToLRC(t *testing.T) {
 	})
 	s := NewService(fetcher, false, 0, false)
 	s.EnableYRC(true)
-	if err := s.SetSong(context.Background(), structs.Song{Id: 1}); err != nil {
+	if err := setSong(s, context.Background(), structs.Song{Id: 1}); err != nil {
 		t.Fatal(err)
 	}
 	state := s.State()
@@ -199,7 +217,7 @@ func TestLoadSongUsesYRCAndFallsBackToLRC(t *testing.T) {
 	fallback := NewService(lyricFetchFunc(func(context.Context, structs.Song) (structs.LRCData, error) {
 		return structs.LRCData{Original: "[00:00.50]没有逐字"}, nil
 	}), false, 0, false)
-	if err := fallback.SetSong(context.Background(), structs.Song{Id: 2}); err != nil {
+	if err := setSong(fallback, context.Background(), structs.Song{Id: 2}); err != nil {
 		t.Fatal(err)
 	}
 	state = fallback.State()

@@ -93,6 +93,7 @@ type Player struct {
 		EmitSeeked(time.Duration)
 		Release()
 	}
+	playingInfoMu   sync.Mutex
 	ctrl            chan CtrlSignal
 	gaplessMu       sync.Mutex
 	gaplessPending  int64
@@ -162,7 +163,7 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 			case <-ctx.Done():
 				return
 			case s := <-p.StateChan():
-				p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+				p.updatePlayingInfo()
 				p.updateDesktopLyrics()
 				if s != types.Stopped {
 					p.netease.Rerender(false)
@@ -292,6 +293,15 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	_ = table.SetByKVModel(storage.PlayerSnapshot{}, storage.NewPlayerSnapshot(p.CurSongIndex(), p.Playlist(), p.playlistUpdateAt))
 
 	p.LocatePlayingSong()
+	// Drop the previous song's lyrics before the playable URL resolves so MPRIS
+	// does not keep publishing them during the track change. Players constructed
+	// without a lyric service (tests) leave this untouched.
+	var lyricLoadID uint64
+	if p.lyricService != nil {
+		lyricLoadID = p.lyricService.BeginSong(song.Id)
+	}
+	// Pause the engine directly. Player.Pause also records a toggle highlight,
+	// which a track change should not show.
 	p.Player.Pause()
 	url, musicType, err := p.getPlayInfo(song)
 
@@ -320,10 +330,6 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		return
 	}
 
-	if song.Id > 0 {
-		p.lyricService.LoadSong(context.Background(), song)
-	}
-
 	p.Play(player.URLMusic{
 		URL:  url,
 		Song: song,
@@ -333,6 +339,12 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		p.recordPlaybackControl(keybindings.OpPrevious)
 	} else {
 		p.recordPlaybackControl(keybindings.OpNext)
+	}
+	p.updatePlayingInfo()
+	p.updateDesktopLyrics()
+	// Live streams use a synthetic negative id and have no lyric document.
+	if song.Id > 0 && p.lyricService != nil {
+		p.loadLyrics(song, lyricLoadID)
 	}
 	slog.Info("Start play song", slog.String("url", url), slog.String("type", musicType), slog.Any("song", song))
 
@@ -353,6 +365,21 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	p.playErrCount = 0
 }
 
+func (p *Player) loadLyrics(song structs.Song, loadID uint64) {
+	errorx.Go(func() {
+		loaded, err := p.lyricService.SetSong(context.Background(), song, loadID)
+		if err != nil {
+			slog.Warn("Load lyric failed", slog.Int64("song_id", song.Id), slog.Any("error", err))
+			return
+		}
+		if !loaded || p.CurSong().Id != song.Id {
+			return
+		}
+		p.updatePlayingInfo()
+		p.updateDesktopLyrics()
+	}, true)
+}
+
 func (p *Player) StartPlay() {
 	if index := p.CurSongIndex(); index < 0 || index >= len(p.Playlist()) {
 		return
@@ -367,7 +394,7 @@ func (p *Player) SyncPlayingInfo() {
 	if p.stateHandler == nil {
 		return
 	}
-	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	p.updatePlayingInfo()
 }
 
 func (p *Player) Mode() types.Mode {
@@ -469,7 +496,7 @@ func (p *Player) PreviousSong(manual bool) {
 
 func (p *Player) Seek(duration time.Duration) {
 	p.Player.Seek(duration)
-	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	p.updatePlayingInfo()
 	p.stateHandler.EmitSeeked(duration)
 }
 
@@ -805,7 +832,7 @@ func (p *Player) UpVolume() {
 		_ = table.SetByKVModel(storage.Volume{}, v.Volume())
 	}
 
-	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	p.updatePlayingInfo()
 }
 
 func (p *Player) DownVolume() {
@@ -816,13 +843,13 @@ func (p *Player) DownVolume() {
 		_ = table.SetByKVModel(storage.Volume{}, v.Volume())
 	}
 
-	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	p.updatePlayingInfo()
 }
 
 func (p *Player) SetVolume(volume int) {
 	p.Player.SetVolume(volume)
 
-	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+	p.updatePlayingInfo()
 }
 
 // resumeOrStart resumes when audio is already loaded; otherwise it starts the
@@ -887,9 +914,24 @@ func (p *Player) handleControlSignal(signal CtrlSignal) {
 	}
 }
 
+func (p *Player) updatePlayingInfo() {
+	if p.stateHandler == nil {
+		return
+	}
+	p.playingInfoMu.Lock()
+	defer p.playingInfoMu.Unlock()
+	p.stateHandler.SetPlayingInfo(p.PlayingInfo())
+}
+
 func (p *Player) PlayingInfo() control.PlayingInfo {
 	song := p.CurSong()
 	loopStatus, shuffle := modeToLoopStatusAndShuffle(p.Mode())
+	var lrcText string
+	if p.lyricService != nil {
+		if state := p.lyricService.State(); state.CurrentSongID == song.Id {
+			lrcText = state.FormatAsLRC()
+		}
+	}
 	return control.PlayingInfo{
 		TotalDuration:  song.Duration,
 		PassedDuration: p.PassedTime(),
@@ -904,7 +946,7 @@ func (p *Player) PlayingInfo() control.PlayingInfo {
 		Album:          song.Album.Name,
 		Artist:         song.ArtistName(),
 		AlbumArtist:    song.Album.ArtistName(),
-		LRCText:        p.lyricService.State().FormatAsLRC(),
+		LRCText:        lrcText,
 		LoopStatus:     loopStatus,
 		Shuffle:        shuffle,
 	}
