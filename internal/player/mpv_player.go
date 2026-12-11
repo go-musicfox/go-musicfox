@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/buger/jsonparser"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/errorx"
@@ -112,6 +114,10 @@ func (p *mpvPlayer) startDaemon() error {
 		"--log-file=" + ipcLogPath(),
 		"--audio-device=auto", // 自动选择音频设备
 		"--input-media-keys=no",
+		// 默认 audio-buffer 只有 0.2s，网络流偶尔卡顿时音频设备会欠载
+		// （mpv 日志 "Audio device underrun detected"），表现为声音中断数秒。
+		// 增大到 2s 以吸收抖动。
+		"--audio-buffer=2",
 		fmt.Sprintf("--volume=%d", p.volume), // 设置音量
 	}
 
@@ -214,6 +220,15 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 		slog.String("name", music.Name),
 		slog.String("url", music.URL),
 	)
+
+	// 丢弃上一首歌残留的计时 tick。timeChan 带 1 个缓冲，切歌瞬间若还有
+	// 一条旧 timer 的值（可能已超过新歌时长），UI 层消费到它会立刻判定
+	// “当前歌超时”并再切一首，表现为连续跳过两首歌。
+	select {
+	case <-p.timeChan:
+		slog.Debug("mpv handleNewSong: 丢弃残留的时间tick")
+	default:
+	}
 
 	p.curMusic = music
 
@@ -366,6 +381,14 @@ func (p *mpvPlayer) watch() {
 		}
 		slog.Info("mpv watch: IPC连接成功（事件连接）")
 
+		// 在该事件连接上订阅 mpv 的真实播放位置。musicfox 自己的 timer 从
+		// loadfile 时刻起算，而 mpv 要等缓冲完成才真正出声；网络抖动时两者
+		// 的偏差会累积，超过 10 秒后 UI 层会误判“当前歌已播完”而提前切歌。
+		// 订阅 time-pos 后可让 timer 跟随 mpv 的实际进度。
+		if _, err := conn.Write([]byte(`{ "command": ["observe_property", 1, "time-pos"] }` + "\n")); err != nil {
+			slog.Warn("mpv watch: 订阅 time-pos 失败", slogx.Error(err))
+		}
+
 		buf := make([]byte, 4096)
 		readCount := 0
 		for {
@@ -383,6 +406,13 @@ func (p *mpvPlayer) watch() {
 				slog.Int("readCount", readCount),
 				slog.String("raw", msg),
 			)
+
+			// 用 mpv 上报的真实播放位置校正本地 timer（见上方订阅说明）
+			if strings.Contains(msg, `"name":"time-pos"`) {
+				if pos, err := jsonparser.GetFloat([]byte(msg), "data"); err == nil && pos >= 0 {
+					p.syncTimerPosition(time.Duration(pos * float64(time.Second)))
+				}
+			}
 
 			// 检测歌曲结束
 			// end-file 有多种 reason：
@@ -443,6 +473,25 @@ func (p *mpvPlayer) handleEndFile(isEOF, isError bool) {
 	}
 	p.setState(types.Stopped)
 	slog.Info("mpv watch: 状态已设为Stopped")
+}
+
+// syncTimerPosition 用 mpv 上报的 time-pos 校正本地计时器。
+//
+// 只在偏差超过 2 秒时校正：既消除长期漂移（网络缓冲导致的 timer 超前），
+// 又不干扰两次 property-change 之间由 tick 累积出的平滑进度。
+func (p *mpvPlayer) syncTimerPosition(pos time.Duration) {
+	timer := p.timer
+	if timer == nil {
+		return
+	}
+	local := timer.Passed()
+	if diff := pos - local; diff > 2*time.Second || diff < -2*time.Second {
+		slog.Debug("mpv timer: 用 time-pos 校正播放进度",
+			slog.Duration("mpv", pos),
+			slog.Duration("local", local),
+		)
+		timer.SetPassed(pos)
+	}
 }
 
 func buildMpvMediaTitle(music URLMusic) string {
