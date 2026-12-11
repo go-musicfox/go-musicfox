@@ -143,7 +143,7 @@ go-musicfox 是基于 Go 和 bubbletea 的网易云音乐 TUI 客户端，支持
 
 `internal/ui/playback.go` 在主菜单记录键鼠活动，经消息扩展切换页面，不打断表单或弹窗。`openPlaybackPage`（默认 `Ctrl+P`）可在播放或暂停时手动打开；`main.playbackPage.idleSeconds <= 0` 仅禁用自动进入，`enable = false` 禁用整个播放页。播放、暂停及切歌过渡时均留在播放页，中断播放时返回原菜单；`Esc` 或「收起」返回原菜单并重置闲置等待，`q` / `Q` / `Ctrl+C` 直接退出程序。
 
-播放页在进度条上方以一空行分隔提供喜欢（心形）、上一曲、暂停 / 继续、下一曲、收起图标按钮，读取 `favorite`、`previous`、`pause` / `play`、`next`、`close` 语义符号并适配三字符集；未喜欢心形与其他按钮使用相同默认色，已喜欢使用主题喜欢色，悬停与焦点使用统一控件样式，点击添加或取消喜欢，未登录时提示登录。`Tab` / `Shift+Tab` 循环聚焦（首次聚焦收起），`Enter` 激活焦点按钮。播放控制复用主页面的 `configs.EffectiveKeybindings`，优先于按钮焦点，空格不会激活焦点按钮；自定义播放绑定同样生效。上一曲、下一曲、暂停 / 播放与喜欢的按钮回显由播放器业务操作驱动，覆盖键鼠、系统媒体键、远程控制与自动切歌，各按钮独立短暂高亮；播放引擎的外部暂停 / 恢复同样回显，进入页面不重放历史操作。`OpPlayOrToggle` 与 `OpToggle` 均作用于当前播放曲，不依赖背后菜单的选中项；多人房中禁止本地播放、切歌、快进快退与模式切换，音量控制和收起仍可用。
+播放页在进度条上方以一空行分隔提供喜欢（心形）、快退、上一曲、暂停 / 继续、下一曲、快进、收起图标按钮，读取 `favorite`、`seekBackward`、`previous`、`pause` / `play`、`next`、`seekForward`、`close` 语义符号并适配三字符集；快退 / 快进按钮每次定位 5 秒，多人房限制与键盘快进快退一致；直播流或未知时长不显示快退 / 快进按钮。未喜欢心形与其他按钮使用相同默认色，已喜欢使用主题喜欢色，悬停与焦点使用统一控件样式，点击添加或取消喜欢，未登录时提示登录。`Tab` / `Shift+Tab` 循环聚焦（首次聚焦收起），`Enter` 激活焦点按钮。播放控制复用主页面的 `configs.EffectiveKeybindings`，优先于按钮焦点，空格不会激活焦点按钮；自定义播放绑定同样生效。上一曲、下一曲、暂停 / 播放、快退 / 快进与喜欢的按钮回显由播放器业务操作驱动，覆盖键鼠、系统媒体键、远程控制与自动切歌，各按钮独立短暂高亮；播放引擎的外部暂停 / 恢复同样回显，进入页面不重放历史操作。`OpPlayOrToggle` 与 `OpToggle` 均作用于当前播放曲，不依赖背后菜单的选中项；多人房中禁止本地播放、切歌、快进快退与模式切换，音量控制和收起仍可用。
 歌曲喜欢能力由 `structs.Song.CanLike()` 统一判定；播客节目不显示主界面与播放页心形按钮，也不调用歌曲喜欢接口。节目资源点赞与播客订阅是独立操作。
 
 ### 核心接口
@@ -205,7 +205,7 @@ type Player interface {
 - **远程控制**：MPRIS(Linux)、Now Playing(macOS)、System Media(Windows)。macOS 侧 `internal/macdriver` 在框架不可用时静默降级，禁用对应功能而不影响启动。
 - **状态栏组件**：`model.DefaultStatusBar.Components` 注入 `StatusBarComponent`；交互组件实现 `InteractiveStatusBarComponent`，悬停组件额外实现 `HoverableStatusBarComponent.UpdateHover`，均使用局部坐标。房间标识与播放位置计数使用统一悬停样式，点击分别进入房间详情与定位当前播放列表。状态栏只负责布局、悬停分发与指针，不持有业务回调。
 - **悬停语义**：颜色沿用所在区域的主题 hover 样式；下划线仅标识左键单击导航到页面、菜单或 URL，原地操作与仅选择的列表行不加下划线。弹窗、右键菜单及通知动作通过 `Navigate` 声明导航语义，不根据回调类型或文案推断；键盘焦点与静态正文排版保持各自语义。
-- **菜单长标题**：foxful-cli 在列表可用宽度内循环滚动超长标题，索引与选择标记保持固定，支持居中、双列与宽字符；滚动不依赖歌曲播放进度。标题与副标题循环回绕处插入当前符号集的 `Separator`，用于区分文本结尾与开头。
+- **菜单长标题**：foxful-cli 在列表可用宽度内循环滚动超长标题，仅当前选中项与鼠标悬停项滚动，其余项静态截断；索引与选择标记保持固定，支持居中、双列与宽字符；滚动不依赖歌曲播放进度。标题与副标题循环回绕处插入当前符号集的 `Separator`，用于区分文本结尾与开头。
 - **存储**：BoltDB，保存用户信息、播放状态、播放列表快照、桌面歌词窗口位置/显示器。播放列表快照丢弃依赖临时直链的条目（直播流、DIFM 曲目），避免重启后恢复为不可播放项。
 - **扫码登录**：`internal/ui/login_qr_page.go` 经 `internal/ui/qr_login_client.go` 直接请求网易云接口（非 `service.LoginQRService`），以 `req/v3` 的 `SetTLSFingerprintChrome()` 与完整浏览器 Headers 规避反爬检测；轮询每次绑定最新全局 CookieJar（`neteaseutil.GetGlobalCookieJar()`）。
 - **网页登录**：页面层 `internal/ui/login_webview_page.go` 平台无关，三平台实现均零 CGO——macOS WKWebView（`internal/macdriver/webkit`）、Windows WebView2（`internal/ui/login_webview_windows.go`，依赖 `13thgoutham/go-webview2` fork）、Linux WebKitGTK（`internal/webkitgtk`，优先 6.0 栈、回退 4.1）。通过原生 cookie API 轮询 HttpOnly 的 `MUSIC_U`；WebView 运行时不可用时「网页登录」入口自动隐藏。

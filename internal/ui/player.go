@@ -473,6 +473,17 @@ func (p *Player) Seek(duration time.Duration) {
 	p.stateHandler.EmitSeeked(duration)
 }
 
+// seekBy applies a relative seek and records the transport operation so the
+// standalone playback page can highlight the matching direction.
+func (p *Player) seekBy(op keybindings.OperateType, delta time.Duration) {
+	target := p.PassedTime() + delta
+	if target < 0 {
+		target = 0
+	}
+	p.Seek(target)
+	p.recordPlaybackControl(op)
+}
+
 // SetMode 设置播放模式
 func (p *Player) SetMode(playMode types.Mode) {
 	if p.netease.blockLocalPlayback() {
@@ -852,7 +863,13 @@ func (p *Player) handleControlSignal(signal CtrlSignal) {
 	case CtrlNext:
 		p.NextSong(true)
 	case CtrlSeek:
+		forward := signal.Duration >= p.PassedTime()
 		p.Seek(signal.Duration)
+		if forward {
+			p.recordPlaybackControl(keybindings.OpSeekForward5s)
+		} else {
+			p.recordPlaybackControl(keybindings.OpSeekBackward5s)
+		}
 	case CtrlRerender:
 		p.netease.Rerender(false)
 	case CtrlShuffle:

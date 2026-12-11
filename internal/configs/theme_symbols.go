@@ -83,11 +83,13 @@ func sortedSymbolNames(table map[string]any) []string {
 // Material Design. They keep the single-cell advance but render roughly 20-40%
 // larger while avoiding circular or rounded variants.
 var nerdFontLargeMediaSymbols = map[symbol.Key]string{
-	symbol.Play:     "\uf04b",
-	symbol.Pause:    "\uf04c",
-	symbol.Previous: "\uf048",
-	symbol.Next:     "\uf051",
-	symbol.Close:    "\U000f1398",
+	symbol.Play:         "\uf04b",
+	symbol.Pause:        "\uf04c",
+	symbol.Previous:     "\uf048",
+	symbol.Next:         "\uf051",
+	symbol.SeekBackward: "\uf049",
+	symbol.SeekForward:  "\uf050",
+	symbol.Close:        "\U000f1398",
 }
 
 func (s ThemeSymbols) resolve(preset symbol.Preset) (*symbol.Set, error) {

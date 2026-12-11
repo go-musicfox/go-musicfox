@@ -29,7 +29,7 @@ primary = "#EA403F"
 primary = "#EA403F"
 ```
 
-Nerd Font 预设默认将 `play`、`pause`、`previous`、`next`、`close` 替换为更大的实心锐角 Font Awesome / Material Design 图标；这些仍属于内置默认，可被下方主题覆写覆盖。
+Nerd Font 预设默认将 `play`、`pause`、`previous`、`next`、`seekBackward`、`seekForward`、`close` 替换为更大的实心锐角 Font Awesome / Material Design 图标；这些仍属于内置默认，可被下方主题覆写覆盖。
 
 优先级：**内置预设 → `[symbols]` → `[symbols.<当前预设>]`**。已有主配置中的进度条、频谱字符，以及主题明暗变体中的显式菜单/状态栏分隔符，保留更高优先级。
 
@@ -88,6 +88,8 @@ ASCII 模式的最终有效符号必须全部为可打印 ASCII。公共表若�
 | `playPause` | 多字符文本，可隐藏 |
 | `previous` | 多字符文本，可隐藏 |
 | `next` | 多字符文本，可隐藏 |
+| `seekBackward` | 多字符文本，可隐藏 |
+| `seekForward` | 多字符文本，可隐藏 |
 | `repeat` | 多字符文本，可隐藏 |
 | `repeatOne` | 多字符文本，可隐藏 |
 | `sequential` | 多字符文本，可隐藏 |

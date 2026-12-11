@@ -25,7 +25,7 @@ func TestPlaybackIconControlsAcrossPresets(t *testing.T) {
 			p.deps.Liked = func(int64) bool { return liked }
 			p.deps.ToggleLike = func(int64) tea.Cmd { return func() tea.Msg { liked = !liked; return nil } }
 			plain := ansi.Strip(p.View(a))
-			for i, key := range []symbol.Key{symbol.Favorite, symbol.Previous, symbol.Pause, symbol.Next, symbol.Close} {
+			for i, key := range []symbol.Key{symbol.Favorite, symbol.SeekBackward, symbol.Previous, symbol.Pause, symbol.Next, symbol.SeekForward, symbol.Close} {
 				if i == controlLike && !p.likeVisible() {
 					t.Fatalf("preset %s hid the like control", preset)
 				}
@@ -40,8 +40,17 @@ func TestPlaybackIconControlsAcrossPresets(t *testing.T) {
 					p.Update(tea.MouseClickMsg{X: b.x, Y: p.buttonY, Button: tea.MouseLeft}, a)
 				}
 			}
-			if len(calls) != 3 || calls[0] != keybindings.OpPrevious || calls[1] != keybindings.OpToggle || calls[2] != keybindings.OpNext {
-				t.Fatalf("icon actions changed: %v", calls)
+			wantCalls := []keybindings.OperateType{
+				keybindings.OpSeekBackward5s, keybindings.OpPrevious, keybindings.OpToggle,
+				keybindings.OpNext, keybindings.OpSeekForward5s,
+			}
+			if len(calls) != len(wantCalls) {
+				t.Fatalf("icon actions = %v, want %v", calls, wantCalls)
+			}
+			for i, want := range wantCalls {
+				if calls[i] != want {
+					t.Fatalf("icon actions = %v, want %v", calls, wantCalls)
+				}
 			}
 			state.status = types.Paused
 			if paused := ansi.Strip(p.View(a)); !strings.Contains(paused, symbol.Get(symbol.Play)) {
@@ -71,6 +80,7 @@ func TestPlaybackIconOverridesUpdateLayoutAndFocus(t *testing.T) {
 	if p.controlButtons[controlPrevious].width != 0 {
 		t.Fatal("hidden symbol retained clickable control")
 	}
+	p.Update(tea.KeyPressMsg{Code: tea.KeyTab}, a)
 	p.Update(tea.KeyPressMsg{Code: tea.KeyTab}, a)
 	p.Update(tea.KeyPressMsg{Code: tea.KeyTab}, a)
 	if p.controlFocus != controlToggle {

@@ -24,6 +24,8 @@ const (
 	PlayPause
 	Previous
 	Next
+	SeekBackward
+	SeekForward
 	Repeat
 	RepeatOne
 	Sequential
@@ -140,7 +142,7 @@ const (
 
 // Unicode uses monochrome, single-cell action glyphs without emoji or PUA fonts.
 var unicodeSymbols = [keyCount]string{
-	Play: "▷", Pause: "Ⅱ", Stop: "□", PlayPause: "▷", Previous: "◁", Next: "▷",
+	Play: "▷", Pause: "Ⅱ", Stop: "□", PlayPause: "▷", Previous: "◁", Next: "▷", SeekBackward: "◁◁", SeekForward: "▷▷",
 	Repeat: "↻", RepeatOne: "↻1", Sequential: "→", Shuffle: "⤨", InfiniteShuffle: "⤨∞", Intelligent: "♥",
 	Volume: "♪", Muted: "♪×", Song: "♫", Album: "◎", Artist: "♬", Playlist: "≡",
 	Favorite: "♥", Unfavorite: "♡", Like: "+", Unlike: "−", Dislike: "⊘", Download: "↓",
@@ -167,7 +169,7 @@ var unicodeSymbols = [keyCount]string{
 
 // Nerd Font retains the application's Material Design icons and Powerline edges.
 var nerdFontSymbols = [keyCount]string{
-	Play: "\U000f040a", Pause: "\U000f03e4", Stop: "\U000f04db", PlayPause: "\U000f03e6", Previous: "\U000f04ae", Next: "\U000f04ad",
+	Play: "\U000f040a", Pause: "\U000f03e4", Stop: "\U000f04db", PlayPause: "\U000f03e6", Previous: "\U000f04ae", Next: "\U000f04ad", SeekBackward: "\U000f045f", SeekForward: "\U000f0211",
 	Repeat: "\U000f0456", RepeatOne: "\U000f0458", Sequential: "\U000f0279", Shuffle: "\U000f049f", InfiniteShuffle: "\U000f049f∞", Intelligent: "\U000f02d1",
 	Volume: "\U000f057e", Muted: "\U000f0581", Song: "\U000f0388", Album: "\U000f0025", Artist: "\U000f0803", Playlist: "\U000f0cb9",
 	Favorite: "\U000f02d1", Unfavorite: "\U000f02d5", Like: "\U000f02cd", Unlike: "\U000f02d3", Dislike: "\U000f02d9", Download: "\U000f01da",
@@ -193,7 +195,7 @@ var nerdFontSymbols = [keyCount]string{
 }
 
 var asciiSymbols = [keyCount]string{
-	Play: ">", Pause: "||", Stop: "[]", PlayPause: ">", Previous: "<", Next: ">",
+	Play: ">", Pause: "||", Stop: "[]", PlayPause: ">", Previous: "<", Next: ">", SeekBackward: "<<", SeekForward: ">>",
 	Repeat: "@", RepeatOne: "@1", Sequential: ">", Shuffle: "%", InfiniteShuffle: "%+", Intelligent: "*",
 	BrailleBase: " ", QRDark: "##", QRLight: "  ", QRUpper: "#", QRLower: "#",
 	QRFull: "#", QRBlank: " ",

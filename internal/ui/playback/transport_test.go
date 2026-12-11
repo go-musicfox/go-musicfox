@@ -49,6 +49,8 @@ func TestPlaybackKeyboardActionsFlashControls(t *testing.T) {
 	p.controlKeys = map[string]keybindings.OperateType{
 		"n": keybindings.OpNext,
 		",": keybindings.OpLikePlayingSong,
+		"v": keybindings.OpSeekForward5s,
+		"x": keybindings.OpSeekBackward1s,
 	}
 	p.View(a)
 	if gap := p.controlButtons[controlNext].x - (p.controlButtons[controlToggle].x + p.controlButtons[controlToggle].width); gap != controlButtonGap {
@@ -81,6 +83,22 @@ func TestPlaybackKeyboardActionsFlashControls(t *testing.T) {
 	}
 	if view := p.View(a); !strings.Contains(view, likeButton(symbol.Get(symbol.Favorite), true, false, true)) {
 		t.Fatal("flashed heart was not highlighted")
+	}
+
+	for _, tc := range []struct {
+		key   rune
+		index int
+		sym   symbol.Key
+	}{
+		{'v', controlSeekForward, symbol.SeekForward},
+		{'x', controlSeekBackward, symbol.SeekBackward},
+	} {
+		if _, cmd := p.Update(tea.KeyPressMsg{Code: tc.key, Text: string(tc.key)}, a); cmd == nil || !p.controlFlashes[tc.index] {
+			t.Fatalf("seek %q did not flash its control", tc.key)
+		}
+		if view := p.View(a); !strings.Contains(view, themeButtonHoverView(symbol.Get(tc.sym), false)) {
+			t.Fatalf("seek %q did not render a highlighted control", tc.key)
+		}
 	}
 }
 

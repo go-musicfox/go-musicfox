@@ -23,9 +23,11 @@ const controlButtonGap = 5
 
 const (
 	controlLike = iota
+	controlSeekBackward
 	controlPrevious
 	controlToggle
 	controlNext
+	controlSeekForward
 	controlClose
 )
 
@@ -104,8 +106,28 @@ func (p *Page) activateControl(index int, a *model.App) (model.Page, tea.Cmd) {
 	case controlLike:
 		return p, tea.Batch(p.nextTick(), p.syncPalette(), p.toggleLike())
 	}
-	ops := [3]keybindings.OperateType{keybindings.OpPrevious, keybindings.OpToggle, keybindings.OpNext}
-	p.performPlaybackControl(ops[index-controlPrevious])
+	var op keybindings.OperateType
+	switch index {
+	case controlSeekBackward, controlSeekForward:
+		if !p.seekVisible() {
+			return p, nil
+		}
+	}
+	switch index {
+	case controlSeekBackward:
+		op = keybindings.OpSeekBackward5s
+	case controlPrevious:
+		op = keybindings.OpPrevious
+	case controlToggle:
+		op = keybindings.OpToggle
+	case controlNext:
+		op = keybindings.OpNext
+	case controlSeekForward:
+		op = keybindings.OpSeekForward5s
+	default:
+		return p, nil
+	}
+	p.performPlaybackControl(op)
 	return p, tea.Batch(p.nextTick(), p.syncPalette())
 }
 
@@ -157,6 +179,16 @@ func (p *Page) playbackLocked() bool {
 	return p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked()
 }
 
+// seekVisible reports whether the current song has a seekable timeline. Live
+// streams and songs without a known duration have no target to move to.
+func (p *Page) seekVisible() bool {
+	if p.state == nil {
+		return false
+	}
+	song := p.state.CurSong()
+	return song.Id != 0 && song.Duration >= time.Second
+}
+
 func (p *Page) progressAt(x, y int) bool {
 	b := p.progressBar
 	if p.state == nil || !configs.AppConfig.Main.PlaybackPage.ShowProgress || b.width <= 0 || b.y < 0 || y != b.y || x < b.x || x >= b.x+b.width {
@@ -172,15 +204,18 @@ func (p *Page) progressAt(x, y int) bool {
 }
 
 func (p *Page) controlsView(width int) string {
-	p.controlButtons = [5]playbackControlButton{}
-	icons := [5]symbol.Key{symbol.Favorite, symbol.Previous, symbol.Pause, symbol.Next, symbol.Close}
+	p.controlButtons = [7]playbackControlButton{}
+	icons := [7]symbol.Key{symbol.Favorite, symbol.SeekBackward, symbol.Previous, symbol.Pause, symbol.Next, symbol.SeekForward, symbol.Close}
 	if p.state != nil && p.state.State() != types.Playing {
 		icons[controlToggle] = symbol.Play
 	}
 	liked := p.liked()
-	buttons := [5]string{}
+	buttons := [7]string{}
 	for i, key := range icons {
 		if i == controlLike && !p.likeVisible() {
+			continue
+		}
+		if (i == controlSeekBackward || i == controlSeekForward) && !p.seekVisible() {
 			continue
 		}
 		label := symbol.Get(key)
@@ -238,7 +273,7 @@ func (p *Page) statusLine() string {
 	return state + mode + lipgloss.NewStyle().Foreground(configs.SafeGetForeground(colors.PlaybarArtist, configs.PlaybarArtistColor)).Render(" · ") + volume
 }
 
-func joinControlIcons(buttons [5]string) string {
+func joinControlIcons(buttons [7]string) string {
 	var builder strings.Builder
 	for _, button := range buttons {
 		if button == "" {

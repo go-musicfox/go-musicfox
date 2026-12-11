@@ -17,8 +17,17 @@ func TestPlaybackBusinessControlsRecordRemoteAndDirectActions(t *testing.T) {
 		before := p.controlActivity.Snapshot()
 		call()
 		after := p.controlActivity.Snapshot()
-		if after[2] != before[2]+1 {
-			t.Fatalf("play/pause activity = %v, before %v", after, before)
+		changed := 0
+		for i := range after {
+			if after[i] != before[i] {
+				changed++
+				if after[i] != before[i]+1 {
+					t.Fatalf("activity index %d = %d, before %d", i, after[i], before[i])
+				}
+			}
+		}
+		if changed != 1 {
+			t.Fatalf("activity changed %d indices, before %v after %v", changed, before, after)
 		}
 	}
 }

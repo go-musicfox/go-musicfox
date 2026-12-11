@@ -72,13 +72,13 @@ type Page struct {
 	pulses         playback.PulseState
 	frame          player.SpectrumFrame
 	frameValid     bool
-	controlButtons [5]playbackControlButton
+	controlButtons [7]playbackControlButton
 	controlKeys    map[string]keybindings.OperateType
 	controlFocus   int
 	controlHover   int
-	controlFlashes [5]bool
-	flashTokens    [5]uint64
-	activitySeen   [4]uint64
+	controlFlashes [7]bool
+	flashTokens    [7]uint64
+	activitySeen   [7]uint64
 	observedState  types.State
 	observedSong   int64
 	lyricScroll    playbackLyricScroll
@@ -321,7 +321,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 	case tea.WindowSizeMsg:
 		p.buttonWidth = 0
 		p.buttonHovered = false
-		p.controlButtons = [5]playbackControlButton{}
+		p.controlButtons = [7]playbackControlButton{}
 		p.controlHover = -1
 		p.progressBar = playbackProgressRegion{y: -1}
 		p.progressHover = -1
@@ -441,7 +441,7 @@ func (p *Page) View(a *model.App) string {
 		p.framePassedValid = false
 	}()
 	p.buttonWidth = 0
-	p.controlButtons = [5]playbackControlButton{}
+	p.controlButtons = [7]playbackControlButton{}
 	previousProgress := p.progressBar
 	p.progressChapters = nil
 	p.progressBar = playbackProgressRegion{y: -1}
@@ -630,7 +630,6 @@ func (p *Page) View(a *model.App) string {
 		stageEnd = len(lines)
 		if remaining > 0 && (controlBar != "" || progressRows > 0) {
 			lines = append(lines, "")
-			remaining--
 		}
 		if controlBar != "" {
 			controlsLine = len(lines)
@@ -659,7 +658,11 @@ func (p *Page) View(a *model.App) string {
 	}
 	footerRows := len(lines) - stageEnd
 	footerTop := height - footerRows
-	bodyTop := max(0, (footerTop-stageEnd)/2)
+	// Sit just below true center: keep slightly less than half of the spare rows
+	// below the stage so it clears the top without hugging the buttons.
+	spareRows := max(0, footerTop-stageEnd)
+	bodyGap := min(spareRows, max(1, spareRows*9/20))
+	bodyTop := spareRows - bodyGap
 	bodyTextOffset := max(0, (bodyEnd-bodyContentEnd)/2)
 	coverTop := bodyTop + (bodyEnd-coverRows)/2
 	p.buttonY = -1

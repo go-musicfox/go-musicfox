@@ -26,6 +26,10 @@ func TestPlaybackBusinessActivityFlashesWithoutInput(t *testing.T) {
 	}{
 		{keybindings.OpPrevious, controlPrevious, symbol.Previous},
 		{keybindings.OpNext, controlNext, symbol.Next},
+		{keybindings.OpSeekBackward5s, controlSeekBackward, symbol.SeekBackward},
+		{keybindings.OpSeekBackward1s, controlSeekBackward, symbol.SeekBackward},
+		{keybindings.OpSeekForward5s, controlSeekForward, symbol.SeekForward},
+		{keybindings.OpSeekForward10s, controlSeekForward, symbol.SeekForward},
 		{keybindings.OpToggle, controlToggle, symbol.Play},
 		{keybindings.OpLikePlayingSong, controlLike, symbol.Favorite},
 	} {

@@ -197,3 +197,72 @@ func TestMenuLongTitlesResumeAfterPageReturn(t *testing.T) {
 		}
 	}
 }
+
+type staticTitleMenu struct {
+	model.DefaultMenu
+	titles []string
+}
+
+func (*staticTitleMenu) GetMenuKey() string { return "static-title" }
+func (m *staticTitleMenu) MenuViews() []model.MenuItem {
+	items := make([]model.MenuItem, len(m.titles))
+	for i, title := range m.titles {
+		items[i] = model.MenuItem{Title: title}
+	}
+	return items
+}
+func (*staticTitleMenu) HelpHints() []model.HelpHint { return nil }
+
+// TestMenuOnlyFocusedLongTitleScrolls pins the rule that an overlong menu item
+// title animates only while its row is selected or hovered.
+func TestMenuOnlyFocusedLongTitleScrolls(t *testing.T) {
+	for _, centered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("center=%t", centered), func(t *testing.T) {
+			opts := model.DefaultOptions()
+			opts.EnableStartup = false
+			opts.WhetherDisplayTitle = false
+			opts.DualColumn = false
+			opts.CenterEverything = centered
+			opts.MainMenu = &staticTitleMenu{titles: []string{
+				strings.Repeat("selected-abcdefghij", 6) + "SELTAIL",
+				strings.Repeat("other-klmnopqrstu", 6) + "OTHERTAIL",
+			}}
+			opts.MainMenuTitle = &model.MenuItem{Title: "Podcasts"}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			opts.TeaOptions = []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Discard)}
+			app := model.NewApp(opts)
+			_ = app.Run()
+			_, cmd := app.Update(tea.WindowSizeMsg{Width: 60, Height: 24})
+
+			rowFor := func(content, prefix string) string {
+				for _, line := range strings.Split(content, "\n") {
+					if strings.Contains(line, prefix) {
+						return line
+					}
+				}
+				t.Fatalf("row %q missing:\n%s", prefix, content)
+				return ""
+			}
+
+			before := ansi.Strip(app.View().Content)
+			_, cmd = app.Update(menuTitleTimer(t, cmd)())
+			after := ansi.Strip(app.View().Content)
+			if rowFor(before, "0. ") == rowFor(after, "0. ") {
+				t.Fatal("selected long title did not scroll")
+			}
+			if rowFor(before, "1. ") != rowFor(after, "1. ") {
+				t.Fatalf("unfocused long title scrolled:\nbefore %q\nafter  %q", rowFor(before, "1. "), rowFor(after, "1. "))
+			}
+
+			x, y := frameworkTextPosition(t, app.View().Content, "1. ")
+			app.Update(tea.MouseMotionMsg(tea.Mouse{X: x, Y: y}))
+			hovered := ansi.Strip(app.View().Content)
+			app.Update(menuTitleTimer(t, cmd)())
+			hoveredNext := ansi.Strip(app.View().Content)
+			if rowFor(hovered, "1. ") == rowFor(hoveredNext, "1. ") {
+				t.Fatal("hovered long title did not scroll")
+			}
+		})
+	}
+}

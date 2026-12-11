@@ -172,13 +172,13 @@ func (n *Netease) controlPlaybackPage(op keybindings.OperateType) {
 	case keybindings.OpNext:
 		p.NextSong(true)
 	case keybindings.OpSeekBackward5s:
-		p.Seek(max(0, p.PassedTime()-5*time.Second))
+		p.seekBy(op, -5*time.Second)
 	case keybindings.OpSeekBackward1s:
-		p.Seek(max(0, p.PassedTime()-time.Second))
+		p.seekBy(op, -time.Second)
 	case keybindings.OpSeekForward5s:
-		p.Seek(p.PassedTime() + 5*time.Second)
+		p.seekBy(op, 5*time.Second)
 	case keybindings.OpSeekForward10s:
-		p.Seek(p.PassedTime() + 10*time.Second)
+		p.seekBy(op, 10*time.Second)
 	case keybindings.OpVolumeDown:
 		p.DownVolume()
 	case keybindings.OpVolumeUp:

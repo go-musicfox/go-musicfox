@@ -66,11 +66,13 @@ play = ">>"
 func TestNerdFontLargeMediaDefaultsAndOverridePriority(t *testing.T) {
 	preserveThemeSymbols(t)
 	large := map[symbol.Key]string{
-		symbol.Play:     "\uf04b",
-		symbol.Pause:    "\uf04c",
-		symbol.Previous: "\uf048",
-		symbol.Next:     "\uf051",
-		symbol.Close:    "\U000f1398",
+		symbol.Play:         "\uf04b",
+		symbol.Pause:        "\uf04c",
+		symbol.Previous:     "\uf048",
+		symbol.Next:         "\uf051",
+		symbol.SeekBackward: "\uf049",
+		symbol.SeekForward:  "\uf050",
+		symbol.Close:        "\U000f1398",
 	}
 	set, err := (ThemeSymbols{}).ResolveSymbols(symbol.NerdFont)
 	if err != nil {

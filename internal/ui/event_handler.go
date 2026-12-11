@@ -102,21 +102,13 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 			player.Toggle()
 		}
 	case keybindings.OpSeekForward5s:
-		player.Seek(player.PassedTime() + time.Second*5)
+		player.seekBy(op, time.Second*5)
 	case keybindings.OpSeekForward10s:
-		player.Seek(player.PassedTime() + time.Second*10)
+		player.seekBy(op, time.Second*10)
 	case keybindings.OpSeekBackward1s:
-		newTime := player.PassedTime() - time.Second*1
-		if newTime < 0 {
-			newTime = 0
-		}
-		player.Seek(newTime)
+		player.seekBy(op, -time.Second*1)
 	case keybindings.OpSeekBackward5s:
-		newTime := player.PassedTime() - time.Second*5
-		if newTime < 0 {
-			newTime = 0
-		}
-		player.Seek(newTime)
+		player.seekBy(op, -time.Second*5)
 	case keybindings.OpPrevious:
 		player.PreviousSong(true)
 	case keybindings.OpNext:

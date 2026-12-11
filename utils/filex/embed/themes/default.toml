@@ -453,6 +453,10 @@ visualizerColorEnd = "random"
 # previous = "󰒮"
 # 下一首
 # next = "󰒭"
+# 快退
+# seekBackward = "󰑟"
+# 快进
+# seekForward = "󰈑"
 # 列表循环
 # repeat = "󰑖"
 # 单曲循环
@@ -689,6 +693,10 @@ visualizerColorEnd = "random"
 # previous = "◁"
 # 下一首
 # next = "▷"
+# 快退
+# seekBackward = "◁◁"
+# 快进
+# seekForward = "▷▷"
 # 列表循环
 # repeat = "↻"
 # 单曲循环
@@ -925,6 +933,10 @@ visualizerColorEnd = "random"
 # previous = "<"
 # 下一首
 # next = ">"
+# 快退
+# seekBackward = "<<"
+# 快进
+# seekForward = ">>"
 # 列表循环
 # repeat = "@"
 # 单曲循环

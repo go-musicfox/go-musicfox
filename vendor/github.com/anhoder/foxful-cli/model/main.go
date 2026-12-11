@@ -1226,7 +1226,7 @@ func (m *Main) getNumColumns() int {
 	return 1
 }
 
-func (m *Main) forceEntryLength(item *MenuItem, targetLength int) string {
+func (m *Main) forceEntryLength(item *MenuItem, targetLength int, scroll bool) string {
 	if targetLength <= 0 {
 		return ""
 	}
@@ -1236,9 +1236,14 @@ func (m *Main) forceEntryLength(item *MenuItem, targetLength int) string {
 	minSubtitleWidth := 5
 	if titleWidth >= targetLength-minSubtitleWidth {
 		title := item.Title
-		// Keep overlong titles on one line while revealing their full text.
+		// Only the selected and hovered rows reveal an overlong title by
+		// scrolling; other rows keep a static truncated title.
 		if titleWidth > targetLength {
-			title = m.scrollingTitle(title, targetLength)
+			if scroll {
+				title = m.scrollingTitle(title, targetLength)
+			} else {
+				title = truncateVisualWidth(title, targetLength)
+			}
 		}
 		return lipgloss.NewStyle().
 			Width(targetLength).
@@ -1282,6 +1287,7 @@ func (m *Main) formatEntry(item *MenuItem, index int, targetLength int) string {
 	}
 	ss := style.CurrentStyleSet()
 	selected := m.isSelected(index)
+	hovered := !m.inSearching && index == m.hoveredMenuItemIdx
 
 	selectedPrefix := symbolSuffix(symbol.Get(symbol.MenuSelection))
 	fmtStart := strings.Repeat(" ", lipgloss.Width(ss.MenuSelectedSepLeft)+lipgloss.Width(selectedPrefix))
@@ -1306,7 +1312,7 @@ func (m *Main) formatEntry(item *MenuItem, index int, targetLength int) string {
 	songEntry := fmt.Sprintf(
 		fmt.Sprintf("%s%%%dd. %%s", fmtStart, m.getMaxIndexWidth()),
 		index,
-		m.forceEntryLength(item, titleLength))
+		m.forceEntryLength(item, titleLength, selected || hovered))
 	songEntry = ansi.Truncate(songEntry, max(targetLength-leftSepWidth-rightSepWidth, 0), "")
 	if selected {
 		// Arc glyphs: foreground = selected background, background = surrounding
@@ -1598,7 +1604,14 @@ func (m *Main) menuItemView(a *App, index int) (string, int) {
 			prefixWidth--
 		}
 		prefix := truncateVisualWidth(menuTitle, min(prefixWidth, contentMaxLen))
-		truncated := prefix + m.scrollingTitle(m.menuList[index].Title, contentMaxLen-lipgloss.Width(prefix))
+		titleWidth := contentMaxLen - lipgloss.Width(prefix)
+		// Only the selected and hovered rows scroll their overlong title; every
+		// other row stays static so a page of long names does not animate.
+		titleText := truncateVisualWidth(m.menuList[index].Title, titleWidth)
+		if isSelected || isHovered {
+			titleText = m.scrollingTitle(m.menuList[index].Title, titleWidth)
+		}
+		truncated := prefix + titleText
 		menuName = renderTitlePart(truncated)
 		// truncateVisualWidth may stop before a wide (CJK/full-width) rune,
 		// leaving the item 1 cell short of contentMaxLen. Pad the gap so the

@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -226,5 +228,41 @@ func TestPlaybackPodcastHidesSongLikeControl(t *testing.T) {
 	p.View(a)
 	if p.controlButtons[controlLike].width == 0 {
 		t.Fatal("returning to a song did not restore the like button")
+	}
+}
+
+func TestPlaybackSeekControlsRequireSeekableTimeline(t *testing.T) {
+	a, p, state := newPlaybackPageTest(t)
+	for _, duration := range []time.Duration{0, 500 * time.Millisecond} {
+		state.song.Duration = duration
+		p.View(a)
+		for _, index := range []int{controlSeekBackward, controlSeekForward} {
+			if p.controlButtons[index].width != 0 {
+				t.Fatalf("duration %v kept seek control %d", duration, index)
+			}
+		}
+	}
+
+	var called []keybindings.OperateType
+	p.deps.Control = func(op keybindings.OperateType) { called = append(called, op) }
+	p.controlFocus, p.buttonFocused = controlSeekForward, true
+	p.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, a)
+	if len(called) != 0 {
+		t.Fatalf("hidden seek control activated %v", called)
+	}
+
+	state.song.Duration = 3 * time.Minute
+	p.View(a)
+	for _, index := range []int{controlSeekBackward, controlSeekForward} {
+		if p.controlButtons[index].width == 0 {
+			t.Fatalf("seekable song hid control %d", index)
+		}
+	}
+	p.deps.PlaybackLocked = func() bool { return true }
+	p.View(a)
+	for _, index := range []int{controlSeekBackward, controlSeekForward} {
+		if p.controlButtons[index].width == 0 {
+			t.Fatalf("locked room hid control %d, want muted control", index)
+		}
 	}
 }

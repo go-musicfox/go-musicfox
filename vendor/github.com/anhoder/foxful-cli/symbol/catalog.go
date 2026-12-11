@@ -35,6 +35,8 @@ var definitions = [keyCount]Definition{
 	PlayPause:           {PlayPause, "playPause", KindText},
 	Previous:            {Previous, "previous", KindText},
 	Next:                {Next, "next", KindText},
+	SeekBackward:        {SeekBackward, "seekBackward", KindText},
+	SeekForward:         {SeekForward, "seekForward", KindText},
 	Repeat:              {Repeat, "repeat", KindText},
 	RepeatOne:           {RepeatOne, "repeatOne", KindText},
 	Sequential:          {Sequential, "sequential", KindText},
