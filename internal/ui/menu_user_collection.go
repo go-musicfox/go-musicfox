@@ -12,12 +12,16 @@ func NewUserCollectionMenu(base baseMenu) *UserCollectionMenu {
 	menu := &UserCollectionMenu{
 		baseMenu: base,
 		menus: []model.MenuItem{
-			{Title: "收藏专辑"},
-			{Title: "收藏歌手"},
+			{Title: "我的专辑收藏"},
+			{Title: "我的歌手收藏"},
+			{Title: "我的播客收藏"},
+			{Title: "我的广播收藏"},
 		},
 		menuList: []Menu{
 			NewAlbumSubscribeListMenu(base),
 			NewArtistsSubscribeListMenu(base),
+			NewDjSubListMenu(base),
+			NewBroadcastCollectedMenu(base),
 		},
 	}
 
