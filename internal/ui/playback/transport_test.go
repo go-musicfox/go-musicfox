@@ -53,7 +53,7 @@ func TestPlaybackKeyboardActionsFlashControls(t *testing.T) {
 		"x": keybindings.OpSeekBackward1s,
 	}
 	p.View(a)
-	if gap := p.controlButtons[controlNext].x - (p.controlButtons[controlToggle].x + p.controlButtons[controlToggle].width); gap != controlButtonGap {
+	if gap := p.controlButtons[controlSeekForward].x - (p.controlButtons[controlToggle].x + p.controlButtons[controlToggle].width); gap != controlButtonGap {
 		t.Fatalf("control gap = %d, want %d", gap, controlButtonGap)
 	}
 

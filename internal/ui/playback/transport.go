@@ -23,11 +23,11 @@ const controlButtonGap = 5
 
 const (
 	controlLike = iota
-	controlSeekBackward
 	controlPrevious
+	controlSeekBackward
 	controlToggle
-	controlNext
 	controlSeekForward
+	controlNext
 	controlClose
 )
 
@@ -47,7 +47,7 @@ func (p *Page) controlKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, p.toggleLike()
 	case keybindings.OpPlayOrToggle, keybindings.OpToggle,
 		keybindings.OpPrevious, keybindings.OpNext,
-		keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s,
+		keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward10s,
 		keybindings.OpSeekForward5s, keybindings.OpSeekForward10s,
 		keybindings.OpVolumeDown, keybindings.OpVolumeUp, keybindings.OpSwitchPlayMode:
 		p.performPlaybackControl(op)
@@ -116,14 +116,20 @@ func (p *Page) activateControl(index int, a *model.App) (model.Page, tea.Cmd) {
 	switch index {
 	case controlSeekBackward:
 		op = keybindings.OpSeekBackward5s
+		if p.shiftHeld {
+			op = keybindings.OpSeekBackward10s
+		}
 	case controlPrevious:
 		op = keybindings.OpPrevious
 	case controlToggle:
 		op = keybindings.OpToggle
-	case controlNext:
-		op = keybindings.OpNext
 	case controlSeekForward:
 		op = keybindings.OpSeekForward5s
+		if p.shiftHeld {
+			op = keybindings.OpSeekForward10s
+		}
+	case controlNext:
+		op = keybindings.OpNext
 	default:
 		return p, nil
 	}
@@ -205,9 +211,13 @@ func (p *Page) progressAt(x, y int) bool {
 
 func (p *Page) controlsView(width int) string {
 	p.controlButtons = [7]playbackControlButton{}
-	icons := [7]symbol.Key{symbol.Favorite, symbol.SeekBackward, symbol.Previous, symbol.Pause, symbol.Next, symbol.SeekForward, symbol.Close}
+	icons := [7]symbol.Key{symbol.Favorite, symbol.Previous, symbol.SeekBackward, symbol.Pause, symbol.SeekForward, symbol.Next, symbol.Close}
 	if p.state != nil && p.state.State() != types.Playing {
 		icons[controlToggle] = symbol.Play
+	}
+	if p.shiftHeld {
+		icons[controlSeekBackward] = symbol.SeekBackwardLong
+		icons[controlSeekForward] = symbol.SeekForwardLong
 	}
 	liked := p.liked()
 	buttons := [7]string{}

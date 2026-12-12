@@ -25,7 +25,7 @@ func TestPlaybackIconControlsAcrossPresets(t *testing.T) {
 			p.deps.Liked = func(int64) bool { return liked }
 			p.deps.ToggleLike = func(int64) tea.Cmd { return func() tea.Msg { liked = !liked; return nil } }
 			plain := ansi.Strip(p.View(a))
-			for i, key := range []symbol.Key{symbol.Favorite, symbol.SeekBackward, symbol.Previous, symbol.Pause, symbol.Next, symbol.SeekForward, symbol.Close} {
+			for i, key := range []symbol.Key{symbol.Favorite, symbol.Previous, symbol.SeekBackward, symbol.Pause, symbol.SeekForward, symbol.Next, symbol.Close} {
 				if i == controlLike && !p.likeVisible() {
 					t.Fatalf("preset %s hid the like control", preset)
 				}
@@ -41,8 +41,8 @@ func TestPlaybackIconControlsAcrossPresets(t *testing.T) {
 				}
 			}
 			wantCalls := []keybindings.OperateType{
-				keybindings.OpSeekBackward5s, keybindings.OpPrevious, keybindings.OpToggle,
-				keybindings.OpNext, keybindings.OpSeekForward5s,
+				keybindings.OpPrevious, keybindings.OpSeekBackward5s, keybindings.OpToggle,
+				keybindings.OpSeekForward5s, keybindings.OpNext,
 			}
 			if len(calls) != len(wantCalls) {
 				t.Fatalf("icon actions = %v, want %v", calls, wantCalls)
@@ -50,6 +50,25 @@ func TestPlaybackIconControlsAcrossPresets(t *testing.T) {
 			for i, want := range wantCalls {
 				if calls[i] != want {
 					t.Fatalf("icon actions = %v, want %v", calls, wantCalls)
+				}
+			}
+			calls = nil
+			p.Update(tea.MouseMotionMsg{X: p.controlButtons[controlSeekBackward].x, Y: p.buttonY, Mod: tea.ModShift}, a)
+			shifted := ansi.Strip(p.View(a))
+			for _, key := range []symbol.Key{symbol.SeekBackwardLong, symbol.SeekForwardLong} {
+				if !strings.Contains(shifted, symbol.Get(key)) {
+					t.Fatalf("preset %s missing shifted icon %s", preset, key.Name())
+				}
+			}
+			p.Update(tea.MouseClickMsg{X: p.controlButtons[controlSeekBackward].x, Y: p.buttonY, Button: tea.MouseLeft, Mod: tea.ModShift}, a)
+			p.Update(tea.MouseClickMsg{X: p.controlButtons[controlSeekForward].x, Y: p.buttonY, Button: tea.MouseLeft, Mod: tea.ModShift}, a)
+			wantShiftCalls := []keybindings.OperateType{keybindings.OpSeekBackward10s, keybindings.OpSeekForward10s}
+			if len(calls) != len(wantShiftCalls) {
+				t.Fatalf("shifted icon actions = %v, want %v", calls, wantShiftCalls)
+			}
+			for i, want := range wantShiftCalls {
+				if calls[i] != want {
+					t.Fatalf("shifted icon actions = %v, want %v", calls, wantShiftCalls)
 				}
 			}
 			state.status = types.Paused

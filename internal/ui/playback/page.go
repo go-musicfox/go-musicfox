@@ -54,34 +54,40 @@ type playbackProgressHoverExpiredMsg struct {
 
 // Page displays live player state independently of the menu layout.
 type Page struct {
-	back           model.Page
-	state          State
-	lyrics         *lyricRenderState
-	cover          Cover
-	tickPending    bool
-	generation     uint64
-	deps           Dependencies
-	buttonFocused  bool
-	buttonHovered  bool
-	buttonX        int
-	buttonY        int
-	buttonWidth    int
-	palette        playbackPalette
-	energy         playback.Energy
-	trail          playback.SpectralTrail
-	pulses         playback.PulseState
-	frame          player.SpectrumFrame
-	frameValid     bool
-	controlButtons [7]playbackControlButton
-	controlKeys    map[string]keybindings.OperateType
-	controlFocus   int
-	controlHover   int
-	controlFlashes [7]bool
-	flashTokens    [7]uint64
-	activitySeen   [7]uint64
-	observedState  types.State
-	observedSong   int64
-	lyricScroll    playbackLyricScroll
+	back               model.Page
+	state              State
+	lyrics             *lyricRenderState
+	cover              Cover
+	tickPending        bool
+	generation         uint64
+	deps               Dependencies
+	buttonFocused      bool
+	buttonHovered      bool
+	shiftHeld          bool
+	buttonX            int
+	buttonY            int
+	buttonWidth        int
+	palette            playbackPalette
+	energy             playback.Energy
+	trail              playback.SpectralTrail
+	pulses             playback.PulseState
+	frame              player.SpectrumFrame
+	frameValid         bool
+	controlButtons     [7]playbackControlButton
+	controlKeys        map[string]keybindings.OperateType
+	controlFocus       int
+	controlHover       int
+	controlFlashes     [7]bool
+	flashTokens        [7]uint64
+	activitySeen       [7]uint64
+	observedState      types.State
+	observedSong       int64
+	lyricScroll        playbackLyricScroll
+	lyricHoverRow      int
+	lyricButtonHovered bool
+	lyricHoverSong     int64
+	lyricTargets       []time.Duration
+	lyricRows          []playbackLyricRow
 
 	// Per-frame memoization: PassedTime crosses cgo on the osx engine and is
 	// read several times per render.
@@ -98,6 +104,18 @@ type Page struct {
 	progressWidth      int
 	progressHeight     int
 	progressChapters   []structs.PodcastChapter
+}
+
+// playbackLyricRow records the last rendered hit region of one lyric row.
+// The button span is only present while the row shows its play affordance.
+type playbackLyricRow struct {
+	row         int
+	y           int
+	textX       int
+	textWidth   int
+	buttonX     int
+	buttonWidth int
+	target      time.Duration
 }
 
 // playbackProgressCache keeps the rendered progress bar until its visible
@@ -231,6 +249,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 	case playbackPaletteMsg:
 		p.applyPalette(msg)
 	case tea.KeyPressMsg:
+		p.shiftHeld = msg.Mod.Contains(tea.ModShift)
 		key := msg.String()
 		if key != "esc" && key != "q" && key != "Q" && key != "ctrl+c" {
 			if handled, cmd := p.controlKey(msg); handled {
@@ -262,6 +281,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 			}
 		}
 	case tea.MouseMotionMsg:
+		p.shiftHeld = msg.Mod.Contains(tea.ModShift)
 		p.controlHover = p.controlAt(msg.X, msg.Y)
 		p.buttonHovered = p.controlHover == controlClose
 		previousProgressHover := p.progressHover
@@ -300,6 +320,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 			p.lyricScroll = playbackLyricScroll{}
 		}
 	case tea.MouseClickMsg:
+		p.shiftHeld = msg.Mod.Contains(tea.ModShift)
 		if index := p.controlAt(msg.X, msg.Y); msg.Button == tea.MouseLeft && index >= 0 {
 			return p.activateControl(index, a)
 		}

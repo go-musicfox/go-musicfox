@@ -535,6 +535,10 @@ func TestPlaybackTransportCurrentTrackControls(t *testing.T) {
 			t.Fatalf("seek %c: audio %v remote %v want %v", tc.key, engine.passed, remote.seek, tc.want)
 		}
 	}
+	n.controlPlaybackPage(keybindings.OpSeekBackward10s)
+	if engine.passed != 16*time.Second || remote.seek != 16*time.Second {
+		t.Fatalf("backward ten second control: audio %v remote %v", engine.passed, remote.seek)
+	}
 	p.Update(tea.KeyPressMsg{Code: ']'}, a)
 	if n.player.CurSong().Id != 3 {
 		t.Fatalf("next shortcut selected %d", n.player.CurSong().Id)
@@ -560,7 +564,7 @@ func TestPlaybackTransportCurrentTrackControls(t *testing.T) {
 }
 func TestPlaybackTransportMultiroomReadOnly(t *testing.T) {
 	_, n, engine := newMultiroomControlTestApp(t)
-	for _, op := range []keybindings.OperateType{keybindings.OpToggle, keybindings.OpPlayOrToggle, keybindings.OpPrevious, keybindings.OpNext, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s, keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSwitchPlayMode} {
+	for _, op := range []keybindings.OperateType{keybindings.OpToggle, keybindings.OpPlayOrToggle, keybindings.OpPrevious, keybindings.OpNext, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s, keybindings.OpSeekBackward10s, keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSwitchPlayMode} {
 		n.controlPlaybackPage(op)
 	}
 	assertMultiroomQueueUnchanged(t, n, engine)

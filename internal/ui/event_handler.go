@@ -61,7 +61,7 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 		switch op {
 		case keybindings.OpPlayOrToggle, keybindings.OpToggle,
 			keybindings.OpSeekForward5s, keybindings.OpSeekForward10s,
-			keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s,
+			keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s, keybindings.OpSeekBackward10s,
 			keybindings.OpPrevious, keybindings.OpNext,
 			keybindings.OpSwitchPlayMode, keybindings.OpIntelligence,
 			keybindings.OpDeleteSongFromPlaylist,
@@ -109,6 +109,8 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 		player.seekBy(op, -time.Second*1)
 	case keybindings.OpSeekBackward5s:
 		player.seekBy(op, -time.Second*5)
+	case keybindings.OpSeekBackward10s:
+		player.seekBy(op, -time.Second*10)
 	case keybindings.OpPrevious:
 		player.PreviousSong(true)
 	case keybindings.OpNext:

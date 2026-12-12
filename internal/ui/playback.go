@@ -151,7 +151,7 @@ func (n *Netease) controlPlaybackPage(op keybindings.OperateType) {
 		return
 	}
 	switch op {
-	case keybindings.OpPlayOrToggle, keybindings.OpToggle, keybindings.OpPrevious, keybindings.OpNext, keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s, keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSwitchPlayMode:
+	case keybindings.OpPlayOrToggle, keybindings.OpToggle, keybindings.OpPrevious, keybindings.OpNext, keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward10s, keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSwitchPlayMode:
 		if n.blockLocalPlayback() {
 			return
 		}
@@ -175,6 +175,8 @@ func (n *Netease) controlPlaybackPage(op keybindings.OperateType) {
 		p.seekBy(op, -5*time.Second)
 	case keybindings.OpSeekBackward1s:
 		p.seekBy(op, -time.Second)
+	case keybindings.OpSeekBackward10s:
+		p.seekBy(op, -10*time.Second)
 	case keybindings.OpSeekForward5s:
 		p.seekBy(op, 5*time.Second)
 	case keybindings.OpSeekForward10s:
