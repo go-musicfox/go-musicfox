@@ -1,3 +1,447 @@
+- semver: 5.3.2
+  date: 2026-12-12T13:56:58+08:00
+  packager: go-musicfox
+  changes:
+    - commit: 1fbae2228cabd2dac6898a472f9be210a52bbd1a
+      note: |-
+        chore(build): unify workflow display names
+
+        - Use lowercase kebab-case names matching each workflow file,
+          including the setup-bun composite action.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 2dfa707ef605f2f8a340084442f1a8a43480486d
+      note: |-
+        fix(player): sync mpv timer with time-pos and add audio buffer (#745)
+
+        * fix(player): sync mpv timer with time-pos and add audio buffer
+
+        * fix(player): sync mpv timer with time-pos and add audio buffer
+
+        - Read mpv IPC events line by line so a high time-pos event rate cannot
+          split an end-file message across reads.
+        - Log time-pos events at debug level to keep the log file readable.
+        - Guard time-pos corrections with the load generation so a straggler from
+          the previous track cannot jump the new timer.
+        - Drain the stale timeChan tick after stopping the old timer.
+        - Add deterministic tests for syncTimerPosition.
+
+        * test(player): add syncTimerPosition threshold tests
+
+        Cover the generation guard, the 2s threshold, backward correction and a
+        nil timer.
+
+        * fix(player): bind timer tick to its own instance
+
+        The tick callback read p.timer through the player, but handleNewSong
+        replaces p.timer and leaves it nil briefly during a track switch. A tick
+        landing in that window could panic on a nil timer or report the value of
+        the replacement timer. Capture the timer in a local variable instead.
+
+        * test(player): bind test timer tick to local instance
+
+        Mirror the production change so the helper stops reading p.timer from its
+        own callback.
+      author:
+        name: Suzuka
+        email: 110733932+UnimSuzuka@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 5886ffe9a2bb0df2fe162d04002280870785064a
+      note: |-
+        feat(playback): seek from a lyric line hover button
+
+        - Show a play button after lyric text on hover; padding and blank
+          rows never reveal it.
+        - Keep the affordance idle until the pointer reaches the button and
+          mute it while local playback is locked.
+        - Seek to the line and resume on click; live streams and unknown
+          durations expose no button.
+        - Return per-row seek targets from the shared lyric renderer for
+          both staged and legacy lyric paths.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: d5bbb6f3b44fca5e8e732e7b063834cc7b6e6ee6
+      note: |-
+        feat(playback): add shifted ten-second seek controls
+
+        - Order transport as previous, seek backward, pause, seek forward,
+          next so skipping sits beside the current position controls.
+        - Swapping to the 10-second icons while Shift is held and routing
+          clicks to ten-second seeks.
+        - Add the backward-ten-second operation and its bindings.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 593cfec4732d27a11854d22cfccbf40c9e9ff172
+      note: |-
+        feat(ui): browse lyrics and seek from a hover button
+
+        - Scroll the main lyric viewport with the wheel without moving
+          playback; following resumes three seconds after the last scroll.
+        - Hover lyric text to show a play button after the line; blank
+          areas and blank rows never reveal it.
+        - Keep the button in its idle style until the pointer reaches it,
+          mute it when playback is locked, and seek to the line on click.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: fbf41275146bd4c1473651a5e4b4e2f62dcbe4b7
+      note: |-
+        refactor(symbol): move application symbols into internal/symbol
+
+        - Register musicfox-owned glyphs during package init; the framework
+          catalog keeps only the keys foxful-cli renders itself.
+        - Bump foxful-cli to v1.3.0 for the registration API.
+        - Preserve theme overrides and the symbol self-check catalog.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 64d26712f32cf4832511b89bc9587fa85694eb42
+      note: |-
+        fix(player): keep sub-second playback position
+
+        - Read AVPlayer's CMTime with millisecond precision instead of
+          truncating to whole seconds.
+        - Reuse one conversion for progress, lyrics and MPRIS so seeks and
+          timers agree.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: a7f9fe06eacda2fb64e85c1926e12d66db927598
+      note: |-
+        fix(mpris): prevent race and notify lyric updates (#667)
+
+        - Reset lyric state immediately on song change to avoid stale lyrics
+        - Track monotonic load ID to discard out-of-order lyric responses
+        - Ensure PlayingInfo only formats lyrics matching the current song
+        - Synchronize stateHandler.SetPlayingInfo calls to avoid race condition
+        - Notify MPRIS metadata after async lyric loading completes
+        - Maintain gapless playback lyric transition consistency
+      author:
+        name: DBeidachazi
+        email: 63102882+DBeidachazi@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 6305c3eaabeb24d4b3b55bc219583efc12defb01
+      note: |-
+        chore(vendor): sync go vendor directory (#742)
+
+        Co-authored-by: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
+      author:
+        name: github-actions[bot]
+        email: 41898282+github-actions[bot]@users.noreply.github.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 66ede67379ce1b69a14437cbeabe0d26dd5e4936
+      note: 'chore(deps): bump compress to v1.20.2'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: cf27277a1fc40920834e43d686b4ae8ba56f9c8a
+      note: |-
+        feat(ui): add seek controls and focus-only titles
+
+        - Add rewind and forward buttons to the playback page, with shared
+          symbol keys, per-source highlight feedback and capability hiding.
+        - Scroll long menu titles only on the selected or hovered row.
+        - Bias the playback stage toward the control row.
+        - Bump foxful-cli to v1.2.8 and re-vendor.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 2984ce81954a38669bf3a71bcaa573780909f203
+      note: |-
+        fix(ui): refine progress hover and menu boundaries
+
+        - Show chapter cues only while the pointer hovers the progress bar.
+        - Expire previews after the pointer leaves the terminal without a final event.
+        - Separate wrapped menu titles and subtitles at the repeat point.
+        - Upgrade foxful-cli to v1.2.7.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: f27fb725e56540487e259f55e14698c61c067a95
+      note: |-
+        fix(ui): show podcast actions in search results
+
+        - Treat search results by their actual item type so podcast pages
+          expose subscription actions instead of song, album and playlist
+          actions.
+        - Resolve Voicelist and DjRadio items for share and open-in-web, and
+          open podcast episodes through their program page.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 29468ef2d469e12dd22ce2946448d42bc264723b
+      note: |-
+        feat(ui): add playback energy effects
+
+        - add radial spectrum and pulse shockwave styles
+        - derive spectral centroid and stereo pan from PCM
+        - split spectrum history into left and right channels
+        - add sub-frame trails for the ripple style
+        - rename energyTrail to rippleTrail
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: b675448821148a9dbce294773fcb404ecb82a4ef
+      note: |-
+        docs: describe podcast and playback features
+
+        Document podcast subscriptions, transcripts, chapters and progress
+        previews, timed lyric scrolling, menu marquees and favorite behavior.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 42278252bfcd1c0b320b3d27669dc2abd1239b71
+      note: |-
+        fix(ui): hide song favorites for podcast episodes
+
+        Use one song-favorite capability check for both player views.
+        Reject podcast song-favorite shortcuts and remote-control requests;
+        keep podcast subscriptions separate from program resource likes.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: f5843411b362cc9b8d9868708fc99ff3149fcff8
+      note: |-
+        feat(ui): add chapter-aware playback progress
+
+        Add clickable progress and official chapter previews to both views.
+        Keep previews muted, follow the pointer and clamp them to the frame.
+        Drive independent transport highlights from playback operations.
+
+        Vendor: add foxful-cli component overlays after frame composition.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 2a4da232190fc226865c4ba60b50b5fb7bc272ea
+      note: |-
+        feat(lyric): scroll lines using playback timing
+
+        Reveal long active lyrics over their timed intervals in both views.
+        Preserve word highlighting, translations and grapheme boundaries;
+        freeze on pause and recalculate after seeking.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 7cc8cb3947a4cc2d9ce8fe9898b8c03c94b7fce3
+      note: |-
+        fix(ui): scroll long menu titles
+
+        Keep menu titles moving without playback and restart scrolling
+        after returning from custom pages or dismissing modals.
+
+        Vendor: update foxful-cli menu scrolling and timer handling.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: b60a1954f0d19d77ee7f5fe6dc9f83f2df8c5c07
+      note: |-
+        feat(track): load official podcast transcripts
+
+        Fetch timed program transcripts using episode IDs and preserve
+        independent lyric cache keys for podcast programs.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: d7fec39aeb6aaf433a7112303a5d1ccab676096f
+      note: |-
+        feat(ui): expand podcast episode features
+
+        Add podcast subscriptions, newest-first episodes, publication dates,
+        episode covers, program comments and official chapter navigation.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 6402f71d63ddeade9ff143535334f4dccddf4368
+      note: |-
+        feat(ui): update playback controls and comments
+
+        - Add a favorite heart, keyboard flash feedback and larger sharp
+          media icons to the playback page
+        - Reorder controls above the progress bar and drop button chrome
+        - Quit on q/Q and collapse the playback page on Esc
+        - Add wheel scrolling, scrollbars and async comment paging
+        - Render comment bodies without terminal styling
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: d89e0d33c82a1f5e64e298fb55b6224ab8ac7c9e
+      note: |-
+        fix(ui): restore playback accent fallback
+
+        - GetForeground returns NoColor when unset, so the previous nil check
+          never fired and the button-color fallback was dead.
+        - Check IsUnsetColor instead and cover both branches with a test.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 0bc5f3ce28f0a3d69c2fe0dbf763b5a33d5919dd
+      note: |-
+        chore(lint): fix pre-existing lint findings
+
+        - Add a package comment to internal/playback.
+        - Drop the always-true foreground nil check in themePrimaryStyle.
+        - Merge the duplicated player test import.
+        - Remove the unused buttonHit helper and lyric fetcher test stub.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 0636e7dc49d5b2a0d75c5a73fb272ee67e6714f1
+      note: |-
+        perf(ui): cut playback page render cost
+
+        - Read the current song without copying the whole playlist.
+        - Cache app styles, progress text and per-width color ramps; reuse
+          spectrum and renderer buffers; bump bubbletea to v2.0.8-foxful-1.4.
+        - Drive the page tick from main.frameRate and stop it while paused;
+          memoize the osx player position per render pass.
+        - Enter the playback page after 10 idle seconds by default.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 1562f4fc607b9105dc347b51c16254feeef999d4
+      note: 'chore(deps): bump foxful-cli to v1.2.5'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: a80307dfd6b82d15370b3987a26fc16edda633bd
+      note: 'docs(configs): localize symbol option comments'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 297e340a02c398fb7003d694c4dc11c3d6987bd1
+      note: |-
+        feat(lyric): bold the active main lyric row
+
+        Preserve emphasis across word color resets in both main layouts.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 684b61b97f6477fb28735124ff0c7d9a5ea64274
+      note: |-
+        feat(ui): add immersive playback page
+
+        Add manual and idle entry with independent component visibility.
+        Center song metadata, cover artwork, lyrics and visualizers.
+        Support lyric browsing, separate translations and KTV countdown dots.
+        Derive local accents from 48x48 cover thumbnails and animate three
+        energy-driven cover ripples without changing the global theme.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 56536466b04f4f9330945d32ff1c3dfde9b620ee
+      note: 'test(ui): cover context menu underline bounds'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 401c6e79712f4909f193903609b22ee84b960dbd
+      note: |-
+        fix(deps): scope context menu underlines
+
+        Keep navigation underlines on label content and exclude outer padding.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: a0cd61a342cd0a7c43b03890db590700e69d1c30
+      note: 'chore: update scoop config & changelog [skip ci]'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
 - semver: 5.3.1
   date: 2026-12-06T21:46:36+08:00
   packager: go-musicfox

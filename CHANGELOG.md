@@ -1,4 +1,41 @@
 
+5.3.2
+=============
+2026-12-12
+
+* chore(build): unify workflow display names (1fbae222)
+* fix(player): sync mpv timer with time-pos and add audio buffer (#745) (2dfa707e)
+* feat(playback): seek from a lyric line hover button (5886ffe9)
+* feat(playback): add shifted ten-second seek controls (d5bbb6f3)
+* feat(ui): browse lyrics and seek from a hover button (593cfec4)
+* refactor(symbol): move application symbols into internal/symbol (fbf41275)
+* fix(player): keep sub-second playback position (64d26712)
+* fix(mpris): prevent race and notify lyric updates (#667) (a7f9fe06)
+* chore(vendor): sync go vendor directory (#742) (6305c3ea)
+* chore(deps): bump compress to v1.20.2 (66ede673)
+* feat(ui): add seek controls and focus-only titles (cf27277a)
+* fix(ui): refine progress hover and menu boundaries (2984ce81)
+* fix(ui): show podcast actions in search results (f27fb725)
+* feat(ui): add playback energy effects (29468ef2)
+* docs: describe podcast and playback features (b6754488)
+* fix(ui): hide song favorites for podcast episodes (42278252)
+* feat(ui): add chapter-aware playback progress (f5843411)
+* feat(lyric): scroll lines using playback timing (2a4da232)
+* fix(ui): scroll long menu titles (7cc8cb39)
+* feat(track): load official podcast transcripts (b60a1954)
+* feat(ui): expand podcast episode features (d7fec39a)
+* feat(ui): update playback controls and comments (6402f71d)
+* fix(ui): restore playback accent fallback (d89e0d33)
+* chore(lint): fix pre-existing lint findings (0bc5f3ce)
+* perf(ui): cut playback page render cost (0636e7dc)
+* chore(deps): bump foxful-cli to v1.2.5 (1562f4fc)
+* docs(configs): localize symbol option comments (a80307df)
+* feat(lyric): bold the active main lyric row (297e340a)
+* feat(ui): add immersive playback page (684b61b9)
+* test(ui): cover context menu underline bounds (56536466)
+* fix(deps): scope context menu underlines (401c6e79)
+* chore: update scoop config & changelog [skip ci] (a0cd61a3)
+
 5.3.1
 =============
 2026-12-06
