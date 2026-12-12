@@ -19,7 +19,8 @@ func newTestMpvPlayer() *mpvPlayer {
 		stateChan: make(chan types.State, 10),
 		closeCh:   make(chan struct{}),
 	}
-	p.timer = timex.NewTimer(timex.Options{
+	var t *timex.Timer
+	t = timex.NewTimer(timex.Options{
 		Duration:       8760 * time.Hour,
 		TickerInternal: 2 * time.Millisecond,
 		OnRun:          func(bool) {},
@@ -27,11 +28,12 @@ func newTestMpvPlayer() *mpvPlayer {
 		OnDone:         func(bool) {},
 		OnTick: func() {
 			select {
-			case p.timeChan <- p.timer.Passed():
+			case p.timeChan <- t.Passed():
 			default:
 			}
 		},
 	})
+	p.timer = t
 	return p
 }
 

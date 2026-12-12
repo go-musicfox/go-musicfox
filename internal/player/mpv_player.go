@@ -1,6 +1,7 @@
 package player
 
 import (
+	"bufio"
 	"fmt"
 	"log/slog"
 	"net"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/buger/jsonparser"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
@@ -52,8 +55,9 @@ type mpvPlayer struct {
 	// 切歌watchdog（加固）：等待 file-loaded 事件确认切歌成功
 	songLoadedCh chan struct{}
 
-	loadSeq      uint64 // 切歌代际计数，作废旧watchdog
+	loadSeq      uint64 // load generation counter; invalidates stale watchdogs
 	loadSeqLock  sync.Mutex
+	loadedSeq    uint64        // generation whose file-loaded has arrived; guards time-pos correction
 	loadWDCancel chan struct{} // 取消上一个切歌watchdog
 	loadWDMutex  sync.Mutex    // 保护 loadWDCancel
 }
@@ -112,6 +116,10 @@ func (p *mpvPlayer) startDaemon() error {
 		"--log-file=" + ipcLogPath(),
 		"--audio-device=auto", // 自动选择音频设备
 		"--input-media-keys=no",
+		// 默认 audio-buffer 只有 0.2s，网络流偶尔卡顿时音频设备会欠载
+		// （mpv 日志 "Audio device underrun detected"），表现为声音中断数秒。
+		// 增大到 2s 以吸收抖动。
+		"--audio-buffer=2",
 		fmt.Sprintf("--volume=%d", p.volume), // 设置音量
 	}
 
@@ -217,11 +225,22 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 
 	p.curMusic = music
 
-	// 停止旧 timer
+	// Stop the previous timer first. It may still push one tick before
+	// stopping, so draining timeChan ahead of Stop() could refill it.
 	if p.timer != nil {
 		slog.Debug("mpv handleNewSong: 停止旧timer")
 		p.timer.Stop()
 		p.timer = nil
+	}
+
+	// Drop the stale tick left in timeChan. The channel buffers one value; if
+	// the UI consumes a reading from the previous track (which may exceed the
+	// new track's duration) it treats the new track as already over and skips
+	// it again, which shows up as "two tracks skipped in a row".
+	select {
+	case <-p.timeChan:
+		slog.Debug("mpv handleNewSong: 丢弃残留的时间tick")
+	default:
 	}
 
 	// 发送 loadfile 命令加载新歌曲
@@ -253,7 +272,11 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 		slog.Duration("interval", interval),
 		slog.String("duration", "8760h"),
 	)
-	p.timer = timex.NewTimer(timex.Options{
+	// Bind the tick to its own timer instance. p.timer is replaced and briefly
+	// nil while a track is being switched, so reading it from OnTick could panic
+	// on a nil timer or report the value of the replacement timer.
+	var t *timex.Timer
+	t = timex.NewTimer(timex.Options{
 		Duration:       8760 * time.Hour,
 		TickerInternal: interval,
 		OnRun:          func(started bool) {},
@@ -261,11 +284,12 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 		OnDone:         func(stopped bool) {},
 		OnTick: func() {
 			select {
-			case p.timeChan <- p.timer.Passed():
+			case p.timeChan <- t.Passed():
 			default:
 			}
 		},
 	})
+	p.timer = t
 	p.Resume()
 
 	// go p.timer.Run()
@@ -366,10 +390,22 @@ func (p *mpvPlayer) watch() {
 		}
 		slog.Info("mpv watch: IPC连接成功（事件连接）")
 
-		buf := make([]byte, 4096)
+		// Subscribe to mpv's real playback position on this event connection.
+		// musicfox's own timer starts at loadfile time while mpv only produces
+		// sound after buffering; network jitter accumulates a drift that makes
+		// the UI believe the track ended early. time-pos corrections keep the
+		// timer aligned with mpv.
+		if _, err := conn.Write([]byte(`{ "command": ["observe_property", 1, "time-pos"] }` + "\n")); err != nil {
+			slog.Warn("mpv watch: 订阅 time-pos 失败", slogx.Error(err))
+		}
+
+		// mpv IPC frames events as newline-delimited JSON. A fixed byte buffer
+		// can split one message across reads; with time-pos subscribed the event
+		// rate is high enough that a split end-file would be missed.
+		reader := bufio.NewReader(conn)
 		readCount := 0
 		for {
-			n, err := conn.Read(buf)
+			line, err := reader.ReadString('\n')
 			if err != nil {
 				slog.Warn("mpv watch: 事件连接读取断开",
 					slog.Int("readCount", readCount),
@@ -377,12 +413,34 @@ func (p *mpvPlayer) watch() {
 				)
 				break
 			}
+			msg := strings.TrimSpace(line)
+			if msg == "" {
+				continue
+			}
 			readCount++
-			msg := string(buf[:n])
-			slog.Info("mpv watch: 收到IPC事件",
-				slog.Int("readCount", readCount),
-				slog.String("raw", msg),
-			)
+
+			// time-pos changes several times per second; keep it at debug level
+			// so it does not flood the log file.
+			isTimePos := strings.Contains(msg, `"name":"time-pos"`)
+			if isTimePos {
+				slog.Debug("mpv watch: 收到IPC事件",
+					slog.Int("readCount", readCount),
+					slog.String("raw", msg),
+				)
+			} else {
+				slog.Info("mpv watch: 收到IPC事件",
+					slog.Int("readCount", readCount),
+					slog.String("raw", msg),
+				)
+			}
+
+			// Align the local timer with mpv's real position (see the
+			// subscription note above).
+			if isTimePos {
+				if pos, err := jsonparser.GetFloat([]byte(msg), "data"); err == nil && pos >= 0 {
+					p.syncTimerPosition(time.Duration(pos * float64(time.Second)))
+				}
+			}
 
 			// 检测歌曲结束
 			// end-file 有多种 reason：
@@ -404,6 +462,11 @@ func (p *mpvPlayer) watch() {
 
 			// 切歌watchdog信号（加固）：file-loaded 表示新歌已成功加载
 			if strings.Contains(msg, `"event":"file-loaded"`) {
+				// Mark the current generation as loaded so that time-pos
+				// corrections only apply to the track that is actually playing.
+				p.loadSeqLock.Lock()
+				p.loadedSeq = p.loadSeq
+				p.loadSeqLock.Unlock()
 				select {
 				case p.songLoadedCh <- struct{}{}:
 				default:
@@ -443,6 +506,36 @@ func (p *mpvPlayer) handleEndFile(isEOF, isError bool) {
 	}
 	p.setState(types.Stopped)
 	slog.Info("mpv watch: 状态已设为Stopped")
+}
+
+// syncTimerPosition aligns the local timer with the position reported by mpv.
+//
+// It only corrects deviations larger than 2 seconds, which removes the drift
+// caused by network buffering without disturbing the smooth progress that
+// accumulates between two property-change events.
+func (p *mpvPlayer) syncTimerPosition(pos time.Duration) {
+	// Ignore positions reported for a track that is still being replaced: until
+	// file-loaded arrives for the current generation, an in-flight time-pos can
+	// still carry the previous track's position and would jump the new timer.
+	p.loadSeqLock.Lock()
+	ready := p.loadedSeq == p.loadSeq
+	p.loadSeqLock.Unlock()
+	if !ready {
+		return
+	}
+
+	timer := p.timer
+	if timer == nil {
+		return
+	}
+	local := timer.Passed()
+	if diff := pos - local; diff > 2*time.Second || diff < -2*time.Second {
+		slog.Debug("mpv timer: 用 time-pos 校正播放进度",
+			slog.Duration("mpv", pos),
+			slog.Duration("local", local),
+		)
+		timer.SetPassed(pos)
+	}
 }
 
 func buildMpvMediaTitle(music URLMusic) string {
