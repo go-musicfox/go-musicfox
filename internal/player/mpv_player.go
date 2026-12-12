@@ -272,7 +272,11 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 		slog.Duration("interval", interval),
 		slog.String("duration", "8760h"),
 	)
-	p.timer = timex.NewTimer(timex.Options{
+	// Bind the tick to its own timer instance. p.timer is replaced and briefly
+	// nil while a track is being switched, so reading it from OnTick could panic
+	// on a nil timer or report the value of the replacement timer.
+	var t *timex.Timer
+	t = timex.NewTimer(timex.Options{
 		Duration:       8760 * time.Hour,
 		TickerInternal: interval,
 		OnRun:          func(started bool) {},
@@ -280,11 +284,12 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 		OnDone:         func(stopped bool) {},
 		OnTick: func() {
 			select {
-			case p.timeChan <- p.timer.Passed():
+			case p.timeChan <- t.Passed():
 			default:
 			}
 		},
 	})
+	p.timer = t
 	p.Resume()
 
 	// go p.timer.Run()
