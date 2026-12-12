@@ -41,34 +41,12 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 	return playbackpage.New(playbackpage.Dependencies{
 		State: n.player, Lyrics: n.lyricService, Spectrum: provider, Cover: cover,
 		Visualizer: &playbackVisualizer{spectrum: spectrum, spectrogram: spectrogram},
-		RenderLyrics: func(count int, passedMs int64) []string {
-			if cap(lyrics.lyrics) < count {
-				lyrics.lyrics = make([]string, count)
-			} else {
-				lyrics.lyrics = lyrics.lyrics[:count]
-				clear(lyrics.lyrics)
-			}
-			lyrics.lyricLines = count
-			lyrics.SetCurrentTime(passedMs)
-			if n.lyricService == nil {
-				return lyrics.lyrics
-			}
-			state := n.lyricService.State()
-			center := (count - 1) / 2
-			switch {
-			case state.IsRunning && state.YRCEnabled && len(state.YRCLines) > 0:
-				state.YRCLineIndex = max(0, min(state.YRCLineIndex, len(state.YRCLines)-1))
-				lyrics.prepareYRCLines(state, center)
-			case state.IsRunning && len(state.Fragments) > 0:
-				state.CurrentIndex = max(0, min(state.CurrentIndex, len(state.Fragments)-1))
-				lyrics.renderLRCWithMode(state, center, passedMs)
-			default:
-				lyrics.lyrics[center] = n.StyleSet().Muted.Render("暂无歌词")
-			}
-			return lyrics.lyrics
+		RenderLyrics: func(count int, passedMs int64) ([]string, []time.Duration) {
+			return n.renderPlaybackLyricRows(lyrics, count, passedMs)
 		},
 		Control:     n.controlPlaybackPage,
 		Seek:        n.seekPlaybackProgress,
+		SeekLyric:   n.seekLyricLine,
 		Chapters:    n.progressChapters,
 		SeekChapter: n.seekChapter,
 		Liked:       likelist.IsLikeSong,
@@ -94,6 +72,43 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 		SetCellSize:    func(width, height int) { n.terminalCellWidth, n.terminalCellHeight = width, height },
 		WindowSize:     func() (int, int) { return n.WindowWidth(), n.WindowHeight() },
 	}, back)
+}
+
+// renderPlaybackLyricRows renders the playback lyric viewport together with
+// one seek target per row so the page can place its hover play button.
+func (n *Netease) renderPlaybackLyricRows(lyrics *LyricRenderer, count int, passedMs int64) ([]string, []time.Duration) {
+	if cap(lyrics.lyrics) < count {
+		lyrics.lyrics = make([]string, count)
+	} else {
+		lyrics.lyrics = lyrics.lyrics[:count]
+		clear(lyrics.lyrics)
+	}
+	if cap(lyrics.lineTargets) < count {
+		lyrics.lineTargets = make([]time.Duration, count)
+	} else {
+		lyrics.lineTargets = lyrics.lineTargets[:count]
+	}
+	for i := range lyrics.lineTargets {
+		lyrics.lineTargets[i] = -1
+	}
+	lyrics.lyricLines = count
+	lyrics.SetCurrentTime(passedMs)
+	if n.lyricService == nil {
+		return lyrics.lyrics, lyrics.lineTargets
+	}
+	state := n.lyricService.State()
+	center := (count - 1) / 2
+	switch {
+	case state.IsRunning && state.YRCEnabled && len(state.YRCLines) > 0:
+		state.YRCLineIndex = max(0, min(state.YRCLineIndex, len(state.YRCLines)-1))
+		lyrics.prepareYRCLines(state, center)
+	case state.IsRunning && len(state.Fragments) > 0:
+		state.CurrentIndex = max(0, min(state.CurrentIndex, len(state.Fragments)-1))
+		lyrics.renderLRCWithMode(state, center, passedMs)
+	default:
+		lyrics.lyrics[center] = n.StyleSet().Muted.Render("暂无歌词")
+	}
+	return lyrics.lyrics, lyrics.lineTargets
 }
 
 type playbackCover struct{ renderer *CoverRenderer }

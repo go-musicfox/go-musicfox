@@ -67,7 +67,7 @@ func (f *playbackHostFixture) mount() {
 	}
 	f.Page = playbackpage.New(playbackpage.Dependencies{
 		State: f.state, Lyrics: f.lyrics, Spectrum: f.spectrum.provider, Cover: cover, Visualizer: f.visualizer,
-		RenderLyrics: func(count int, ms int64) []string {
+		RenderLyrics: func(count int, ms int64) ([]string, []time.Duration) {
 			r := &LyricRenderer{lyricService: f.lyrics, lyricLines: count, lyrics: make([]string, count), currentTimeMs: ms}
 			state := f.lyrics.State()
 			center := (count - 1) / 2
@@ -80,7 +80,7 @@ func (f *playbackHostFixture) mount() {
 			} else {
 				r.lyrics[center] = style.CurrentStyleSet().Muted.Render("暂无歌词")
 			}
-			return r.lyrics
+			return r.lyrics, nil
 		},
 		Control: func(keybindings.OperateType) {}, PlaybackLocked: func() bool { return false }, OnCollapse: func() {},
 		CellSize:    func() (int, int) { return f.netease.terminalCellWidth, f.netease.terminalCellHeight },
@@ -1351,5 +1351,36 @@ func TestPlaybackTerminalCellReportsAreRetainedAcrossPages(t *testing.T) {
 	p.Update(uv.CellSizeEvent{Width: 0, Height: 0}, a)
 	if n.terminalCellWidth != 10 || n.terminalCellHeight != 25 {
 		t.Fatal("invalid terminal report replaced known dimensions")
+	}
+}
+
+func TestPlaybackLyricRowsExposeSeekTargets(t *testing.T) {
+	_, f, state := newPlaybackPageTest(t)
+	state.passed = 16 * time.Second
+	loadPlaybackLyrics(t, f, structs.LRCData{Original: "[00:15.00]这一句\n[00:20.00]下一句"})
+	f.netease.lyricService = f.lyrics
+	renderer := NewLyricRenderer(f.netease, f.lyrics, true)
+	lines, targets := f.netease.renderPlaybackLyricRows(renderer, 7, state.PassedTime().Milliseconds())
+	if len(lines) != 7 || len(targets) != 7 {
+		t.Fatalf("rendered %d lines and %d targets, want 7", len(lines), len(targets))
+	}
+	want := map[time.Duration]string{15 * time.Second: "这一句", 20 * time.Second: "下一句"}
+	blank := false
+	for i, target := range targets {
+		text, ok := want[target]
+		if !ok {
+			blank = blank || target < 0
+			continue
+		}
+		if !strings.Contains(ansi.Strip(lines[i]), text) {
+			t.Fatalf("row %d target %v rendered %q, want %q", i, target, ansi.Strip(lines[i]), text)
+		}
+		delete(want, target)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing lyric targets: %v in %v", want, targets)
+	}
+	if !blank {
+		t.Fatal("blank rows must not expose seek targets")
 	}
 }

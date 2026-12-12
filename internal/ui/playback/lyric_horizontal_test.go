@@ -146,7 +146,7 @@ func TestPlaybackHorizontalLyricsFallbackRendererAndSeek(t *testing.T) {
 			loadPlaybackLyrics(t, p, data)
 			p.lyrics.lyricService.EnableTranslation(false)
 			calls := 0
-			p.deps.RenderLyrics = func(count int, _ int64) []string {
+			p.deps.RenderLyrics = func(count int, _ int64) ([]string, []time.Duration) {
 				calls++
 				snapshot := p.lyrics.lyricService.State()
 				index := snapshot.CurrentIndex
@@ -159,7 +159,7 @@ func TestPlaybackHorizontalLyricsFallbackRendererAndSeek(t *testing.T) {
 				}
 				lines := make([]string, count)
 				lines[(count-1)/2] = "\x1b[1;31m" + text + "\x1b[0m"
-				return lines
+				return lines, nil
 			}
 			state.passed = 3500 * time.Millisecond
 			requireHorizontalLyricRow(t, horizontalLyricRows(t, p, a), "YZ0123456789")
@@ -223,10 +223,10 @@ func TestPlaybackHorizontalLyricsUseFinalCoverWidth(t *testing.T) {
 
 func TestPlaybackHorizontalLyricsWithoutServiceOnlyClip(t *testing.T) {
 	a, p, state := newHorizontalLyricPage(t, false, 12)
-	p.deps.RenderLyrics = func(count int, _ int64) []string {
+	p.deps.RenderLyrics = func(count int, _ int64) ([]string, []time.Duration) {
 		lines := make([]string, count)
 		lines[(count-1)/2] = horizontalLyricText
-		return lines
+		return lines, nil
 	}
 	for _, passed := range []time.Duration{0, time.Second, time.Minute} {
 		state.passed = passed

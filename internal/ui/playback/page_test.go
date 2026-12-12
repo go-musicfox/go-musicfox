@@ -90,8 +90,8 @@ func newPlaybackPageTest(t *testing.T) (*model.App, *Page, *playbackPageTestStat
 		CellSize:    func() (int, int) { return cellWidth, cellHeight },
 		SetCellSize: func(w, h int) { cellWidth, cellHeight = w, h },
 	}, app.MustMain())
-	p.deps.RenderLyrics = func(count int, passedMs int64) []string {
-		return p.stageLyricLines(count)
+	p.deps.RenderLyrics = func(count int, passedMs int64) ([]string, []time.Duration) {
+		return p.stageLyricLines(count), append([]time.Duration(nil), p.lyricTargets...)
 	}
 	return app, p, state
 }
