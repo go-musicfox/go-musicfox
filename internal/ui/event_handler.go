@@ -449,6 +449,10 @@ func (h *EventHandler) MouseMsgHandle(msg tea.MouseMsg, a *model.App) (stopPropa
 			if handled, m, cmd := h.handleProgressBarSeek(msg, a, main); handled {
 				return handled, m, cmd
 			}
+			// 歌词行播放按钮 — musicfox 特有
+			if handled, cmd := h.handleLyricClick(msg, a, main); handled {
+				return true, main, cmd
+			}
 			// 其他区域（菜单项/返回按钮/面包屑/tab）委托 foxful-cli
 			return false, nil, nil
 
@@ -463,6 +467,16 @@ func (h *EventHandler) MouseMsgHandle(msg tea.MouseMsg, a *model.App) (stopPropa
 			// 对齐 foxful-cli 内部 0-based mouse.Y 坐标系，勿加偏移。
 			if mouse.Y >= main.MenuStartRow() && mouse.Y < main.MenuBottomRow() {
 				return false, nil, nil
+			}
+			// 歌词区滚轮 → 浏览上下文歌词，不改变播放进度。
+			if start, lines := h.netease.GetLyricPosition(); lines > 0 && mouse.Y >= start && mouse.Y < start+lines {
+				delta := -1
+				if mouse.Button == tea.MouseWheelDown {
+					delta = 1
+				}
+				if cmd := h.netease.lyricRenderer.ScrollLyrics(delta, time.Now()); cmd != nil {
+					return true, main, tea.Batch(cmd, a.Tick(time.Nanosecond))
+				}
 			}
 			if mouse.Button == tea.MouseWheelDown {
 				if mouse.Mod == tea.ModCtrl {
@@ -488,6 +502,10 @@ func (h *EventHandler) MouseMsgHandle(msg tea.MouseMsg, a *model.App) (stopPropa
 	case tea.MouseMotionMsg:
 		// 播放栏 hover 跟踪 — musicfox 特有
 		if handled, cmd := h.handlePlaybarMotion(msg, a, main); handled {
+			return true, nil, cmd
+		}
+		// 歌词行 hover 与播放按钮 — musicfox 特有
+		if handled, cmd := h.handleLyricMotion(msg, a, main); handled {
 			return true, nil, cmd
 		}
 		// 其他 motion → 委托 foxful-cli（hover 效果 + 指针形状）
@@ -615,6 +633,56 @@ func (h *EventHandler) handlePlaybarMotion(msg tea.MouseMsg, a *model.App, main 
 	}
 
 	return false, nil
+}
+
+// handleLyricMotion tracks the hovered lyric row and shows or clears its seek button.
+func (h *EventHandler) handleLyricMotion(msg tea.MouseMsg, a *model.App, main *model.Main) (bool, tea.Cmd) {
+	r := h.netease.lyricRenderer
+	if r == nil {
+		return false, nil
+	}
+	row := -1
+	if a.CurPage() == main && !a.HasPopup() {
+		if start, lines := h.netease.GetLyricPosition(); lines > 0 {
+			x, y := msg.Mouse().X, msg.Mouse().Y
+			if y >= start && y < start+lines {
+				candidate := y - start
+				// The button only appears over lyric text; keep it while the
+				// pointer rests on the button itself.
+				if r.lyricTextHovered(candidate, x, y) ||
+					(candidate == r.hoverRow && r.playButtonHoveredAt(x, y)) {
+					row = candidate
+				}
+			}
+		}
+	}
+	rowChanged := r.hoverLyricRow(row)
+	buttonHovered := !rowChanged && row >= 0 && r.playButtonHoveredAt(msg.Mouse().X, msg.Mouse().Y)
+	buttonChanged := r.setPlayButtonHovered(buttonHovered)
+	if !rowChanged && !buttonChanged {
+		if row < 0 {
+			return false, nil
+		}
+		// Keep the pointer state under repeated motion over the same row.
+		return true, a.SetMousePointer(r.hoverPointer())
+	}
+	return true, tea.Sequence(a.RerenderCmd(true), a.SetMousePointer(r.hoverPointer()))
+}
+
+// handleLyricClick seeks to the hovered lyric line and resumes playback.
+func (h *EventHandler) handleLyricClick(msg tea.MouseMsg, a *model.App, main *model.Main) (bool, tea.Cmd) {
+	r := h.netease.lyricRenderer
+	if r == nil || a.CurPage() != main || a.HasPopup() || msg.Mouse().Button != tea.MouseLeft {
+		return false, nil
+	}
+	target, ok := r.playButtonTarget(msg.Mouse().X, msg.Mouse().Y)
+	if !ok {
+		return false, nil
+	}
+	if h.netease.seekLyricLine(target) {
+		r.scroll = lyricScrollState{}
+	}
+	return true, a.Tick(time.Nanosecond)
 }
 
 func (h *EventHandler) handleProgressBarSeek(msg tea.MouseMsg, a *model.App, main *model.Main) (bool, model.Page, tea.Cmd) {

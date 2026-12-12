@@ -210,6 +210,34 @@ func (n *Netease) seekPlaybackProgress(offset, width int) bool {
 	return true
 }
 
+// seekLyricLine jumps to a lyric line's timestamp and resumes paused playback.
+func (n *Netease) seekLyricLine(target time.Duration) bool {
+	if n.player == nil || n.player.Player == nil {
+		return false
+	}
+	if n.blockLocalPlayback() {
+		return false
+	}
+	p := n.player
+	song := p.CurSong()
+	music := p.CurMusic()
+	if song.Id == 0 || music.Id != song.Id || music.Duration < time.Second {
+		return false
+	}
+	if target < 0 {
+		target = 0
+	}
+	if target >= music.Duration {
+		target = music.Duration - time.Millisecond
+	}
+	p.Seek(target)
+	if p.State() != types.Playing {
+		p.Resume()
+		p.SyncPlayingInfo()
+	}
+	return true
+}
+
 type playbackIdleState struct {
 	lastActivity time.Time
 	wasPlaying   bool

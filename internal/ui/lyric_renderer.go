@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 var lyricBoldReplacer = strings.NewReplacer(
@@ -39,7 +40,41 @@ type lyricCacheKey struct {
 	menuBottomRow        int
 	specLines            int
 	isCentered           bool
+	scrollAnchor         int
+	scrollActive         bool
+	hoverRow             int
+	playButtonHovered    bool
+	seekable             bool
 	styleGen             uint64 // style.StyleGeneration(): invalidates on theme switch
+}
+
+const mainLyricResumeDelay = 3 * time.Second
+
+type lyricScrollState struct {
+	anchor int
+	songID int64
+	until  time.Time
+}
+
+type lyricScrollResumeMsg struct {
+	renderer *LyricRenderer
+	deadline time.Time
+}
+
+// lyricPlayButton is the seek affordance drawn after the hovered lyric row.
+type lyricPlayButton struct {
+	visible bool
+	x       int
+	y       int
+	width   int
+	target  time.Duration
+}
+
+// lyricTextSpan is the pointer hit area of one rendered lyric line.
+type lyricTextSpan struct {
+	y     int
+	x     int
+	width int
 }
 
 // LyricRenderer is a dedicated UI component for rendering lyrics.
@@ -55,6 +90,13 @@ type LyricRenderer struct {
 	currentLineNowMs   int64
 	currentLineStartMs int64
 	currentLineEndMs   int64
+	highlightRow       int // row of the playing line inside the viewport; -1 when scrolled away
+	scroll             lyricScrollState
+	hoverRow           int // hovered lyric row inside the viewport; -1 when none
+	textSpans          []lyricTextSpan
+	lineTargets        []time.Duration
+	playButton         lyricPlayButton
+	playButtonHovered  bool
 	lastViewTime       time.Time // For debug logging
 
 	// output caching to avoid recomputation when nothing changed
@@ -69,6 +111,7 @@ func NewLyricRenderer(netease *Netease, lyricService *lyric.Service, initialVisi
 		netease:      netease,
 		lyricService: lyricService,
 		isVisible:    initialVisibility,
+		hoverRow:     -1,
 	}
 }
 
@@ -85,25 +128,21 @@ func (r *LyricRenderer) SetCurrentTime(timeMs int64) {
 // prepareYRCLines builds YRC word-by-word lyric lines for rendering.
 func (r *LyricRenderer) prepareYRCLines(state lyric.State, centerIndex int) {
 	index := state.YRCLineIndex
+	anchor := r.lyricAnchor(index, len(state.YRCLines))
 
-	// Fill current YRC line with the same offset used by lyric service indexing.
-	currentLine := state.YRCLines[index]
-	r.lyrics[centerIndex] = r.buildYRCLineString(currentLine, r.currentTimeMs+state.OffsetMs, state.ShowTranslation)
-
-	// Fill previous YRC lines
-	for i := 1; i <= centerIndex; i++ {
-		if index-i >= 0 {
-			prevLine := state.YRCLines[index-i]
-			r.lyrics[centerIndex-i] = r.buildYRCLineString(prevLine, -1, state.ShowTranslation) // No highlight for previous lines
+	for row := range r.lyrics {
+		lineIndex := anchor - centerIndex + row
+		if lineIndex < 0 || lineIndex >= len(state.YRCLines) {
+			continue
 		}
-	}
-
-	// Fill next YRC lines
-	for i := 1; i < r.lyricLines-centerIndex; i++ {
-		if index+i < len(state.YRCLines) {
-			nextLine := state.YRCLines[index+i]
-			r.lyrics[centerIndex+i] = r.buildYRCLineString(nextLine, -1, state.ShowTranslation) // No highlight for next lines
+		line := state.YRCLines[lineIndex]
+		r.setLineTarget(row, line.StartTime, state.OffsetMs)
+		if lineIndex == index {
+			// Fill the current line with the same offset used by lyric service indexing.
+			r.lyrics[row] = r.buildYRCLineString(line, r.currentTimeMs+state.OffsetMs, state.ShowTranslation)
+			continue
 		}
+		r.lyrics[row] = r.buildYRCLineString(line, -1, state.ShowTranslation)
 	}
 }
 
@@ -186,12 +225,20 @@ func stripAnsiCodes(s string) string {
 
 // Update handles UI messages, primarily for resizing and configuration updates.
 func (r *LyricRenderer) Update(msg tea.Msg, a *model.App) {
+	if resume, ok := msg.(lyricScrollResumeMsg); ok && resume.renderer == r && resume.deadline.Equal(r.scroll.until) {
+		r.scroll = lyricScrollState{}
+	}
+
 	main := r.netease.MustMain()
 	specLines := r.netease.SpectrumLines(main)
 	spaceHeight := r.netease.EffectiveWindowHeight() - FixedTopBottomRows - main.MenuBottomRow() - specLines
 
 	if !r.isVisible || spaceHeight < MinSpaceHeight {
 		r.lyricLines = 0
+		r.scroll = lyricScrollState{}
+		r.hoverRow = -1
+		r.playButton = lyricPlayButton{}
+		r.playButtonHovered = false
 		return
 	}
 
@@ -257,11 +304,18 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 		return "", 0
 	}
 
+	if !r.scroll.until.IsZero() && !time.Now().Before(r.scroll.until) {
+		r.scroll = lyricScrollState{}
+	}
+
 	// Use playback time for both line scrolling and word-level progress.
 	var currentTimeMs int64
 	if player := r.netease.Player(); player != nil {
 		currentTimeMs = player.PassedTime().Milliseconds()
 		r.SetCurrentTime(currentTimeMs)
+		if !r.scroll.until.IsZero() && r.scroll.songID != player.CurSong().Id {
+			r.scroll = lyricScrollState{}
+		}
 	}
 
 	// Build cache key and skip recomputation if nothing changed.
@@ -282,12 +336,18 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 		menuBottomRow:        main.MenuBottomRow(),
 		specLines:            specLines,
 		isCentered:           main.CenterEverything(),
+		scrollAnchor:         r.scroll.anchor,
+		scrollActive:         r.browsing(),
+		hoverRow:             r.hoverRow,
+		playButtonHovered:    r.playButtonHovered,
+		seekable:             r.seekVisible(),
 		styleGen:             style.StyleGeneration(),
 	}
 	if key == r.cachedKey {
 		return r.cachedView, r.cachedLines
 	}
 
+	r.playButton = lyricPlayButton{}
 	r.prepareLyricLines(state)
 
 	var lyricBuilder strings.Builder
@@ -336,14 +396,24 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 // prepareLyricLines prepares lyrics and their viewport timing from one state snapshot.
 func (r *LyricRenderer) prepareLyricLines(state lyric.State) {
 	r.lyrics = make([]string, r.lyricLines) // Allocate based on current lyric line count
+	if cap(r.textSpans) < r.lyricLines {
+		r.textSpans = make([]lyricTextSpan, r.lyricLines)
+	}
+	r.textSpans = r.textSpans[:r.lyricLines]
+	clear(r.textSpans)
+	r.lineTargets = make([]time.Duration, r.lyricLines)
+	for i := range r.lineTargets {
+		r.lineTargets[i] = -1
+	}
 	r.currentLineNowMs = r.currentTimeMs + state.OffsetMs
 	r.currentLineStartMs, r.currentLineEndMs = 0, 0
+	centerIndex := (r.lyricLines - 1) / 2
+	r.highlightRow = centerIndex
 
 	if !state.IsRunning {
 		return
 	}
 
-	centerIndex := (r.lyricLines - 1) / 2
 	var durationMs int64
 	if r.netease != nil {
 		if player := r.netease.Player(); player != nil {
@@ -354,6 +424,7 @@ func (r *LyricRenderer) prepareLyricLines(state lyric.State) {
 
 	// If YRC is enabled, render word-by-word lyrics
 	if state.YRCEnabled && len(state.YRCLines) > 0 && state.YRCLineIndex >= 0 {
+		r.highlightRow = r.viewportHighlightRow(state.YRCLineIndex, len(state.YRCLines), centerIndex)
 		r.currentLineStartMs, r.currentLineEndMs = state.LineTimeRange(state.YRCLineIndex, true, durationMs)
 		r.prepareYRCLines(state, centerIndex)
 		return
@@ -363,9 +434,204 @@ func (r *LyricRenderer) prepareLyricLines(state lyric.State) {
 	if state.CurrentIndex < 0 {
 		return
 	}
+	r.highlightRow = r.viewportHighlightRow(state.CurrentIndex, len(state.Fragments), centerIndex)
 	r.currentLineStartMs, r.currentLineEndMs = state.LineTimeRange(state.CurrentIndex, false, durationMs)
 
 	r.renderLRCWithMode(state, centerIndex, r.currentTimeMs)
+}
+
+// lyricAnchor returns the lyric line shown at the viewport center. While the
+// user is browsing with the wheel the anchor stays put; otherwise it follows
+// the playing line.
+func (r *LyricRenderer) lyricAnchor(current, size int) int {
+	anchor := max(0, current)
+	if !r.browsing() || r.scroll.anchor < 0 || r.scroll.anchor >= size {
+		return anchor
+	}
+	return r.scroll.anchor
+}
+
+// viewportHighlightRow maps the playing line to a viewport row, or -1 when
+// wheel browsing moved it out of view.
+func (r *LyricRenderer) viewportHighlightRow(current, size, centerIndex int) int {
+	if current < 0 {
+		return -1
+	}
+	row := centerIndex + current - r.lyricAnchor(current, size)
+	if row < 0 || row >= r.lyricLines {
+		return -1
+	}
+	return row
+}
+
+func (r *LyricRenderer) browsing() bool {
+	return !r.scroll.until.IsZero() && time.Now().Before(r.scroll.until)
+}
+
+// seekVisible mirrors the playback page's forward/backward button visibility:
+// live streams and songs without a known duration have no seekable timeline.
+func (r *LyricRenderer) seekVisible() bool {
+	if r.netease == nil || r.netease.player == nil || r.netease.player.Player == nil {
+		return false
+	}
+	song := r.netease.player.CurSong()
+	return song.Id != 0 && song.Duration >= time.Second
+}
+
+func (r *LyricRenderer) setLineTarget(row int, startMs, offsetMs int64) {
+	if row < 0 || row >= len(r.lineTargets) {
+		return
+	}
+	target := startMs - offsetMs
+	if target < 0 {
+		target = 0
+	}
+	r.lineTargets[row] = time.Duration(target) * time.Millisecond
+}
+
+func (r *LyricRenderer) lineTarget(row int) (time.Duration, bool) {
+	if row < 0 || row >= len(r.lineTargets) || r.lineTargets[row] < 0 || !r.seekVisible() {
+		return 0, false
+	}
+	return r.lineTargets[row], true
+}
+
+// hoverLyricRow records the lyric row under the pointer and reports whether it changed.
+func (r *LyricRenderer) hoverLyricRow(row int) bool {
+	if row < 0 || row >= r.lyricLines {
+		row = -1
+	}
+	if row == r.hoverRow {
+		return false
+	}
+	r.hoverRow = row
+	return true
+}
+
+func (r *LyricRenderer) hoverPointer() string {
+	if _, ok := r.lineTarget(r.hoverRow); ok && symbol.Get(symbol.Play) != "" {
+		return "pointer"
+	}
+	return "default"
+}
+
+// playButtonTarget reports the seek target when a click lands on the hover button.
+func (r *LyricRenderer) playButtonTarget(x, y int) (time.Duration, bool) {
+	b := r.playButton
+	if !b.visible || r.hoverRow < 0 || b.y != r.lyricStartRow+r.hoverRow || y != b.y || x < b.x || x >= b.x+b.width {
+		return 0, false
+	}
+	return b.target, true
+}
+
+// lyricTextHovered reports whether the pointer rests on the text of a lyric row.
+func (r *LyricRenderer) lyricTextHovered(row, x, y int) bool {
+	if row < 0 || row >= len(r.textSpans) {
+		return false
+	}
+	span := r.textSpans[row]
+	return span.width > 0 && y == span.y && x >= span.x && x < span.x+span.width
+}
+
+// recordTextSpan stores a lyric line's pointer hit area for the next motion.
+func (r *LyricRenderer) recordTextSpan(row, x, width int) {
+	if row < 0 || row >= len(r.textSpans) {
+		return
+	}
+	r.textSpans[row] = lyricTextSpan{y: r.lyricStartRow + row, x: x, width: width}
+}
+
+// playButtonHoveredAt reports whether the pointer rests on the seek button
+// recorded by the last rendered frame.
+func (r *LyricRenderer) playButtonHoveredAt(x, y int) bool {
+	b := r.playButton
+	return b.visible && b.width > 0 && y == b.y && x >= b.x && x < b.x+b.width
+}
+
+// setPlayButtonHovered records the pointer state and reports whether it changed.
+func (r *LyricRenderer) setPlayButtonHovered(hovered bool) bool {
+	if r.playButtonHovered == hovered {
+		return false
+	}
+	r.playButtonHovered = hovered
+	return true
+}
+
+// lyricPlayButtonText builds the seek affordance for a hovered row.
+func (r *LyricRenderer) lyricPlayButtonText(row int) (text string, width int, target time.Duration) {
+	target, ok := r.lineTarget(row)
+	if !ok || row != r.hoverRow {
+		return "", 0, 0
+	}
+	icon := symbol.Get(symbol.Play)
+	if icon == "" {
+		return "", 0, 0
+	}
+	ss := style.CurrentStyleSet()
+	buttonStyle := ss.ButtonBlurred
+	switch {
+	case r.netease.localPlaybackLocked():
+		buttonStyle = ss.Muted
+	case r.playButtonHovered:
+		buttonStyle = ss.Button
+	}
+	return " " + buttonStyle.Render(icon), 1 + ansi.StringWidth(icon), target
+}
+
+func (r *LyricRenderer) recordPlayButton(row, x int, target time.Duration, width int) {
+	r.playButton = lyricPlayButton{
+		visible: true,
+		x:       x,
+		y:       r.lyricStartRow + row,
+		width:   width,
+		target:  target,
+	}
+}
+
+func (r *LyricRenderer) highlightedRow() int {
+	if r.browsing() {
+		return r.highlightRow
+	}
+	return (r.lyricLines - 1) / 2
+}
+
+// ScrollLyrics browses the lyric context with the mouse wheel, keeping the
+// current playback position untouched. Following the playing line resumes
+// three seconds after the latest wheel event.
+func (r *LyricRenderer) ScrollLyrics(delta int, now time.Time) tea.Cmd {
+	if !r.isVisible || r.lyricLines <= 0 || r.lyricService == nil || r.netease == nil {
+		return nil
+	}
+	player := r.netease.Player()
+	if player == nil {
+		return nil
+	}
+	r.lyricService.UpdatePosition(player.PassedTime())
+	state := r.lyricService.State()
+	yrc := state.YRCEnabled && len(state.YRCLines) > 0
+	size := len(state.Fragments)
+	current := state.CurrentIndex
+	if yrc {
+		size = len(state.YRCLines)
+		current = state.YRCLineIndex
+	}
+	if !state.IsRunning || size == 0 || current < 0 {
+		return nil
+	}
+	songID := player.CurSong().Id
+	anchor := current
+	if r.scroll.songID == songID && r.browsing() {
+		anchor = r.scroll.anchor
+	}
+	deadline := now.Add(mainLyricResumeDelay)
+	r.scroll = lyricScrollState{
+		anchor: max(0, min(size-1, anchor+delta)),
+		songID: songID,
+		until:  deadline,
+	}
+	return tea.Tick(mainLyricResumeDelay, func(time.Time) tea.Msg {
+		return lyricScrollResumeMsg{renderer: r, deadline: deadline}
+	})
 }
 
 // renderLRCWithMode renders LRC lyrics with render mode support.
@@ -423,40 +689,31 @@ func (r *LyricRenderer) renderLRCWithMode(state lyric.State, centerIndex int, cu
 		return styleLyricText(content, lyricInactiveColor())
 	}
 
-	// Fill current line (with color gradient effect)
-	if state.CurrentIndex >= 0 && state.CurrentIndex < len(state.Fragments) {
-		currentFrag := state.Fragments[state.CurrentIndex]
-		content := getFragmentContent(currentFrag)
+	anchor := r.lyricAnchor(state.CurrentIndex, len(state.Fragments))
+	for row := range r.lyrics {
+		index := anchor - centerIndex + row
+		if index < 0 || index >= len(state.Fragments) {
+			continue
+		}
+		frag := state.Fragments[index]
+		r.setLineTarget(row, frag.StartTimeMs, state.OffsetMs)
+		content := getFragmentContent(frag)
+		if index != state.CurrentIndex {
+			r.lyrics[row] = renderPlainGray(content)
+			continue
+		}
 
 		// Calculate current line progress
 		var currentProgress float64
-		if state.CurrentIndex+1 < len(state.Fragments) {
-			nextFrag := state.Fragments[state.CurrentIndex+1]
-			currentProgress = calculateLineProgress(currentFrag.StartTimeMs, nextFrag.StartTimeMs)
+		if index+1 < len(state.Fragments) {
+			nextFrag := state.Fragments[index+1]
+			currentProgress = calculateLineProgress(frag.StartTimeMs, nextFrag.StartTimeMs)
 		} else {
 			// Last line - assume 5 seconds duration
-			currentProgress = calculateLineProgress(currentFrag.StartTimeMs, currentFrag.StartTimeMs+5000)
+			currentProgress = calculateLineProgress(frag.StartTimeMs, frag.StartTimeMs+5000)
 		}
 
-		r.lyrics[centerIndex] = renderLineWithMode(content, currentProgress)
-	}
-
-	// Fill previous lines (gray - already played)
-	for i := 1; i <= centerIndex; i++ {
-		if state.CurrentIndex-i >= 0 {
-			prevFrag := state.Fragments[state.CurrentIndex-i]
-			content := getFragmentContent(prevFrag)
-			r.lyrics[centerIndex-i] = renderPlainGray(content)
-		}
-	}
-
-	// Fill next lines (gray - not yet played)
-	for i := 1; i < r.lyricLines-centerIndex; i++ {
-		if state.CurrentIndex+i < len(state.Fragments) {
-			nextFrag := state.Fragments[state.CurrentIndex+i]
-			content := getFragmentContent(nextFrag)
-			r.lyrics[centerIndex+i] = renderPlainGray(content)
-		}
+		r.lyrics[row] = renderLineWithMode(content, currentProgress)
 	}
 }
 
@@ -471,10 +728,11 @@ func (r *LyricRenderer) buildLyricsCentered(_ *model.Main, lyricBuilder *strings
 	// grouped and centered together instead of drifting to opposite sides.
 	_, lyricStartCol, availableWidth := centeredCoverLyricLayout(windowWidth, coverWidth)
 
-	// 以 lyrics 数组的中心为高亮行（3 行模式索引 1，5 行模式索引 2）。
-	highlightLine := (r.lyricLines - 1) / 2
-	startLine := highlightLine - (r.lyricLines-1)/2
-	endLine := highlightLine + (r.lyricLines-1)/2
+	// 以 lyrics 数组的中心为高亮行（3 行模式索引 1，5 行模式索引 2），
+	// 滚轮浏览时将高亮行切到实际播放行（可能不可见）。
+	highlightLine := r.highlightedRow()
+	startLine := 0
+	endLine := r.lyricLines - 1
 	extraPadding := MinLyricExtraPadding + max(0, (availableWidth-LyricBaseWidth)/LyricPaddingDivisor)
 	lyricsMaxLength := availableWidth - extraPadding
 	if lyricsMaxLength < MinLyricWidth {
@@ -482,16 +740,24 @@ func (r *LyricRenderer) buildLyricsCentered(_ *model.Main, lyricBuilder *strings
 	}
 
 	for i := startLine; i <= endLine; i++ {
+		buttonText, buttonWidth, buttonTarget := r.lyricPlayButtonText(i)
+		lineMaxLength := lyricsMaxLength
+		if buttonWidth > 0 {
+			lineMaxLength = max(0, lineMaxLength-buttonWidth)
+		}
 		line := r.lyrics[i]
 		if i == highlightLine {
-			line = lyric.ScrollLine(line, lyricsMaxLength, r.currentLineNowMs, r.currentLineStartMs, r.currentLineEndMs)
+			line = lyric.ScrollLine(line, lineMaxLength, r.currentLineNowMs, r.currentLineStartMs, r.currentLineEndMs)
 		} else {
-			line = ansi.Truncate(line, lyricsMaxLength, "")
+			line = ansi.Truncate(line, lineMaxLength, "")
 		}
 		hasAnsi := strings.Contains(line, "\033[")
 		lineLength := ansi.StringWidth(line)
 
 		paddingLeft := max(0, lyricStartCol+(availableWidth-lineLength)/2)
+		if strings.TrimSpace(ansi.Strip(line)) != "" {
+			r.recordTextSpan(i, paddingLeft, lineLength)
+		}
 		lyricBuilder.WriteString(strings.Repeat(" ", paddingLeft))
 
 		if !hasAnsi {
@@ -505,7 +771,11 @@ func (r *LyricRenderer) buildLyricsCentered(_ *model.Main, lyricBuilder *strings
 			line = boldLyricText(line)
 		}
 		lyricBuilder.WriteString(line)
-		lyricBuilder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", max(0, windowWidth-paddingLeft-lineLength))))
+		if buttonText != "" {
+			r.recordPlayButton(i, paddingLeft+lineLength, buttonTarget, buttonWidth)
+			lyricBuilder.WriteString(buttonText)
+		}
+		lyricBuilder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", max(0, windowWidth-paddingLeft-lineLength-buttonWidth))))
 		lyricBuilder.WriteString("\n")
 	}
 }
@@ -552,11 +822,16 @@ func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *s
 			lyricBuilder.WriteString(strings.Repeat(" ", startCol))
 		}
 
+		buttonText, buttonWidth, buttonTarget := r.lyricPlayButtonText(idx)
+		lineMaxLen := maxLen
+		if buttonWidth > 0 {
+			lineMaxLen = max(0, lineMaxLen-buttonWidth)
+		}
 		lyricLine := r.lyrics[idx]
 		if isHighlight {
-			lyricLine = lyric.ScrollLine(lyricLine, maxLen, r.currentLineNowMs, r.currentLineStartMs, r.currentLineEndMs)
+			lyricLine = lyric.ScrollLine(lyricLine, lineMaxLen, r.currentLineNowMs, r.currentLineStartMs, r.currentLineEndMs)
 		} else {
-			lyricLine = ansi.Truncate(lyricLine, maxLen, "")
+			lyricLine = ansi.Truncate(lyricLine, lineMaxLen, "")
 		}
 		if !strings.Contains(lyricLine, "\033[") {
 			if isHighlight {
@@ -573,21 +848,29 @@ func (r *LyricRenderer) buildLyricsTraditional(main *model.Main, lyricBuilder *s
 
 		// Measure display cells without counting ANSI styling sequences.
 		lineLen := ansi.StringWidth(lyricLine)
-		remainingWidth := r.netease.WindowWidth() - startCol - lineLen
+		if strings.TrimSpace(ansi.Strip(lyricLine)) != "" {
+			r.recordTextSpan(idx, startCol, lineLen)
+		}
+		if buttonText != "" {
+			r.recordPlayButton(idx, startCol+lineLen, buttonTarget, buttonWidth)
+			lyricBuilder.WriteString(buttonText)
+		}
+		remainingWidth := r.netease.WindowWidth() - startCol - lineLen - buttonWidth
 		if remainingWidth > 0 {
 			lyricBuilder.WriteString(style.CurrentStyleSet().AppBackground.Render(strings.Repeat(" ", remainingWidth)))
 		}
 		lyricBuilder.WriteString("\n")
 	}
 
+	highlight := r.highlightedRow()
 	switch r.lyricLines {
 	case 3:
 		for i := range 3 {
-			renderLine(i, i == 1)
+			renderLine(i, i == highlight)
 		}
 	case 5:
 		for i := range 5 {
-			renderLine(i, i == 2)
+			renderLine(i, i == highlight)
 		}
 	}
 }
