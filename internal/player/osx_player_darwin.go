@@ -114,18 +114,8 @@ func (p *osxPlayer) listen() {
 					OnPause:        func() {},
 					OnDone:         func(stopped bool) {},
 					OnTick: func() {
-						var curTime time.Duration
-						core.Autorelease(func() {
-							t := p.player.CurrentTime()
-							if t.Timescale <= 0 {
-								return
-							}
-							curTime = time.Duration(t.Value/int64(t.Timescale)) * time.Second
-						})
 						select {
-						// osx_player存在一点延迟
-						case p.timeChan <- curTime + time.Millisecond*800:
-						// case p.timeChan <- p.timer.Passed():
+						case p.timeChan <- p.currentTime():
 						default:
 						}
 					},
@@ -272,15 +262,28 @@ func (p *osxPlayer) PassedTime() time.Duration {
 	if p.timer == nil {
 		return 0
 	}
+	return p.currentTime()
+}
+
+// currentTime converts AVPlayer's CMTime once so progress, lyrics and MPRIS
+// all read the same position. AVPlayer reports sub-second positions at the
+// item timescale (FLAC items typically use 44100), so dropping the fractional
+// seconds here shifts seeks by up to a second.
+func (p *osxPlayer) currentTime() time.Duration {
 	var curTime time.Duration
 	core.Autorelease(func() {
-		t := p.player.CurrentTime()
-		if t.Timescale <= 0 {
-			return
-		}
-		curTime = time.Duration(float64(t.Value*1000.0)/float64(t.Timescale)) * time.Millisecond
+		curTime = cmTimeToDuration(p.player.CurrentTime())
 	})
 	return curTime
+}
+
+// cmTimeToDuration keeps AVPlayer's millisecond precision. Integer division to
+// seconds loses up to 999ms, which becomes visible after seeking.
+func cmTimeToDuration(t avcore.CMTime) time.Duration {
+	if t.Timescale <= 0 {
+		return 0
+	}
+	return time.Duration(t.Value*1000/int64(t.Timescale)) * time.Millisecond
 }
 
 func (p *osxPlayer) PlayedTime() time.Duration {
