@@ -7,7 +7,7 @@
 # Cloudflare Pages project "musicfox" will be auto-created on first deploy.
 # After first deploy, set custom domain musicfox.anhoder.com in Cloudflare Dashboard.
 
-name: Deploy Website
+name: deploy-website
 
 on:
   push:

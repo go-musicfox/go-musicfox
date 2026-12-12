@@ -1,4 +1,4 @@
-name: Sync Go Vendor
+name: vendor-sync
 
 on:
   push:
