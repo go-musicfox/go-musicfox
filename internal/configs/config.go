@@ -25,6 +25,7 @@ type Config struct {
 	Reporter    ReporterConfig    `koanf:"reporter"`
 	Keybindings KeybindingsConfig `koanf:"keybindings"`
 	Share       map[string]string `koanf:"share"`
+	RSS         RSSConfig         `koanf:"rss"`
 }
 
 func (cfg *Config) FillToModelOpts(opts *model.Options) {

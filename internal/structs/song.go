@@ -23,6 +23,45 @@ type Song struct {
 	// DirectURL 是 API 直接给出的媒体地址（直播流、音乐电台曲目）。
 	// 非空时跳过歌曲 URL 接口；不持久化，避免保存会过期的地址。
 	DirectURL string `json:"-"`
+	// RSS 标识自定义 RSS/Atom 播客单集。enclosure 地址可能带签名并过期，
+	// 因此只持久化 feed URL 与 GUID，播放时重新解析。
+	RSS *RSSRef `json:"rss,omitempty"`
+}
+
+// RSSRef identifies a podcast episode in a RSS/Atom feed.
+type RSSRef struct {
+	FeedURL string `json:"feedUrl"`
+	GUID    string `json:"guid"`
+	// PageURL is the episode web page, used for notifications and links.
+	PageURL string `json:"pageUrl,omitempty"`
+	// Format is the enclosure audio format detected at feed refresh time.
+	Format string `json:"format,omitempty"`
+	// Transcripts and chapters are optional Podcasting 2.0 metadata.
+	Transcripts    []RSSTranscript `json:"transcripts,omitempty"`
+	ChaptersURL    string          `json:"chaptersUrl,omitempty"`
+	ChaptersType   string          `json:"chaptersType,omitempty"`
+	SimpleChapters []RSSChapter    `json:"simpleChapters,omitempty"`
+}
+
+// RSSTranscript describes one optional transcript or captions file.
+type RSSTranscript struct {
+	URL      string `json:"url"`
+	Type     string `json:"type,omitempty"`
+	Language string `json:"language,omitempty"`
+	Rel      string `json:"rel,omitempty"`
+}
+
+// RSSChapter is one inline chapter marker from a feed.
+type RSSChapter struct {
+	StartTime float64 `json:"startTime"`
+	Title     string  `json:"title,omitempty"`
+	URL       string  `json:"url,omitempty"`
+	Image     string  `json:"image,omitempty"`
+}
+
+// IsRSS reports whether the song belongs to a custom RSS/Atom feed.
+func (s Song) IsRSS() bool {
+	return s.RSS != nil
 }
 
 // CanLike reports whether the track supports the song favorites playlist.

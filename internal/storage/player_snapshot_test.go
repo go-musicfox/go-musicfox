@@ -13,14 +13,18 @@ func TestNewPlayerSnapshotFiltersDirectURLSongs(t *testing.T) {
 		{Id: 2, Name: "live", DirectURL: "https://example.com/live.m3u8"},
 		{Id: 3, Name: "difm", DirectURL: "https://example.com/track.mp3"},
 		{Id: 4, Name: "normal2"},
+		{Id: -99, Name: "rss", RSS: &structs.RSSRef{FeedURL: "https://example.com/feed.xml", GUID: "ep-1"}},
 	}
 	// Current item is the direct DIFM track at index 2.
 	snapshot := NewPlayerSnapshot(2, playlist, time.Unix(1, 0))
-	if len(snapshot.Playlist) != 2 {
+	if len(snapshot.Playlist) != 3 {
 		t.Fatalf("direct-URL songs must not be persisted: %+v", snapshot.Playlist)
 	}
-	if snapshot.Playlist[0].Id != 1 || snapshot.Playlist[1].Id != 4 {
+	if snapshot.Playlist[0].Id != 1 || snapshot.Playlist[1].Id != 4 || snapshot.Playlist[2].Id != -99 {
 		t.Fatalf("unexpected persisted playlist: %+v", snapshot.Playlist)
+	}
+	if snapshot.Playlist[2].RSS == nil {
+		t.Fatal("RSS metadata must survive snapshot creation")
 	}
 	if snapshot.CurSongIndex != 0 {
 		t.Fatalf("filtered current item must clamp: %d", snapshot.CurSongIndex)

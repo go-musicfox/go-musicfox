@@ -40,6 +40,7 @@ type lyricCacheKey struct {
 	menuBottomRow        int
 	specLines            int
 	isCentered           bool
+	coverWidth           int
 	scrollAnchor         int
 	scrollActive         bool
 	hoverRow             int
@@ -323,6 +324,10 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 	// pixel-perfect timing — per-frame precision is wasteful.
 	r.lyricService.UpdatePosition(time.Duration(currentTimeMs) * time.Millisecond)
 	state := r.lyricService.State()
+	// The cover width drives the lyric block's start column and centered block
+	// width. It can change without a window resize (cover toggled or resized by
+	// a page sharing the cover renderer), so it is part of the layout key.
+	coverWidth := r.netease.GetCoverWidth()
 	key := lyricCacheKey{
 		currentIndex:         state.CurrentIndex,
 		yrcLineIdx:           state.YRCLineIndex,
@@ -336,6 +341,7 @@ func (r *LyricRenderer) View(a *model.App, main *model.Main) (view string, lines
 		menuBottomRow:        main.MenuBottomRow(),
 		specLines:            specLines,
 		isCentered:           main.CenterEverything(),
+		coverWidth:           coverWidth,
 		scrollAnchor:         r.scroll.anchor,
 		scrollActive:         r.browsing(),
 		hoverRow:             r.hoverRow,

@@ -347,8 +347,13 @@ func buildAlbumActions(n *Netease) []ActionItem {
 }
 
 func buildSongActions(n *Netease, isSelected bool) []ActionItem {
-	if song, ok := getTargetSong(n, isSelected); ok && song.DjRadioEpisodeId != 0 {
-		return buildPodcastSongActions(n, song, isSelected)
+	if song, ok := getTargetSong(n, isSelected); ok {
+		if song.RSS != nil {
+			return buildRSSSongActions(n, song, isSelected)
+		}
+		if song.DjRadioEpisodeId != 0 {
+			return buildPodcastSongActions(n, song, isSelected)
+		}
 	}
 	items := []ActionItem{
 		{

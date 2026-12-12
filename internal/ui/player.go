@@ -277,14 +277,14 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 
 	// Live radio uses a synthetic negative id and a transient URL that is not
 	// persisted. If such an entry comes from an old snapshot, fail visibly.
-	if song.Id < 0 && song.DirectURL == "" {
+	// RSS episodes also use negative ids but carry RSS metadata.
+	if song.Id < 0 && song.DirectURL == "" && song.RSS == nil {
 		go notify.Notify(notify.NotifyContent{
 			Title: model.T(MsgBroadcastLiveExpired),
 			Level: notify.ToastWarning,
 		})
 		return
 	}
-
 	loading := model.NewLoading(p.netease.MustMain())
 	loading.Start()
 	defer loading.Complete()
@@ -304,6 +304,14 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	// which a track change should not show.
 	p.Player.Pause()
 	url, musicType, err := p.getPlayInfo(song)
+	if song.RSS != nil && err != nil {
+		go notify.Notify(notify.NotifyContent{
+			Title: model.T(MsgRSSLoadFailed),
+			Text:  err.Error(),
+			Level: notify.ToastError,
+		})
+		return
+	}
 
 	var skip bool
 	logger := slog.With(slog.String("url", url), slog.String("type", musicType), slog.Any("song", song))
@@ -327,6 +335,12 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		case DurationNext:
 			p.NextSong(false)
 		}
+		return
+	}
+	// A feed may change its enclosure format after the snapshot was written.
+	// Gate on the resolved type from the current feed.
+	if song.RSS != nil && rssFormatUnsupported(musicType) {
+		notifyRSSUnsupported(song.Name, musicType)
 		return
 	}
 
@@ -357,7 +371,7 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		Title:     "正在播放: " + song.Name,
 		Text:      fmt.Sprintf("%s - %s", song.ArtistName(), song.Album.Name),
 		Icon:      app.AddResizeParamForPicUrl(song.PicUrl, 60),
-		Url:       netease.WebUrlOfSong(song.Id),
+		Url:       songWebURL(song),
 		GroupId:   types.GroupID,
 		SkipInApp: suppressNowPlayingToast(p.netease.WindowHeight()),
 	})
@@ -635,6 +649,20 @@ func (p *Player) Close() error {
 	}
 	p.Player.Close()
 	return nil
+}
+
+// songWebURL returns the user-facing page for a song or podcast episode.
+func songWebURL(song structs.Song) string {
+	if song.RSS != nil {
+		if song.RSS.PageURL != "" {
+			return song.RSS.PageURL
+		}
+		return song.RSS.FeedURL
+	}
+	if song.DjRadioEpisodeId > 0 {
+		return netease.WebUrlOfProgram(song.DjRadioEpisodeId)
+	}
+	return netease.WebUrlOfSong(song.Id)
 }
 
 func (p *Player) getPlayInfo(song structs.Song) (string, string, error) {

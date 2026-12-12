@@ -518,3 +518,9 @@ openPlaybackPage = ["ctrl+p"]
 # 格式: "名称" = "模板字符串"
 # 详细用法请参考项目文档（README）
 [share]
+
+
+# RSS 播客订阅配置
+[rss]
+# 订阅列表由应用维护，通常无需手动编辑
+subscriptions = []

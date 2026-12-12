@@ -12,7 +12,6 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/errorx"
-	"github.com/go-musicfox/go-musicfox/utils/netease"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 )
 
@@ -121,7 +120,7 @@ func (p *Player) commitGaplessTransition(transition player.GaplessTransition) {
 		Title:     "正在播放: " + song.Name,
 		Text:      fmt.Sprintf("%s - %s", song.ArtistName(), song.Album.Name),
 		Icon:      app.AddResizeParamForPicUrl(song.PicUrl, 60),
-		Url:       netease.WebUrlOfSong(song.Id),
+		Url:       songWebURL(song),
 		GroupId:   types.GroupID,
 		SkipInApp: suppressNowPlayingToast(p.netease.WindowHeight()),
 	})

@@ -1200,6 +1200,12 @@ func (r *CoverRenderer) ClearDisplayed() {
 	r.renderingID = 0
 	r.lastStartRow = 0
 	r.lastStartCol = 0
+	// Geometry belongs to the page that drew the image. Pages that share this
+	// renderer (the standalone playback page) use their own cover size, so a
+	// stale width/height would repaint that size on the next page. Reset it so
+	// View recalculates for the layout actually rendering now.
+	r.cols = 0
+	r.rows = 0
 }
 
 // Close cleans up the cover renderer, clearing any displayed images.

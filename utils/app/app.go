@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/adrg/xdg"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
@@ -250,5 +252,9 @@ func AddResizeParamForPicUrl(picurl string, size int64) string {
 	if picurl == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s?param=%dy%d", picurl, size, size)
+	separator := "?"
+	if strings.Contains(picurl, "?") {
+		separator = "&"
+	}
+	return fmt.Sprintf("%s%sparam=%dy%d", picurl, separator, size, size)
 }

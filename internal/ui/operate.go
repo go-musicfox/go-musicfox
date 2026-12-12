@@ -13,6 +13,10 @@ import (
 
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/buger/jsonparser"
+	"github.com/go-musicfox/netease-music/service"
+	"github.com/go-musicfox/netease-music/util"
+	"github.com/skratchdot/open-golang/open"
+
 	"github.com/go-musicfox/go-musicfox/internal/composer"
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
@@ -29,9 +33,6 @@ import (
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 	"github.com/go-musicfox/go-musicfox/utils/slogx"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
-	"github.com/go-musicfox/netease-music/service"
-	"github.com/go-musicfox/netease-music/util"
-	"github.com/skratchdot/open-golang/open"
 )
 
 // getTargetSong 根据上下文获取目标歌曲。
@@ -241,7 +242,7 @@ func confirmTrashSong(n *Netease, isSelected bool) {
 	}
 	showConfirmPopup(n.App, "标记为不喜欢", content, func() {
 		trashSong(n, isSelected)
-		n.App.Rerender(false)
+		n.Rerender(false)
 	})
 }
 
@@ -497,10 +498,7 @@ func selectedItem(menu model.Menu, index int) any {
 func webURLOfItem(item any) string {
 	switch v := item.(type) {
 	case structs.Song:
-		if v.DjRadioEpisodeId > 0 {
-			return netease.WebUrlOfProgram(v.DjRadioEpisodeId)
-		}
-		return netease.WebUrlOfSong(v.Id)
+		return songWebURL(v)
 	case structs.Playlist:
 		return netease.WebUrlOfPlaylist(v.Id)
 	case structs.Album:
@@ -695,7 +693,7 @@ func appendSongsToCurPlaylist(n *Netease, addToNext bool) {
 			}
 			song := sm.Songs()[selectedIndex]
 			appendSongs = append(appendSongs, song)
-			notifyURL = netease.WebUrlOfSong(song.Id)
+			notifyURL = songWebURL(song)
 		case subIsSongsMenu: // 选中项菜单是 SongsMenu
 			// 触发 BeforeEnterMenuHook 获取歌曲
 			if ok, _ := subSm.BeforeEnterMenuHook()(n.Main()); !ok {
@@ -912,7 +910,7 @@ func clearSongCache(n *Netease) {
 			return nil
 		})
 		op.ShowLoading().Execute()
-		n.App.Rerender(false)
+		n.Rerender(false)
 	})
 }
 

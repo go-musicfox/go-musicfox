@@ -27,6 +27,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/desktop_lyrics"
 	"github.com/go-musicfox/go-musicfox/internal/lastfm"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
+	"github.com/go-musicfox/go-musicfox/internal/rss"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/symbol"
@@ -66,6 +67,7 @@ type Netease struct {
 	together     *togetherpkg.Manager
 	shareSvc     *composer.ShareService
 	trackManager *track.Manager
+	rssClient    *rss.Client
 
 	playbarHoveredElement PlaybarElement
 	chapterProgress       chapterProgressCache
@@ -91,10 +93,12 @@ func NewNetease(app *model.App) *Netease {
 	nameGen := composer.NewFileNameGenerator()
 	_ = nameGen.RegisterSongTemplate(configs.AppConfig.Storage.FileNameTpl)
 	_ = nameGen.RegisterLyricTemplate(configs.AppConfig.Storage.FileNameTpl)
+	n.rssClient = rss.NewClient()
 	n.trackManager = track.NewManager(
 		track.WithNameGenerator(nameGen),
 		track.WithCacher(track.NewCacher(maxSizeMB)),
-		track.WithSongQuality(quality))
+		track.WithSongQuality(quality),
+		track.WithRSSClient(n.rssClient))
 
 	showTranslation := configs.AppConfig.Main.Lyric.ShowTranslation
 	offset := time.Duration(configs.AppConfig.Main.Lyric.Offset) * time.Millisecond

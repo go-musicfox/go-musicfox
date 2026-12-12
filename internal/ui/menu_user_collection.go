@@ -16,12 +16,14 @@ func NewUserCollectionMenu(base baseMenu) *UserCollectionMenu {
 			{Title: "我的歌手收藏"},
 			{Title: "我的播客收藏"},
 			{Title: "我的广播收藏"},
+			{Title: "RSS 播客"},
 		},
 		menuList: []Menu{
 			NewAlbumSubscribeListMenu(base),
 			NewArtistsSubscribeListMenu(base),
 			NewDjSubListMenu(base),
 			NewBroadcastCollectedMenu(base),
+			NewRSSPodcastCollectionMenu(base),
 		},
 	}
 

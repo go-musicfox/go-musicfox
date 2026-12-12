@@ -198,6 +198,31 @@ const (
 	MsgPodcastLoadFailed        model.MessageID = "podcast.load_failed"
 	MsgPodcastEmpty             model.MessageID = "podcast.empty"
 
+	MsgRSSMenuTitle         model.MessageID = "rss.menu.title"
+	MsgRSSAdd               model.MessageID = "rss.add"
+	MsgRSSAddPageTitle      model.MessageID = "rss.add.page.title"
+	MsgRSSAddPlaceholder    model.MessageID = "rss.add.placeholder"
+	MsgRSSURLRequired       model.MessageID = "rss.url.required"
+	MsgRSSAddSuccess        model.MessageID = "rss.add.success"
+	MsgRSSAddFailed         model.MessageID = "rss.add.failed"
+	MsgRSSLoading           model.MessageID = "rss.loading"
+	MsgRSSLoadFailed        model.MessageID = "rss.load.failed"
+	MsgRSSEmpty             model.MessageID = "rss.empty"
+	MsgRSSRefreshSuccess    model.MessageID = "rss.refresh.success"
+	MsgRSSRefreshing        model.MessageID = "rss.refreshing"
+	MsgRSSDeleteSuccess     model.MessageID = "rss.delete.success"
+	MsgRSSRefreshAction     model.MessageID = "rss.refresh.action"
+	MsgRSSDeleteAction      model.MessageID = "rss.delete.action"
+	MsgRSSUnsupportedTitle  model.MessageID = "rss.unsupported.title"
+	MsgRSSUnsupportedFormat model.MessageID = "rss.unsupported.format"
+	MsgRSSUnsupportedTag    model.MessageID = "rss.unsupported.tag"
+	MsgRSSEpisodeCount      model.MessageID = "rss.episode.count"
+	MsgRSSTranscriptTitle   model.MessageID = "rss.transcript.title"
+	MsgRSSChaptersTitle     model.MessageID = "rss.chapters.title"
+	MsgRSSContentLoading    model.MessageID = "rss.content.loading"
+	MsgRSSContentFailed     model.MessageID = "rss.content.failed"
+	MsgRSSContentEmpty      model.MessageID = "rss.content.empty"
+
 	MsgLyricMarkTitle       model.MessageID = "lyric.mark.title"
 	MsgLyricMarkSuccess     model.MessageID = "lyric.mark.success"
 	MsgLyricMarkFailed      model.MessageID = "lyric.mark.failed"
@@ -445,6 +470,31 @@ var zhMessages = map[model.MessageID]string{
 	MsgVoicelistEmpty:           "未找到播客",
 	MsgPodcastLoadFailed:        "播客加载失败",
 	MsgPodcastEmpty:             "暂无播客",
+
+	MsgRSSMenuTitle:         "RSS 订阅",
+	MsgRSSAdd:               "+ 添加 RSS 订阅",
+	MsgRSSAddPageTitle:      "添加 RSS 订阅",
+	MsgRSSAddPlaceholder:    " 输入 RSS / Atom feed 地址",
+	MsgRSSURLRequired:       "请输入有效的 http(s) feed 地址",
+	MsgRSSAddSuccess:        "RSS 订阅已添加",
+	MsgRSSAddFailed:         "RSS 订阅添加失败",
+	MsgRSSLoading:           "正在加载 RSS 订阅…",
+	MsgRSSLoadFailed:        "RSS 订阅加载失败",
+	MsgRSSEmpty:             "该订阅暂无单集",
+	MsgRSSRefreshSuccess:    "RSS 订阅已刷新",
+	MsgRSSRefreshing:        "刷新中…",
+	MsgRSSDeleteSuccess:     "RSS 订阅已删除",
+	MsgRSSRefreshAction:     "刷新订阅",
+	MsgRSSDeleteAction:      "删除订阅",
+	MsgRSSUnsupportedTitle:  "无法播放 RSS 音频",
+	MsgRSSUnsupportedFormat: "RSS 单集《%s》使用 %s 格式，当前播放引擎不支持；请切换播放引擎或选择其他单集",
+	MsgRSSUnsupportedTag:    "当前引擎不支持",
+	MsgRSSEpisodeCount:      "%d 集",
+	MsgRSSTranscriptTitle:   "节目文本",
+	MsgRSSChaptersTitle:     "节目章节",
+	MsgRSSContentLoading:    "正在加载节目内容…",
+	MsgRSSContentFailed:     "节目内容加载失败",
+	MsgRSSContentEmpty:      "暂无节目文本",
 
 	MsgLyricMarkTitle:       "歌词摘录",
 	MsgLyricMarkSuccess:     "已添加到歌词本",

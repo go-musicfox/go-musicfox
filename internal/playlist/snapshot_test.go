@@ -12,9 +12,10 @@ func TestRestorePlaylistDropsTransientSongs(t *testing.T) {
 		{Id: -131, Name: "live"},
 		{Id: 3, Name: "direct", DirectURL: "https://example.com/track.mp3"},
 		{Id: 4, Name: "normal2"},
+		{Id: -991, Name: "rss", RSS: &structs.RSSRef{FeedURL: "https://example.com/feed.xml", GUID: "ep-1"}},
 	}
 	restored, cur := restorePlaylist(playlist, 3)
-	if len(restored) != 2 || restored[0].Id != 1 || restored[1].Id != 4 {
+	if len(restored) != 3 || restored[0].Id != 1 || restored[1].Id != 4 || restored[2].Id != -991 {
 		t.Fatalf("unexpected restored playlist: %+v", restored)
 	}
 	if cur != 1 {

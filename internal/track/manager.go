@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -18,7 +16,9 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/go-musicfox/go-musicfox/internal/audioformat"
 	"github.com/go-musicfox/go-musicfox/internal/composer"
+	"github.com/go-musicfox/go-musicfox/internal/rss"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/filex"
@@ -50,6 +50,7 @@ type Manager struct {
 	quality     service.SongQualityLevel
 	sfGroup     singleflight.Group
 	cloudUserID atomic.Int64
+	rssClient   *rss.Client
 }
 
 // ManagerOption 是用于配置 Manager 的函数类型。
@@ -84,8 +85,18 @@ func NewManager(opts ...ManagerOption) *Manager {
 	if m.nameGen == nil {
 		m.nameGen = composer.NewFileNameGenerator()
 	}
+	if m.rssClient == nil {
+		m.rssClient = rss.NewClient()
+	}
 
 	return m
+}
+
+// WithRSSClient supplies the shared RSS feed client used to resolve episodes.
+func WithRSSClient(client *rss.Client) ManagerOption {
+	return func(m *Manager) {
+		m.rssClient = client
+	}
 }
 
 // WithCacheLimit 是一个配置选项，用于设置缓存大小(MB)。
@@ -235,6 +246,9 @@ func (m *Manager) GetLyric(ctx context.Context, song structs.Song) (structs.LRCD
 	if err := ctx.Err(); err != nil {
 		return structs.LRCData{}, err
 	}
+	if song.RSS != nil {
+		return structs.LRCData{}, errors.New("RSS episodes do not provide lyrics")
+	}
 	cloudUserID := m.cloudUserID.Load()
 	preferCloudLyric := shouldPreferCloudLyric(song)
 	key := fmt.Sprintf("lyric-fetch-%d-%d-%d-%t", cloudUserID, song.Id, song.DjRadioEpisodeId, preferCloudLyric)
@@ -276,6 +290,9 @@ func (m *Manager) GetLyric(ctx context.Context, song structs.Song) (structs.LRCD
 }
 
 func shouldPreferCloudLyric(song structs.Song) bool {
+	if song.RSS != nil {
+		return false
+	}
 	if song.UnMatched {
 		return true
 	}
@@ -305,8 +322,14 @@ func (m *Manager) ClearCache() error {
 func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (PlayableSource, error) {
 	key := fmt.Sprintf("song-resolve-%d", song.Id)
 	result, err, _ := m.sfGroup.Do(key, func() (any, error) {
-		// 检查下载目录
-		for _, ext := range supportedFileExtensions {
+		// 检查下载目录。RSS 单集可能使用 beep 不支持的扩展名，按其声明格式查找。
+		extensions := supportedFileExtensions
+		if song.RSS != nil {
+			if format := audioformat.Normalize(song.RSS.Format); audioformat.IsKnown(format) && format != audioformat.HLS {
+				extensions = []string{format}
+			}
+		}
+		for _, ext := range extensions {
 			fileName, err := m.nameGen.Song(song, ext)
 			if err != nil {
 				slog.Warn("Failed to generate potential filename", "songId", song.Id, "ext", ext, "error", err)
@@ -348,6 +371,21 @@ func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (Pla
 			}
 		}
 
+		// 自定义 RSS/Atom 单集：只持久化 feed 与 GUID，播放时重新解析
+		// enclosure，避免使用快照中已经过期的签名地址。
+		if song.RSS != nil {
+			info, err := m.resolveRSSInfo(ctx, song)
+			if err != nil {
+				return nil, err
+			}
+			slog.Debug("Resolved source: RSS", "songId", song.Id, "feed", song.RSS.FeedURL, "format", info.MusicType)
+			return PlayableSource{
+				Song: song,
+				Type: SourceDirect,
+				Info: info,
+			}, nil
+		}
+
 		// 使用歌曲自带的直链（直播流、音乐电台），不请求歌曲 URL 接口
 		if song.DirectURL != "" {
 			slog.Debug("Resolved source: Direct", "songId", song.Id)
@@ -381,13 +419,36 @@ func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (Pla
 	return result.(PlayableSource), nil
 }
 
-func directMusicType(rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err == nil {
-		switch ext := strings.TrimPrefix(strings.ToLower(path.Ext(u.Path)), "."); ext {
-		case "mp3", "flac", "ogg", "wav":
-			return ext
+func (m *Manager) resolveRSSInfo(ctx context.Context, song structs.Song) (*netease.PlayableInfo, error) {
+	if m.rssClient == nil {
+		return nil, errors.New("RSS client is not configured")
+	}
+	feed, err := m.rssClient.Fetch(ctx, song.RSS.FeedURL, rss.FetchOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("failed to load RSS feed: %w", err)
+	}
+	episode, ok := feed.Episode(song.RSS.GUID)
+	if !ok {
+		// Feeds are append-only in practice, but a stale cache could miss a
+		// newly added GUID. Force one refresh before failing.
+		feed, err = m.rssClient.Fetch(ctx, song.RSS.FeedURL, rss.FetchOptions{Force: true})
+		if err != nil {
+			return nil, fmt.Errorf("failed to refresh RSS feed: %w", err)
 		}
+		episode, ok = feed.Episode(song.RSS.GUID)
+	}
+	if !ok {
+		return nil, fmt.Errorf("RSS episode %q not found in %s", song.RSS.GUID, song.RSS.FeedURL)
+	}
+	return &netease.PlayableInfo{
+		URL:       episode.EnclosureURL,
+		MusicType: episode.Format(),
+	}, nil
+}
+
+func directMusicType(rawURL string) string {
+	if format := audioformat.Detect(rawURL, ""); format != audioformat.Unknown {
+		return format
 	}
 	return "mp3"
 }

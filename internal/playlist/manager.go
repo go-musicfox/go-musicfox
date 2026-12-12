@@ -389,12 +389,13 @@ func (pm *playlistManager) LoadState() error {
 
 // restorePlaylist drops entries that cannot be played after a restart: live
 // radio uses synthetic negative ids and DIFM/direct entries rely on URLs that
-// are not persisted.
+// are not persisted. RSS episodes also use negative ids but can be resolved
+// again from their feed URL and GUID, so they are kept.
 func restorePlaylist(playlist []structs.Song, curIndex int) ([]structs.Song, int) {
 	restored := make([]structs.Song, 0, len(playlist))
 	nextIndex := 0
 	for i, song := range playlist {
-		if song.Id <= 0 || song.DirectURL != "" {
+		if (song.Id <= 0 && song.RSS == nil) || song.DirectURL != "" {
 			continue
 		}
 		if i == curIndex {

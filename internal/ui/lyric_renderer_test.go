@@ -14,6 +14,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 	"github.com/go-musicfox/go-musicfox/internal/playlist"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/ui/kitty"
 )
 
 func TestYRCWordTimings(t *testing.T) {
@@ -129,6 +130,29 @@ func TestMainLyricCurrentRowIsBold(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestMainLyricCacheInvalidatesOnCoverWidthChange(t *testing.T) {
+	r, _, f, _ := newMainLyricScrollTest(t, false)
+	app, n := f.app, f.netease
+
+	configs.AppConfig.Main.Lyric.Cover.Show = true
+	previousTmux := kitty.UseTmuxPassthrough()
+	kitty.SetTmuxPassthroughForTest(false)
+	t.Cleanup(func() { kitty.SetTmuxPassthroughForTest(previousTmux) })
+
+	n.coverRenderer = &CoverRenderer{netease: n, kittySupport: true, cols: 10, rows: 5}
+	main := app.MustMain()
+
+	first, _ := r.View(app, main)
+	// The cover can be resized without a window resize; the lyric layout must
+	// follow instead of serving the previous start column from the cache.
+	n.coverRenderer.cols = 30
+	second, _ := r.View(app, main)
+
+	if first == second {
+		t.Fatal("lyric view stayed cached after the cover width changed")
 	}
 }
 

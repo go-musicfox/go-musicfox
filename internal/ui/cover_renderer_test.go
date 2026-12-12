@@ -11,6 +11,21 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/ui/kitty"
 )
 
+func TestClearDisplayedResetsCoverGeometry(t *testing.T) {
+	orig := coverStdoutWrite
+	t.Cleanup(func() { coverStdoutWrite = orig })
+	coverStdoutWrite = func(string) (int, error) { return 0, nil }
+
+	// The playback page leaves its own (larger) cover geometry on the shared
+	// renderer; clearing must drop it so the next page recalculates.
+	r := &CoverRenderer{kittySupport: true, cols: 32, rows: 16, imageRendered: true, imageVisible: true}
+	r.ClearDisplayed()
+
+	if r.cols != 0 || r.rows != 0 {
+		t.Fatalf("cover geometry after ClearDisplayed = %dx%d, want 0x0", r.cols, r.rows)
+	}
+}
+
 func TestPlaceBackoffTransitions(t *testing.T) {
 	r := &CoverRenderer{}
 	now := time.Now()

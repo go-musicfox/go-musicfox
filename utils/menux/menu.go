@@ -17,7 +17,7 @@ func GetViewFromSongs(songs []ds.Song) []model.MenuItem {
 	var menus []model.MenuItem
 	for _, song := range songs {
 		subtitle := ""
-		if song.DjRadioEpisodeId != 0 && song.PublishTime > 0 {
+		if (song.DjRadioEpisodeId != 0 || song.RSS != nil) && song.PublishTime > 0 {
 			subtitle = time.UnixMilli(song.PublishTime).In(time.Local).Format("2006-01-02")
 		} else {
 			subtitle = song.ArtistName()
