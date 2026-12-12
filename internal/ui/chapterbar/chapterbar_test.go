@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func TestChapterMarkersAndTargets(t *testing.T) {

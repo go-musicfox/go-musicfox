@@ -10,12 +10,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
-	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
 
 	audio "github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/playlist"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	togetherpkg "github.com/go-musicfox/go-musicfox/internal/together"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )

@@ -12,7 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/anhoder/foxful-cli/style"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/utils/filex"
 )
 

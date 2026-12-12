@@ -29,7 +29,7 @@ primary = "#EA403F"
 primary = "#EA403F"
 ```
 
-Nerd Font 预设默认将 `play`、`pause`、`previous`、`next`、`seekBackward`、`seekForward`、`close` 替换为更大的实心锐角 Font Awesome / Material Design 图标；这些仍属于内置默认，可被下方主题覆写覆盖。
+musicfox 为 nerd-font 预设内置了更大的实心锐角 Font Awesome / Material Design 图标：`play`、`pause`、`previous`、`next`、`seekBackward`、`seekForward` 由应用目录注册，`close` 在主题解析阶段套用；快退 / 快进使用 5 秒图标，按住 Shift 时按 `seekBackwardLong` / `seekForwardLong` 显示 10 秒图标。这些仍属于内置默认，可被下方主题覆写覆盖。
 
 优先级：**内置预设 → `[symbols]` → `[symbols.<当前预设>]`**。已有主配置中的进度条、频谱字符，以及主题明暗变体中的显式菜单/状态栏分隔符，保留更高优先级。
 
@@ -77,7 +77,7 @@ ASCII 模式的最终有效符号必须全部为可打印 ASCII。公共表若�
 
 ## 完整语义目录
 
-以下清单按 `symbol` 包（`github.com/anhoder/foxful-cli/symbol`）的目录声明顺序列出；键名大小写敏感。默认值由当前预设提供，具体可参考完整主题示例。
+以下清单列出 musicfox 与 foxful-cli 合并后的全部键名：框架自有的结构、状态与边框符号保留在 `github.com/anhoder/foxful-cli/symbol`，应用符号由 `internal/symbol` 在包初始化期通过 `Register` 注册。键名大小写敏感，默认值由当前预设提供，具体可参考完整主题示例。
 
 
 | 配置键 | 类型 |
@@ -90,6 +90,8 @@ ASCII 模式的最终有效符号必须全部为可打印 ASCII。公共表若�
 | `next` | 多字符文本，可隐藏 |
 | `seekBackward` | 多字符文本，可隐藏 |
 | `seekForward` | 多字符文本，可隐藏 |
+| `seekBackwardLong` | 多字符文本，可隐藏 |
+| `seekForwardLong` | 多字符文本，可隐藏 |
 | `repeat` | 多字符文本，可隐藏 |
 | `repeatOne` | 多字符文本，可隐藏 |
 | `sequential` | 多字符文本，可隐藏 |

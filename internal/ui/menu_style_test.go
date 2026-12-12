@@ -11,9 +11,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
-	"github.com/anhoder/foxful-cli/symbol"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func TestStyleSubListMenuMapsParentAndChildren(t *testing.T) {

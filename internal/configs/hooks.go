@@ -3,11 +3,10 @@ package configs
 import (
 	"reflect"
 
-	"github.com/anhoder/foxful-cli/symbol"
-
 	"github.com/go-musicfox/netease-music/service"
 	"github.com/go-viper/mapstructure/v2"
 
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 

@@ -9,9 +9,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/symbol"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func frameworkHoverApp(t *testing.T, options ...model.WithOption) *model.App {

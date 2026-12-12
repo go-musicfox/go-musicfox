@@ -2,11 +2,11 @@ package ui
 
 import (
 	"github.com/anhoder/foxful-cli/model"
-	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/composer"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/utils/menux"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"

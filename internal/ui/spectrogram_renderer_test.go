@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func TestSpectrogramAdvanceScrollIsTimeBased(t *testing.T) {

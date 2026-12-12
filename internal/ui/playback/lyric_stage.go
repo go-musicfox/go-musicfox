@@ -8,12 +8,12 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/lucasb-eyer/go-colorful"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 	playback "github.com/go-musicfox/go-musicfox/internal/playback"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 // stageLyricLines keeps timing in the lyric timeline, including its user offset.

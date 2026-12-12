@@ -10,11 +10,10 @@ import (
 	foxfulStyle "github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 
-	"github.com/anhoder/foxful-cli/symbol"
-
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	coreplayback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 // spectrogramChar maps a byte level [0,255] to a display character.

@@ -442,21 +442,25 @@ visualizerColorEnd = "random"
 
 [symbols.nerd-font]
 # 播放
-# play = "󰐊"
+# play = ""
 # 暂停
-# pause = "󰏤"
+# pause = ""
 # 停止
 # stop = "󰓛"
 # 播放/暂停切换
 # playPause = "󰏦"
 # 上一首
-# previous = "󰒮"
+# previous = ""
 # 下一首
-# next = "󰒭"
-# 快退
-# seekBackward = "󰑟"
-# 快进
-# seekForward = "󰈑"
+# next = ""
+# 快退（5 秒）
+# seekBackward = "󱇹"
+# 快进（5 秒）
+# seekForward = "󱇸"
+# 按住 Shift 快退（10 秒）
+# seekBackwardLong = "󰴪"
+# 按住 Shift 快进（10 秒）
+# seekForwardLong = "󰵱"
 # 列表循环
 # repeat = "󰑖"
 # 单曲循环
@@ -560,7 +564,7 @@ visualizerColorEnd = "random"
 # 信息提示
 # info = "ℹ"
 # 关闭
-# close = "✕"
+# close = "󱎘"
 # 时钟
 # clock = ""
 # 星标
@@ -697,6 +701,10 @@ visualizerColorEnd = "random"
 # seekBackward = "◁◁"
 # 快进
 # seekForward = "▷▷"
+# 按住 Shift 快退（10 秒）
+# seekBackwardLong = "◁◁◁"
+# 按住 Shift 快进（10 秒）
+# seekForwardLong = "▷▷▷"
 # 列表循环
 # repeat = "↻"
 # 单曲循环
@@ -937,6 +945,10 @@ visualizerColorEnd = "random"
 # seekBackward = "<<"
 # 快进
 # seekForward = ">>"
+# 按住 Shift 快退（10 秒）
+# seekBackwardLong = "<<<"
+# 按住 Shift 快进（10 秒）
+# seekForwardLong = ">>>"
 # 列表循环
 # repeat = "@"
 # 单曲循环

@@ -11,10 +11,9 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/anhoder/foxful-cli/symbol"
-
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
@@ -326,9 +325,10 @@ func (p *StylePreferencePage) tabsView(startX, maxWidth int) string {
 	for i, category := range p.categories {
 
 		titleStyle := ss.MenuItem
-		if i == p.active {
+		switch i {
+		case p.active:
 			titleStyle = ss.SelectedItem
-		} else if i == p.hoveredTab {
+		case p.hoveredTab:
 			titleStyle = ss.MenuItemHover
 		}
 		if i == p.hoveredTab {

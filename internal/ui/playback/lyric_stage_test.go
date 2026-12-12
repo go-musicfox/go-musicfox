@@ -1,18 +1,18 @@
 package playback
 
 import (
-	playback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
-	"github.com/anhoder/foxful-cli/symbol"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	playback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func TestPlaybackLyricStageContentTranslationAndHierarchy(t *testing.T) {

@@ -29,7 +29,7 @@ func controlForOperation(op keybindings.OperateType) int {
 	switch op {
 	case keybindings.OpLikePlayingSong:
 		return controlLike
-	case keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s:
+	case keybindings.OpSeekBackward5s, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward10s:
 		return controlSeekBackward
 	case keybindings.OpPrevious:
 		return controlPrevious

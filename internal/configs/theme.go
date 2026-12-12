@@ -9,7 +9,7 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 type ProgressOptions struct {

@@ -7,7 +7,7 @@ import (
 	"github.com/mdp/qrterminal/v3"
 	"github.com/skip2/go-qrcode"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func GenQRCode(filename, content string) (path string, buffer bytes.Buffer, err error) {

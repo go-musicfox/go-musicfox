@@ -6,10 +6,9 @@ import (
 
 	"github.com/anhoder/foxful-cli/style"
 
-	"github.com/anhoder/foxful-cli/symbol"
-
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 // --- Vectorscope character helpers ---
@@ -149,18 +148,18 @@ func (r *SpectrumRenderer) renderVectorscopeBlock(frame player.RawSampleFrame, w
 		}
 		for col := 0; col < width; col++ {
 			v := grid[row][col]
-			switch {
-			case v == 3:
+			switch v {
+			case 3:
 				cellBuf = appendSGRFgBg(cellBuf[:0], rowRampDim[col*2], bg)
 				cellBuf = append(cellBuf, fullChar...)
 				cellBuf = append(cellBuf, sgrReset...)
 				builder.Write(cellBuf)
-			case v == 2:
+			case 2:
 				cellBuf = appendSGRFgBg(cellBuf[:0], rowRamp[col*2], bg)
 				cellBuf = append(cellBuf, fullChar...)
 				cellBuf = append(cellBuf, sgrReset...)
 				builder.Write(cellBuf)
-			case v == 1:
+			case 1:
 				cellBuf = appendSGRFgBg(cellBuf[:0], rowRampDim[col*2], bg)
 				cellBuf = append(cellBuf, halfChar...)
 				cellBuf = append(cellBuf, sgrReset...)

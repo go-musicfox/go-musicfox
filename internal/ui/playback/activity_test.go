@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/anhoder/foxful-cli/symbol"
 
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
@@ -28,6 +28,7 @@ func TestPlaybackBusinessActivityFlashesWithoutInput(t *testing.T) {
 		{keybindings.OpNext, controlNext, symbol.Next},
 		{keybindings.OpSeekBackward5s, controlSeekBackward, symbol.SeekBackward},
 		{keybindings.OpSeekBackward1s, controlSeekBackward, symbol.SeekBackward},
+		{keybindings.OpSeekBackward10s, controlSeekBackward, symbol.SeekBackward},
 		{keybindings.OpSeekForward5s, controlSeekForward, symbol.SeekForward},
 		{keybindings.OpSeekForward10s, controlSeekForward, symbol.SeekForward},
 		{keybindings.OpToggle, controlToggle, symbol.Play},

@@ -14,10 +14,9 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/skratchdot/open-golang/open"
 
-	"github.com/anhoder/foxful-cli/symbol"
-
 	"github.com/go-musicfox/go-musicfox/internal/lastfm"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/notify"

@@ -16,9 +16,8 @@ import (
 	"github.com/go-musicfox/netease-music/service"
 	neteaseutil "github.com/go-musicfox/netease-music/util"
 
-	"github.com/anhoder/foxful-cli/symbol"
-
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	apputils "github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/slogx"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
@@ -457,9 +456,10 @@ func (l *LoginPage) renderAccountLoginView(a *model.App, builder *strings.Builde
 		write(pageInputView(*input, l.hoveredInputBox == i))
 
 		// 记录输入框所在行号（1-based）
-		if i == 0 {
+		switch i {
+		case 0:
 			l.accountRowY = curRow()
-		} else if i == 1 {
+		case 1:
 			l.passwordRowY = curRow()
 		}
 

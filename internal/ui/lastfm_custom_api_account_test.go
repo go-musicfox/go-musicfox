@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func TestLastfmCustomAPIPageUsesLocalizedSubmitAndBackButton(t *testing.T) {

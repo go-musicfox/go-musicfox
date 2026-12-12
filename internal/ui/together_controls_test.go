@@ -86,7 +86,7 @@ func TestMultiroomBlocksKeyboardPlayback(t *testing.T) {
 	h := &EventHandler{netease: n}
 	for _, op := range []keybindings.OperateType{
 		keybindings.OpPlayOrToggle, keybindings.OpToggle, keybindings.OpPrevious, keybindings.OpNext,
-		keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s,
+		keybindings.OpSeekForward5s, keybindings.OpSeekForward10s, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s, keybindings.OpSeekBackward10s,
 		keybindings.OpSwitchPlayMode, keybindings.OpIntelligence, keybindings.OpDeleteSongFromPlaylist,
 		keybindings.OpAppendSongsToNext, keybindings.OpAppendSongsToEnd,
 	} {

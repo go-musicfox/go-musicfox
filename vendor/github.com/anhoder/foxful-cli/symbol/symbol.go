@@ -5,6 +5,8 @@ package symbol
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
+	"unicode/utf8"
 )
 
 type Preset string
@@ -15,62 +17,29 @@ const (
 	ASCII    Preset = "ascii"
 )
 
-type Key uint8
+const presetCount = 3
+
+// presetIndex maps a preset to its internal storage slot. Unknown values fall
+// back to NerdFont, matching Default.
+func presetIndex(preset Preset) int {
+	switch preset {
+	case Unicode:
+		return 0
+	case ASCII:
+		return 2
+	default:
+		return 1
+	}
+}
+
+// Key identifies a semantic symbol. Framework-owned keys are declared below;
+// applications add their own with Register.
+type Key int
 
 const (
-	Play Key = iota
-	Pause
-	Stop
-	PlayPause
-	Previous
-	Next
-	SeekBackward
-	SeekForward
-	Repeat
-	RepeatOne
-	Sequential
-	Shuffle
-	InfiniteShuffle
-	Intelligent
-	Volume
-	Muted
-	Song
-	Album
-	Artist
-	Playlist
-	Favorite
-	Unfavorite
-	Like
-	Unlike
-	Dislike
-	Download
-	Lyrics
-	AddToPlaylist
-	RemoveFromPlaylist
-	Delete
-	Search
-	Similar
-	Share
-	ExternalLink
-	Refresh
-	Selected
-	Playing
-	Controls
-	Comment
-	Reply
-	Copy
-	Detail
-	Genre
-	Mood
-	Scene
-	Language
-	Style
-	Tag
-	Back
+	Back Key = iota
 	Up
 	Down
-	Left
-	Right
 	Expand
 	Collapse
 	Success
@@ -79,22 +48,13 @@ const (
 	Info
 	Close
 	Clock
-	Star
 	Ellipsis
 	Separator
 	Vertical
 	Horizontal
-	SelectionBar
-	TreeBranch
-	TreeLast
-	Password
 	ProgressFull
 	ProgressEmpty
-	BarFull
-	BarHalf
-	Empty
 	Dot
-	Line
 	ScrollTrack
 	ScrollThumb
 	Resize
@@ -107,118 +67,78 @@ const (
 	JunctionTop
 	JunctionBottom
 	SpinnerFrames
-	SpectrogramLevels
 	SegmentLeft
-	BrailleBase
-	QRDark
-	QRLight
-	QRUpper
-	QRLower
 	SegmentRight
 	BreadcrumbSeparator
 	MatrixFrames
 	GlitchFrames
 	JunctionMiddle
 	MenuSelection
-	Checkbox
 	InputPrompt
-	Target
-	PlaybackActive
-	PlaybackIdle
 	PathLabel
 	Particle
-	SuccessBadge
-	ErrorBadge
 	ScrollUp
 	ScrollDown
 	TabNotchLeft
 	TabNotchRight
-	QRFull
-	QRBlank
-	TogetherDouble
-	TogetherMulti
 	keyCount
+)
+
+// Kind describes the intrinsic geometry required by a symbol's consumers.
+type Kind uint8
+
+const (
+	KindText Kind = iota
+	KindCell
+	KindRuneCell
+	KindSequence
+	KindBraille
+	KindQRModule
+	KindQRHalf
 )
 
 // Unicode uses monochrome, single-cell action glyphs without emoji or PUA fonts.
 var unicodeSymbols = [keyCount]string{
-	Play: "▷", Pause: "Ⅱ", Stop: "□", PlayPause: "▷", Previous: "◁", Next: "▷", SeekBackward: "◁◁", SeekForward: "▷▷",
-	Repeat: "↻", RepeatOne: "↻1", Sequential: "→", Shuffle: "⤨", InfiniteShuffle: "⤨∞", Intelligent: "♥",
-	Volume: "♪", Muted: "♪×", Song: "♫", Album: "◎", Artist: "♬", Playlist: "≡",
-	Favorite: "♥", Unfavorite: "♡", Like: "+", Unlike: "−", Dislike: "⊘", Download: "↓",
-	Lyrics: "♪", AddToPlaylist: "⊞", RemoveFromPlaylist: "⊟", Delete: "✕", Search: "⌕", Similar: "≈",
-	Share: "↗", ExternalLink: "↗", Refresh: "↻", Selected: "✓", Playing: "♪", Controls: "≡",
-	Comment: "▤", Reply: "↩", Copy: "⧉", Detail: "ⓘ", Genre: "♫", Mood: "☺", Scene: "▣",
-	Language: "↔", Style: "◉", Tag: "♯", Back: "←", Up: "↑", Down: "↓", Left: "←", Right: "→",
+	Back: "←", Up: "↑", Down: "↓",
 	Expand: "▸", Collapse: "▾", Success: "✓", Warning: "⚠", Error: "✗", Info: "ℹ", Close: "✕",
-	Clock: "◷", Star: "☆", Ellipsis: "…", Separator: "·", Vertical: "│", Horizontal: "─", SelectionBar: "▌",
-	TreeBranch: "├", TreeLast: "└", Password: "•", ProgressFull: "#", ProgressEmpty: "·",
-	BarFull: "█", BarHalf: "▌", Empty: " ", Dot: "•", Line: "•", ScrollTrack: "│", ScrollThumb: "█", Resize: "◢",
+	Clock: "◷", Ellipsis: "…", Separator: "·", Vertical: "│", Horizontal: "─",
+	ProgressFull: "#", ProgressEmpty: "·", Dot: "•",
+	ScrollTrack: "│", ScrollThumb: "█", Resize: "◢",
 	CornerTopLeft: "╭", CornerTopRight: "╮", CornerBottomLeft: "╰", CornerBottomRight: "╯",
 	JunctionLeft: "├", JunctionRight: "┤", JunctionTop: "┬", JunctionBottom: "┴",
-	SpinnerFrames: "◐◓◑◒", SpectrogramLevels: " ▁▂▃▄▅▆▇█", SegmentLeft: " ", SegmentRight: " ", BreadcrumbSeparator: "/",
-	BrailleBase: "⠀", QRDark: "██", QRLight: "  ", QRUpper: "▀", QRLower: "▄",
-	QRFull: "█", QRBlank: " ",
+	SpinnerFrames: "◐◓◑◒", SegmentLeft: " ", SegmentRight: " ", BreadcrumbSeparator: "/",
 	MatrixFrames: "01ABCDEFGHIJKLMNOPQRSTUVWXYZ<>[]{}#%", GlitchFrames: "@#$%&*+-", JunctionMiddle: "┼",
-	MenuSelection: "=>", Checkbox: "x", InputPrompt: ">", Target: "⊙",
-	PlaybackActive: "♫ ♪ ♫ ♪", PlaybackIdle: "_ z Z Z", PathLabel: "»", Particle: "·",
-	SuccessBadge: "✓", ErrorBadge: "✗",
+	MenuSelection: "=>", InputPrompt: ">", PathLabel: "»", Particle: "·",
 	ScrollUp: "▲", ScrollDown: "▾", TabNotchLeft: "┘", TabNotchRight: "└",
-	TogetherDouble: "♬♬", TogetherMulti: "♬+",
 }
 
 // Nerd Font retains the application's Material Design icons and Powerline edges.
 var nerdFontSymbols = [keyCount]string{
-	Play: "\U000f040a", Pause: "\U000f03e4", Stop: "\U000f04db", PlayPause: "\U000f03e6", Previous: "\U000f04ae", Next: "\U000f04ad", SeekBackward: "\U000f045f", SeekForward: "\U000f0211",
-	Repeat: "\U000f0456", RepeatOne: "\U000f0458", Sequential: "\U000f0279", Shuffle: "\U000f049f", InfiniteShuffle: "\U000f049f∞", Intelligent: "\U000f02d1",
-	Volume: "\U000f057e", Muted: "\U000f0581", Song: "\U000f0388", Album: "\U000f0025", Artist: "\U000f0803", Playlist: "\U000f0cb9",
-	Favorite: "\U000f02d1", Unfavorite: "\U000f02d5", Like: "\U000f02cd", Unlike: "\U000f02d3", Dislike: "\U000f02d9", Download: "\U000f01da",
-	Lyrics: "\U000f0219", AddToPlaylist: "\U000f0415", RemoveFromPlaylist: "\U000f075a", Delete: "\U000f01b4", Search: "\U000f0349", Similar: "\U000f049f",
-	Share: "\U000f0496", ExternalLink: "\U000f059f", Refresh: "\U000f0450", Selected: "✓", Playing: "\U000f075a", Controls: "\U000f0633",
-	Comment: "\U000f017a", Reply: "\U000f048a", Copy: "\U000f018f", Detail: "\U000f0208", Genre: "\U000f0388", Mood: "\U000f0c68", Scene: "\U000f0fce",
-	Language: "\U000f05ca", Style: "\U000f03d8", Tag: "\U000f04f9", Back: "←", Up: "↑", Down: "↓", Left: "←", Right: "→",
+	Back: "←", Up: "↑", Down: "↓",
 	Expand: "▸", Collapse: "▾", Success: "✓", Warning: "⚠", Error: "✗", Info: "ℹ", Close: "✕",
-	Clock: "\ue384", Star: "⭐", Ellipsis: "…", Separator: "·", Vertical: "│", Horizontal: "─", SelectionBar: "▌",
-	TreeBranch: "├", TreeLast: "└", Password: "•", ProgressFull: "#", ProgressEmpty: "·",
-	BarFull: "█", BarHalf: "▌", Empty: " ", Dot: "•", Line: "•", ScrollTrack: "│", ScrollThumb: "█", Resize: "◢",
+	Clock: "\ue384", Ellipsis: "…", Separator: "·", Vertical: "│", Horizontal: "─",
+	ProgressFull: "#", ProgressEmpty: "·", Dot: "•",
+	ScrollTrack: "│", ScrollThumb: "█", Resize: "◢",
 	CornerTopLeft: "╭", CornerTopRight: "╮", CornerBottomLeft: "╰", CornerBottomRight: "╯",
 	JunctionLeft: "├", JunctionRight: "┤", JunctionTop: "┬", JunctionBottom: "┴",
-	SpinnerFrames: "◐◓◑◒", SpectrogramLevels: " ▁▂▃▄▅▆▇█", SegmentLeft: "\ue0b6", SegmentRight: "\ue0b4", BreadcrumbSeparator: "/",
-	BrailleBase: "⠀", QRDark: "██", QRLight: "  ", QRUpper: "▀", QRLower: "▄",
-	QRFull: "█", QRBlank: " ",
+	SpinnerFrames: "◐◓◑◒", SegmentLeft: "\ue0b6", SegmentRight: "\ue0b4", BreadcrumbSeparator: "/",
 	MatrixFrames: "01ABCDEFGHIJKLMNOPQRSTUVWXYZ<>[]{}#%", GlitchFrames: "@#$%&*+-", JunctionMiddle: "┼",
-	MenuSelection: "=>", Checkbox: "x", InputPrompt: ">", Target: "\U000f02c7",
-	PlaybackActive: "♫ ♪ ♫ ♪", PlaybackIdle: "_ z Z Z", PathLabel: "»", Particle: "·",
-	SuccessBadge: "✅", ErrorBadge: "❌",
+	MenuSelection: "=>", InputPrompt: ">", PathLabel: "»", Particle: "·",
 	ScrollUp: "▲", ScrollDown: "▾", TabNotchLeft: "┘", TabNotchRight: "└",
-	TogetherDouble: "\U000f000e", TogetherMulti: "\uf0c0",
 }
 
 var asciiSymbols = [keyCount]string{
-	Play: ">", Pause: "||", Stop: "[]", PlayPause: ">", Previous: "<", Next: ">", SeekBackward: "<<", SeekForward: ">>",
-	Repeat: "@", RepeatOne: "@1", Sequential: ">", Shuffle: "%", InfiniteShuffle: "%+", Intelligent: "*",
-	BrailleBase: " ", QRDark: "##", QRLight: "  ", QRUpper: "#", QRLower: "#",
-	QRFull: "#", QRBlank: " ",
-	Volume: ")", Muted: "x", Song: "~", Album: "@", Artist: "&", Playlist: "=",
-	Favorite: "*", Unfavorite: "-", Like: "+", Unlike: "-", Dislike: "!", Download: "v",
-	Lyrics: "~", AddToPlaylist: "+", RemoveFromPlaylist: "-", Delete: "x", Search: "?", Similar: "~",
-	Share: ">", ExternalLink: "/", Refresh: "@", Selected: "*", Playing: ">", Controls: "=",
-	Comment: "#", Reply: "<", Copy: "=", Detail: "i", Genre: "~", Mood: ":", Scene: "#",
-	Language: "~", Style: "*", Tag: "#", Back: "<", Up: "^", Down: "v", Left: "<", Right: ">",
+	Back: "<", Up: "^", Down: "v",
 	Expand: ">", Collapse: "v", Success: "+", Warning: "!", Error: "x", Info: "i", Close: "x",
-	Clock: "@", Star: "*", Ellipsis: "...", Separator: "|", Vertical: "|", Horizontal: "-", SelectionBar: "|",
-	TreeBranch: "+", TreeLast: "+", Password: "*", ProgressFull: "=", ProgressEmpty: "-",
-	BarFull: "#", BarHalf: "+", Empty: " ", Dot: ".", Line: "-", ScrollTrack: "|", ScrollThumb: "#", Resize: "/",
+	Clock: "@", Ellipsis: "...", Separator: "|", Vertical: "|", Horizontal: "-",
+	ProgressFull: "=", ProgressEmpty: "-", Dot: ".",
+	ScrollTrack: "|", ScrollThumb: "#", Resize: "/",
 	CornerTopLeft: "+", CornerTopRight: "+", CornerBottomLeft: "+", CornerBottomRight: "+",
 	JunctionLeft: "+", JunctionRight: "+", JunctionTop: "+", JunctionBottom: "+",
-	SpinnerFrames: "|/-\\", SpectrogramLevels: " .:-=+*#@", SegmentLeft: "|", SegmentRight: "|", BreadcrumbSeparator: ">",
-	MatrixFrames: "01ABCDEFGHIJKLMNOPQRSTUVWXYZ", GlitchFrames: "#%/\\|+-=",
-	JunctionMiddle: "+",
-	MenuSelection:  "=>", Checkbox: "x", InputPrompt: ">", Target: "+",
-	PlaybackActive: ">", PlaybackIdle: "_ z Z Z", PathLabel: ">>", Particle: ".",
-	SuccessBadge: "+", ErrorBadge: "x",
+	SpinnerFrames: "|/-\\", SegmentLeft: "|", SegmentRight: "|", BreadcrumbSeparator: ">",
+	MatrixFrames: "01ABCDEFGHIJKLMNOPQRSTUVWXYZ", GlitchFrames: "#%/\\|+-=", JunctionMiddle: "+",
+	MenuSelection: "=>", InputPrompt: ">", PathLabel: ">>", Particle: ".",
 	ScrollUp: "^", ScrollDown: "v", TabNotchLeft: "+", TabNotchRight: "+",
-	TogetherDouble: "oo", TogetherMulti: "ooo",
 }
 
 func ParsePreset(value string) (Preset, error) {
@@ -234,23 +154,105 @@ func ParsePreset(value string) (Preset, error) {
 	}
 }
 
+// Set is an immutable preset with its theme overrides. Unset keys resolve
+// through the catalog, so late (init-time) registrations stay visible.
+type Set struct {
+	preset    Preset
+	overrides map[Key]string
+}
+
+func (set *Set) Preset() Preset { return set.preset }
+
+func (set *Set) Get(key Key) string {
+	if value, ok := set.overrides[key]; ok {
+		return value
+	}
+	return defaultSymbol(set.preset, key)
+}
+
+func (set *Set) Rune(key Key) rune {
+	r, _ := utf8.DecodeRuneInString(set.Get(key))
+	return r
+}
+
+type activeState struct {
+	set        *Set
+	generation uint64
+}
+
+var active atomic.Pointer[activeState]
+
+// Current returns the active set. It materializes the default set lazily so
+// applications can register their symbols before the catalog is frozen.
+func Current() *Set {
+	if state := active.Load(); state != nil {
+		return state.set
+	}
+	set := Default(NerdFont)
+	if active.CompareAndSwap(nil, &activeState{set: set}) {
+		return set
+	}
+	return active.Load().set
+}
+
+func Generation() uint64 {
+	if state := active.Load(); state != nil {
+		return state.generation
+	}
+	return 0
+}
+
+// Activate publishes a complete set and its content generation atomically.
+func Activate(set *Set) {
+	if set == nil {
+		return
+	}
+	for {
+		previous := active.Load()
+		if previous == nil {
+			if active.CompareAndSwap(nil, &activeState{set: set}) {
+				return
+			}
+			continue
+		}
+		if previous.set == set {
+			return
+		}
+		generation := previous.generation
+		if !sameContent(previous.set, set) {
+			generation++
+		} else if previous.set.preset == set.preset {
+			return
+		}
+		if active.CompareAndSwap(previous, &activeState{set: set, generation: generation}) {
+			return
+		}
+	}
+}
+
 // SetPreset selects preset defaults and discards any active theme overrides.
 func SetPreset(preset Preset) { Activate(Default(preset)) }
 
 func CurrentPreset() Preset { return Current().Preset() }
 
-func For(preset Preset, key Key) string {
-	switch preset {
-	case Unicode:
-		return unicodeSymbols[key]
-	case ASCII:
-		return asciiSymbols[key]
-	default:
-		return nerdFontSymbols[key]
-	}
-}
+func For(preset Preset, key Key) string { return Default(preset).Get(key) }
 
 func Get(key Key) string { return Current().Get(key) }
 
 // Rune is for single-cell primitives only; semantic labels may span cells.
 func Rune(key Key) rune { return Current().Rune(key) }
+
+// sameContent compares effective glyphs so a preset switch only advances the
+// generation when something visible changes.
+func sameContent(a, b *Set) bool {
+	total := int(keyCount)
+	if current := extensions.Load(); current != nil {
+		total += len(*current)
+	}
+	for key := Key(0); int(key) < total; key++ {
+		if a.Get(key) != b.Get(key) {
+			return false
+		}
+	}
+	return true
+}

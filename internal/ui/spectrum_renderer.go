@@ -12,13 +12,13 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/anhoder/foxful-cli/model"
 	foxfulStyle "github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/anhoder/foxful-cli/util"
 	"github.com/lucasb-eyer/go-colorful"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	coreplayback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 // SpectrumStyle defines the visual rendering mode.

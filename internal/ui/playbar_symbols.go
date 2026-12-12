@@ -3,10 +3,10 @@ package ui
 import (
 	"fmt"
 
+	"github.com/anhoder/foxful-cli/model"
 	"github.com/mattn/go-runewidth"
 
-	"github.com/anhoder/foxful-cli/model"
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 

@@ -7,11 +7,11 @@ import (
 
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	mfoxapp "github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/slogx"
 )
@@ -63,7 +63,7 @@ func (n *Netease) maybeNotifyNerdFontHint(table kvStore, loading time.Duration) 
 	}
 
 	time.AfterFunc(max(loading, time.Second), func() {
-		n.App.Notify(n.nerdFontHintSpec())
+		n.Notify(n.nerdFontHintSpec())
 	})
 }
 
@@ -96,7 +96,7 @@ func (n *Netease) switchSymbolPreset(preset symbol.Preset) error {
 		return err
 	}
 	if err := configs.SetTOMLValue(mfoxapp.ConfigFilePath(), []string{"theme", "symbolPreset"}, string(preset)); err != nil {
-		n.App.Notify(model.NotificationSpec{
+		n.Notify(model.NotificationSpec{
 			Level: model.NotificationWarning, Title: model.T(MsgSymbolCheckSaveFailed),
 			Message: err.Error(), Timeout: 8 * time.Second,
 		})
@@ -110,12 +110,12 @@ func (n *Netease) switchSymbolPreset(preset symbol.Preset) error {
 	syncActiveThemePair(n.App, registry)
 	if ss := registry.CurrentStyleSet(style.HasDarkBackground()); ss != nil {
 		style.SetStyleSet(*ss)
-		n.App.SetStyleSet(*ss)
+		n.SetStyleSet(*ss)
 	} else {
 		ss := style.CurrentStyleSet()
 		ss.Symbols = symbol.Current()
 		style.SetStyleSet(ss)
-		n.App.SetStyleSet(ss)
+		n.SetStyleSet(ss)
 	}
 	n.Rerender(true)
 

@@ -11,8 +11,8 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 
-	"github.com/anhoder/foxful-cli/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 const LastfmCustomApiPageType model.PageType = "lastfm_custom_api"

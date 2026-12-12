@@ -9,7 +9,7 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func TestSymbolPresetConfig(t *testing.T) {
@@ -89,7 +89,7 @@ func TestFillToModelOptsSelectsSymbolsBeforeTheme(t *testing.T) {
 	if symbol.CurrentPreset() != symbol.ASCII {
 		t.Fatal("preset not applied")
 	}
-	if opts.ProgressOptions.FullChar != symbol.Rune(symbol.ProgressFull) || opts.ProgressOptions.EmptyChar != symbol.Rune(symbol.ProgressEmpty) {
+	if opts.FullChar != symbol.Rune(symbol.ProgressFull) || opts.EmptyChar != symbol.Rune(symbol.ProgressEmpty) {
 		t.Fatalf("progress options do not use preset: %+v", opts.ProgressOptions)
 	}
 	dark, light := style.NewStyleSet(opts.DarkTheme), style.NewStyleSet(opts.LightTheme)

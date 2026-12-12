@@ -9,7 +9,7 @@ import (
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
@@ -85,7 +85,7 @@ func (cfg *Config) FillToModelOpts(opts *model.Options) {
 
 	// Toast 通知超时
 	if cfg.Main.Notification.InAppTimeout > 0 {
-		opts.NotificationOptions.DefaultTimeout = time.Duration(cfg.Main.Notification.InAppTimeout) * time.Second
+		opts.DefaultTimeout = time.Duration(cfg.Main.Notification.InAppTimeout) * time.Second
 	}
 
 	// 鼠标事件

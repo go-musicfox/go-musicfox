@@ -8,7 +8,8 @@ import (
 
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
-	"github.com/anhoder/foxful-cli/symbol"
+
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 func preserveThemeSymbols(t *testing.T) {
@@ -66,13 +67,7 @@ play = ">>"
 func TestNerdFontLargeMediaDefaultsAndOverridePriority(t *testing.T) {
 	preserveThemeSymbols(t)
 	large := map[symbol.Key]string{
-		symbol.Play:         "\uf04b",
-		symbol.Pause:        "\uf04c",
-		symbol.Previous:     "\uf048",
-		symbol.Next:         "\uf051",
-		symbol.SeekBackward: "\uf049",
-		symbol.SeekForward:  "\uf050",
-		symbol.Close:        "\U000f1398",
+		symbol.Close: "\U000f1398",
 	}
 	set, err := (ThemeSymbols{}).ResolveSymbols(symbol.NerdFont)
 	if err != nil {
@@ -83,15 +78,15 @@ func TestNerdFontLargeMediaDefaultsAndOverridePriority(t *testing.T) {
 			t.Fatalf("%s = %q, want %q", key.Name(), got, want)
 		}
 	}
-	if got := symbol.For(symbol.NerdFont, symbol.Play); got == large[symbol.Play] {
+	if got := symbol.For(symbol.NerdFont, symbol.Close); got == large[symbol.Close] {
 		t.Fatal("upstream preset unexpectedly changed; application default is no longer needed")
 	}
 
-	set, err = ThemeSymbols{Common: map[string]string{"play": "common"}}.ResolveSymbols(symbol.NerdFont)
+	set, err = ThemeSymbols{Common: map[string]string{"close": "common"}}.ResolveSymbols(symbol.NerdFont)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := set.Get(symbol.Play); got != "common" {
+	if got := set.Get(symbol.Close); got != "common" {
 		t.Fatalf("common override lost: %q", got)
 	}
 	set, err = ThemeSymbols{Presets: map[symbol.Preset]map[string]string{
@@ -103,7 +98,7 @@ func TestNerdFontLargeMediaDefaultsAndOverridePriority(t *testing.T) {
 	if got := set.Get(symbol.Pause); got != "specific" {
 		t.Fatalf("preset override lost: %q", got)
 	}
-	if got := set.Get(symbol.Play); got != large[symbol.Play] {
+	if got := set.Get(symbol.Close); got != large[symbol.Close] {
 		t.Fatalf("unrelated default lost: %q", got)
 	}
 

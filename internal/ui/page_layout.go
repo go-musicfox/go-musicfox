@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 // pageTitleView/pageMenuTitleView 为自定义页面（SearchPage、LoginPage 等）提供简化的标题渲染。

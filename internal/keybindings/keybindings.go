@@ -119,6 +119,7 @@ const (
 
 	OpSwitchTheme
 	OpOpenPlaybackPage
+	OpSeekBackward10s
 )
 
 var opNameToOperateMap = make(map[string]OperateType)
@@ -148,6 +149,7 @@ var keyBindingsRegistry = map[OperateType]OperationInfo{
 	OpSeekBackward1s:                 {name: "backwardOneSec", desc: "快退1秒"},
 	OpSeekForward5s:                  {name: "forwardFiveSec", desc: "快进5秒"},
 	OpSeekForward10s:                 {name: "forwardTenSec", desc: "快进10秒"},
+	OpSeekBackward10s:                {name: "backwardTenSec", desc: "快退10秒"},
 	OpVolumeDown:                     {name: "downVolume", desc: "减小音量"},
 	OpVolumeUp:                       {name: "upVolume", desc: "加大音量"},
 	OpSwitchPlayMode:                 {name: "switchPlayMode", desc: "切换播放模式"},

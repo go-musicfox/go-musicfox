@@ -4,7 +4,8 @@ import (
 	"strings"
 
 	"github.com/anhoder/foxful-cli/model"
-	"github.com/anhoder/foxful-cli/symbol"
+
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 // go-musicfox 应用级 MessageID。

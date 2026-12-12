@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/anhoder/foxful-cli/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
 
 // ThemeSymbols holds common overrides and optional preset-specific overrides.
@@ -78,18 +78,11 @@ func sortedSymbolNames(table map[string]any) []string {
 	return names
 }
 
-// nerdFontLargeMediaSymbols upgrades the compact media glyphs of foxful-cli's
-// nerd-font preset to larger, solid, sharp-cornered icons from Font Awesome and
-// Material Design. They keep the single-cell advance but render roughly 20-40%
-// larger while avoiding circular or rounded variants.
+// nerdFontLargeMediaSymbols refines framework-owned glyphs whose framework
+// preset is still compact. musicfox-owned media symbols carry their large
+// defaults in the application catalog instead.
 var nerdFontLargeMediaSymbols = map[symbol.Key]string{
-	symbol.Play:         "\uf04b",
-	symbol.Pause:        "\uf04c",
-	symbol.Previous:     "\uf048",
-	symbol.Next:         "\uf051",
-	symbol.SeekBackward: "\uf049",
-	symbol.SeekForward:  "\uf050",
-	symbol.Close:        "\U000f1398",
+	symbol.Close: "\U000f1398",
 }
 
 func (s ThemeSymbols) resolve(preset symbol.Preset) (*symbol.Set, error) {
