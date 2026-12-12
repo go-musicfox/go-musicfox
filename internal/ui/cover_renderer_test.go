@@ -1,13 +1,22 @@
 package ui
 
 import (
+	"context"
 	"errors"
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/anhoder/foxful-cli/model"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/internal/ui/kitty"
 )
 
@@ -557,5 +566,232 @@ func TestCoverCentersOnLyricBlock(t *testing.T) {
 		if diff := coverCenter2 - lyricCenter2; diff < -1 || diff > 1 {
 			t.Fatalf("cover center offset = %d half-rows for %+v", diff, tc)
 		}
+	}
+}
+
+func TestBuildAnimationSequenceLeavesStartToView(t *testing.T) {
+	seq, ok := buildAnimationSequence(7, 0, 33, 5, 1, 20, 1, 0, 0)
+	if !ok {
+		t.Fatal("expected the placement to succeed")
+	}
+	if strings.Contains(seq, ",s=3") {
+		t.Fatalf("animation must not start inside the background placement sequence: %q", seq)
+	}
+	if !strings.Contains(seq, "a=a,i=7,r=1,z=33") {
+		t.Fatalf("sequence is missing the frame gap command: %q", seq)
+	}
+}
+
+func TestAnimationStartOnlyWhilePlaying(t *testing.T) {
+	if got := animationStartFor(types.Playing, 7); got == "" {
+		t.Fatal("playing state should start the animation")
+	}
+	for _, state := range []types.State{types.Paused, types.Stopped, types.Interrupted, types.Unknown} {
+		if got := animationStartFor(state, 7); got != "" {
+			t.Fatalf("state %v must not start the animation: %q", state, got)
+		}
+	}
+}
+
+func TestSpinFramePlanCapsFramesAndPreservesDuration(t *testing.T) {
+	tests := []struct {
+		fps, duration int
+		wantFrames    int
+		wantFrameMS   int
+	}{
+		{fps: 30, duration: 6, wantFrames: 180, wantFrameMS: 33},
+		{fps: 60, duration: 6, wantFrames: 360, wantFrameMS: 16},
+		{fps: 60, duration: 30, wantFrames: maxSpinFrames, wantFrameMS: 83},
+		{fps: 30, duration: 30, wantFrames: maxSpinFrames, wantFrameMS: 83},
+		{fps: 0, duration: 0, wantFrames: 180, wantFrameMS: 33},
+	}
+	for _, tt := range tests {
+		frames, frameMS := spinFramePlan(tt.fps, tt.duration)
+		if frames != tt.wantFrames || frameMS != tt.wantFrameMS {
+			t.Fatalf("spinFramePlan(%d, %d) = (%d, %d), want (%d, %d)",
+				tt.fps, tt.duration, frames, frameMS, tt.wantFrames, tt.wantFrameMS)
+		}
+	}
+}
+
+func TestRenderSpinFrameBatchReturnsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	src := image.NewRGBA(image.Rect(0, 0, kitty.DefaultRotationSize, kitty.DefaultRotationSize))
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, ok := renderSpinFrameBatch(ctx, src, 1, 33, 0, 16, 22.5, 4); ok {
+			t.Error("cancelled batch reported success")
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled spin batch did not return; workers leaked")
+	}
+}
+
+func TestStaticFetchBackoff(t *testing.T) {
+	r := &CoverRenderer{}
+	now := time.Now()
+
+	r.recordStaticFailureLocked(1, now)
+	if !r.staticRetryActiveLocked(1, now.Add(staticFetchBackoffInitial-time.Millisecond)) {
+		t.Fatal("first failure should arm the initial retry window")
+	}
+	if r.staticRetryActiveLocked(1, now.Add(staticFetchBackoffInitial)) {
+		t.Fatal("initial retry window should expire at its deadline")
+	}
+	if r.staticRetryActiveLocked(2, now) {
+		t.Fatal("a different song must not inherit the retry window")
+	}
+
+	for range 10 {
+		r.recordStaticFailureLocked(1, now)
+	}
+	if r.staticBackoff != staticFetchBackoffMax {
+		t.Fatalf("retry backoff = %v, want capped %v", r.staticBackoff, staticFetchBackoffMax)
+	}
+	r.resetStaticFailureLocked()
+	if r.staticRetryActiveLocked(1, now) || r.staticBackoff != 0 {
+		t.Fatal("reset should clear the retry state")
+	}
+}
+
+// waitForCoverState pumps a view function until the renderer reports the
+// requested state or the deadline expires. Static cover fetching is async, so
+// tests that previously relied on a single View call must drive the pending
+// result through another render.
+func waitForCoverState(t *testing.T, view func(), done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		view()
+		if done() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cover render did not settle")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func waitForPendingCover(r *CoverRenderer) {
+	r.mu.Lock()
+	done := r.staticDone
+	r.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+	}
+}
+
+func waitForPlaybackCover(t *testing.T, p *playbackHostFixture, app *model.App, songID int64) string {
+	t.Helper()
+	var out string
+	waitForCoverState(t, func() { out = p.View(app) }, func() bool {
+		p.cover.mu.Lock()
+		defer p.cover.mu.Unlock()
+		return p.cover.imageRendered && p.cover.currentSongID == songID
+	})
+	return out
+}
+
+func TestStaticCoverFetchDoesNotBlockView(t *testing.T) {
+	app := newTopStatusTestApp(t, 100, 40)
+	configs.AppConfig.Main.Lyric.Cover.Show = true
+	configs.AppConfig.Main.Lyric.Cover.WidthRatio = 0.2
+	configs.AppConfig.Main.Lyric.Cover.Spin = false
+	configs.AppConfig.Main.Lyric.Cover.CornerRadius = 0
+
+	kitty.SetTmuxPassthroughForTest(false)
+	t.Cleanup(func() { kitty.SetTmuxPassthroughForTest(false) })
+	t.Setenv("HERDR_PANE_ID", "")
+
+	prevWrite := coverStdoutWrite
+	var writeMu sync.Mutex
+	var writes []string
+	coverStdoutWrite = func(s string) (int, error) {
+		writeMu.Lock()
+		writes = append(writes, s)
+		writeMu.Unlock()
+		return len(s), nil
+	}
+	t.Cleanup(func() { coverStdoutWrite = prevWrite })
+
+	var startedOnce sync.Once
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseFn := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseFn)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		startedOnce.Do(func() { close(started) })
+		<-release
+		w.Header().Set("Content-Type", "image/png")
+		img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		for i := range img.Pix {
+			img.Pix[i] = 255
+		}
+		_ = png.Encode(w, img)
+	}))
+	t.Cleanup(server.Close)
+
+	song := structs.Song{
+		Id:    42,
+		Name:  "cover",
+		Album: structs.Album{PicUrl: server.URL + "/cover.png"},
+	}
+	n := &Netease{App: app}
+	n.lyricRenderer = &LyricRenderer{netease: n, isVisible: true, lyricStartRow: 5, lyricLines: 3}
+	r := NewCoverRenderer(n, songInfoTestState{song: song})
+	r.kittySupport = true
+
+	viewDone := make(chan struct{})
+	go func() {
+		defer close(viewDone)
+		r.View(app, app.Main())
+	}()
+
+	select {
+	case <-viewDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("View blocked while fetching the static cover")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cover fetch never started")
+	}
+	releaseFn()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		r.View(app, app.Main())
+		r.mu.Lock()
+		rendered := r.imageRendered
+		r.mu.Unlock()
+		if rendered {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("async cover result was never applied")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	writeMu.Lock()
+	joined := strings.Join(writes, "")
+	writeMu.Unlock()
+	if !strings.Contains(joined, "a=T") {
+		t.Fatalf("cover image sequence was not written: %q", joined)
 	}
 }

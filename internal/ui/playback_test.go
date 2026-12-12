@@ -141,6 +141,10 @@ func newPlaybackCoverTest(t *testing.T) (*model.App, *playbackHostFixture, *play
 	state.song.PicUrl = server.URL + "/first.png"
 	f.cover = &CoverRenderer{state: state, imageCache: kitty.NewImageCache(2), kittySupport: true, renderChan: make(chan renderResult, 1)}
 	f.mount()
+	t.Cleanup(func() {
+		f.cover.ClearDisplayed()
+		waitForPendingCover(f.cover)
+	})
 	return a, f, state, writes
 }
 func playbackButtonPoint(t *testing.T, view, label string) (int, int) {
@@ -843,7 +847,7 @@ func assertPlaybackCoverSongAndTime(t *testing.T, lines []string, song, clock st
 
 func TestPlaybackCoverTransmitsOnceAndReplacesSong(t *testing.T) {
 	app, p, state, writes := newPlaybackCoverTest(t)
-	lines := assertPlaybackPageDimensions(t, p.View(app), 80, 24)
+	lines := assertPlaybackPageDimensions(t, waitForPlaybackCover(t, p, app, state.song.Id), 80, 24)
 	assertPlaybackCoverSongAndTime(t, lines, state.song.Name, "00:17 / 03:00")
 	first := assertPlaybackCoverTransfer(t, writes.String())
 	writes.Reset()
@@ -857,7 +861,7 @@ func TestPlaybackCoverTransmitsOnceAndReplacesSong(t *testing.T) {
 	state.song.PicUrl = strings.TrimSuffix(state.song.PicUrl, "/first.png") + "/second.png"
 	state.song.Duration = time.Minute
 	state.passed = 2 * time.Second
-	lines = assertPlaybackPageDimensions(t, p.View(app), 80, 24)
+	lines = assertPlaybackPageDimensions(t, waitForPlaybackCover(t, p, app, state.song.Id), 80, 24)
 	assertPlaybackCoverSongAndTime(t, lines, state.song.Name, "00:02 / 01:00")
 	second := assertPlaybackCoverTransfer(t, writes.String())
 	if bytes.Equal(first.png, second.png) {
@@ -870,11 +874,11 @@ func TestPlaybackCoverTransmitsOnceAndReplacesSong(t *testing.T) {
 
 func TestPlaybackCoverResizeAndSmallWindowCleanup(t *testing.T) {
 	app, p, state, writes := newPlaybackCoverTest(t)
-	assertPlaybackPageDimensions(t, p.View(app), 80, 24)
+	assertPlaybackPageDimensions(t, waitForPlaybackCover(t, p, app, state.song.Id), 80, 24)
 	initial := assertPlaybackCoverTransfer(t, writes.String())
 	writes.Reset()
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
-	lines := assertPlaybackPageDimensions(t, p.View(app), 120, 32)
+	lines := assertPlaybackPageDimensions(t, waitForPlaybackCover(t, p, app, state.song.Id), 120, 32)
 	resized := assertPlaybackCoverTransfer(t, writes.String())
 	assertPlaybackCoverSongAndTime(t, lines, state.song.Name, "00:17 / 03:00")
 	if initial.cols == resized.cols {
@@ -885,7 +889,7 @@ func TestPlaybackCoverResizeAndSmallWindowCleanup(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			_, _ = app.Update(tea.WindowSizeMsg{Width: 76, Height: 16})
 			writes.Reset()
-			assertPlaybackPageDimensions(t, p.View(app), 76, 16)
+			assertPlaybackPageDimensions(t, waitForPlaybackCover(t, p, app, state.song.Id), 76, 16)
 			assertPlaybackCoverTransfer(t, writes.String())
 			writes.Reset()
 			_, _ = app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -905,7 +909,7 @@ func TestPlaybackCoverResizeAndSmallWindowCleanup(t *testing.T) {
 
 func TestPlaybackCoverMissingURLRemovesPreviousImage(t *testing.T) {
 	app, p, state, writes := newPlaybackCoverTest(t)
-	p.View(app)
+	waitForPlaybackCover(t, p, app, state.song.Id)
 	assertPlaybackCoverTransfer(t, writes.String())
 	writes.Reset()
 	state.song.Id++
@@ -926,7 +930,7 @@ func TestPlaybackCoverCollapseClearsAndPauseKeepsImage(t *testing.T) {
 		t.Run(event, func(t *testing.T) {
 			app, p, state, writes := newPlaybackCoverTest(t)
 			loadPlaybackLyrics(t, p, structs.LRCData{Original: "[00:15.00]暂停后保留的歌词"})
-			p.View(app)
+			waitForPlaybackCover(t, p, app, state.song.Id)
 			assertPlaybackCoverTransfer(t, writes.String())
 			writes.Reset()
 			var msg tea.Msg
@@ -990,7 +994,7 @@ func TestPlaybackCoverBackgroundsKeepImageAwayFromText(t *testing.T) {
 			for _, size := range [][2]int{{76, 16}, {80, 24}, {120, 32}} {
 				_, _ = app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				writes.Reset()
-				lines := assertPlaybackPageDimensions(t, p.View(app), size[0], size[1])
+				lines := assertPlaybackPageDimensions(t, waitForPlaybackCover(t, p, app, state.song.Id), size[0], size[1])
 				assertPlaybackCoverSongAndTime(t, lines, state.song.Name, "00:17 / 03:00")
 				transfer := assertPlaybackCoverTransfer(t, writes.String())
 				if transfer.z != background.z {
@@ -1078,7 +1082,11 @@ func TestPlaybackCoverViewAtMovesWithoutDownloadingAgain(t *testing.T) {
 	app, p, state, writes := newPlaybackCoverTest(t)
 	server, requests := newPlaybackCoverPNGServer(t)
 	state.song.PicUrl = server.URL + "/first.png"
-	p.cover.viewAt(app, 2, 3, 20, 10)
+	waitForCoverState(t, func() { p.cover.viewAt(app, 2, 3, 20, 10) }, func() bool {
+		p.cover.mu.Lock()
+		defer p.cover.mu.Unlock()
+		return p.cover.imageRendered && p.cover.currentSongID == state.song.Id
+	})
 	first := assertPlaybackCoverTransfer(t, writes.String())
 	writes.Reset()
 	p.cover.viewAt(app, 11, 7, 20, 10)
@@ -1213,6 +1221,7 @@ func TestPlaybackBreathingDoesNotRetransmitCover(t *testing.T) {
 	p.spectrum.provider = provider
 	p.mount()
 	activatePageTestSymbols(t, map[string]string{"brailleBase": "⠀"})
+	waitForPlaybackCover(t, p, a, state.song.Id)
 	view := p.View(a)
 	assertPlaybackPageDimensions(t, view, 80, 24)
 	transfer := assertPlaybackCoverTransfer(t, writes.String())
@@ -1221,7 +1230,9 @@ func TestPlaybackBreathingDoesNotRetransmitCover(t *testing.T) {
 	}
 	writes.Reset()
 	provider.level = 0
-	time.Sleep(time.Millisecond)
+	// The async cover settle above renders several frames at the loud level;
+	// allow enough time for the smoothed energy to visibly decay.
+	time.Sleep(50 * time.Millisecond)
 	quiet := p.View(a)
 	if quiet == view {
 		t.Fatal("breathing did not respond to silence")
@@ -1242,14 +1253,14 @@ func TestPlaybackBreathingDoesNotRetransmitCover(t *testing.T) {
 }
 
 func TestPlaybackPageIndependentCoverAndTextVisibility(t *testing.T) {
-	a, p, _, writes := newPlaybackCoverTest(t)
+	a, p, state, writes := newPlaybackCoverTest(t)
 	configs.AppConfig.Main.Lyric.Cover.Show = false
 	configs.AppConfig.Main.Lyric.Show = false
 	configs.AppConfig.Main.Visualizer.Enable = false
 	loadPlaybackLyrics(t, p, structs.LRCData{Original: "[00:00.00]独立歌词"})
 	p.spectrum.provider = playbackPageSpectrumProvider{}
 	p.mount()
-	view := p.View(a)
+	view := waitForPlaybackCover(t, p, a, state.song.Id)
 	assertPlaybackCoverTransfer(t, writes.String())
 	if !strings.Contains(ansi.Strip(view), "独立歌词") {
 		t.Fatal("main lyric switch hid playback lyrics")

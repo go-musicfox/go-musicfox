@@ -128,7 +128,14 @@ func NewImageCache(maxSize int) *ImageCache {
 // cols and rows specify the desired display size in terminal cells.
 // Returns the kitty escape sequence ready to be written to the terminal.
 func (c *ImageCache) GetOrFetch(ctx context.Context, url string, cols, rows int) (string, error) {
-	entry, err := c.getOrFetchEntry(ctx, url, cols, rows)
+	return c.GetOrFetchWithZIndex(ctx, url, cols, rows, CoverZIndex)
+}
+
+// GetOrFetchWithZIndex is GetOrFetch with an explicit z-index. Callers that
+// render asynchronously must pass the z-index captured at planning time so
+// they do not race with the render thread updating the mutable global.
+func (c *ImageCache) GetOrFetchWithZIndex(ctx context.Context, url string, cols, rows, zIndex int) (string, error) {
+	entry, err := c.getOrFetchEntry(ctx, url, cols, rows, zIndex)
 	if err != nil {
 		return "", err
 	}
@@ -138,19 +145,22 @@ func (c *ImageCache) GetOrFetch(ctx context.Context, url string, cols, rows int)
 // GetImage retrieves an image from cache or fetches it from the URL.
 // It returns the processed image.Image (resized and rounded).
 func (c *ImageCache) GetImage(ctx context.Context, url string, cols, rows int) (image.Image, error) {
-	entry, err := c.getOrFetchEntry(ctx, url, cols, rows)
+	// The image is only used to build animation frames, not to transmit the
+	// root placement; a zero z-index avoids reading the render-thread-owned
+	// CoverZIndex global from this goroutine.
+	entry, err := c.getOrFetchEntry(ctx, url, cols, rows, 0)
 	if err != nil {
 		return nil, err
 	}
 	return entry.img, nil
 }
 
-func (c *ImageCache) getOrFetchEntry(ctx context.Context, url string, cols, rows int) (*cacheEntry, error) {
+func (c *ImageCache) getOrFetchEntry(ctx context.Context, url string, cols, rows, zIndex int) (*cacheEntry, error) {
 	if url == "" {
 		return nil, nil // Or error? GetOrFetch used to return "", nil
 	}
 
-	cacheKey := fmt.Sprintf("%s_%d_%d", url, cols, rows)
+	cacheKey := fmt.Sprintf("%s_%d_%d_%d", url, cols, rows, zIndex)
 
 	// Check cache first
 	c.mu.RLock()
@@ -189,7 +199,7 @@ func (c *ImageCache) getOrFetchEntry(ctx context.Context, url string, cols, rows
 	rounded := applyRoundedCornersFast(resized, mask)
 
 	// Generate kitty sequence
-	kittySeq, err := TransmitAndDisplay(rounded, cols, rows)
+	kittySeq, err := TransmitAndDisplayWithIDZ(rounded, cols, rows, NewImageID(), zIndex)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate kitty sequence: %w", err)
 	}

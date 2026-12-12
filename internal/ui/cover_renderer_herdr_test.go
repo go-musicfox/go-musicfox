@@ -56,7 +56,11 @@ func TestHerdrViewRetriesUncommittedPlacement(t *testing.T) {
 				}
 				return len(s), nil
 			}
-			r.View(app, app.MustMain())
+			waitForCoverState(t, func() { r.View(app, app.MustMain()) }, func() bool {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				return r.imageRendered && r.currentSongID == 1
+			})
 			if !r.imageRendered || r.currentSongID != 1 || writes != 1 {
 				t.Fatal("initial static cover was not displayed")
 			}
@@ -72,7 +76,11 @@ func TestHerdrViewRetriesUncommittedPlacement(t *testing.T) {
 				limiter.tokens = 0
 				limiter.lastRefill = time.Now().Add(time.Hour)
 			}
-			r.View(app, app.MustMain())
+			waitForCoverState(t, func() { r.View(app, app.MustMain()) }, func() bool {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				return r.placeBackoff != 0 && r.staticRenderToken == 0
+			})
 			if r.currentSongID != 1 || r.cachedSeq != oldSeq || r.lastStartRow != oldRow || r.lastStartCol != oldCol {
 				t.Fatal("unsuccessful placement changed displayed state")
 			}
@@ -89,7 +97,11 @@ func TestHerdrViewRetriesUncommittedPlacement(t *testing.T) {
 			r.placeFailAt = time.Now().Add(-r.placeBackoff - time.Second)
 			limiter.tokens = imageBurstBytes
 			limiter.cooldownUntil = time.Time{}
-			r.View(app, app.MustMain())
+			waitForCoverState(t, func() { r.View(app, app.MustMain()) }, func() bool {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				return r.currentSongID == song.Id && r.placeBackoff == 0
+			})
 			if writes != beforeRetry+1 || r.currentSongID != song.Id || r.placeBackoff != 0 {
 				t.Fatal("View did not retry and commit placement")
 			}

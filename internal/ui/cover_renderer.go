@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"image"
 	"log/slog"
 	"os"
 	"runtime"
@@ -30,6 +31,14 @@ const placeBackoffInitial = time.Second
 // placeBackoffMax caps the exponential placement retry delay.
 const placeBackoffMax = 30 * time.Second
 
+// staticFetchBackoffInitial is the first retry delay after a failed static
+// cover fetch. It prevents a broken cover URL from re-running a blocking
+// network request on every View call.
+const staticFetchBackoffInitial = time.Second
+
+// staticFetchBackoffMax caps the exponential static fetch retry delay.
+const staticFetchBackoffMax = 30 * time.Second
+
 const (
 	coverWriteTraceMinBytes = 1024
 	coverWriteSlowThreshold = 200 * time.Millisecond
@@ -39,6 +48,20 @@ const (
 	imageBurstBytes          = 1024 * 1024
 	imageSlowCooldownInitial = 5 * time.Second
 	imageSlowCooldownMax     = 30 * time.Second
+
+	// maxSpinFrames bounds one animation's frame count. The configured
+	// rotation duration is preserved by lowering the effective FPS when the
+	// requested fps*duration exceeds this limit; 60 fps * 30s would otherwise
+	// require 1800 encoded frames and an unbounded terminal-side frame store.
+	maxSpinFrames = 360
+
+	// spinFrameBatchSize bounds how many generated frames are held before
+	// being written to the terminal.
+	spinFrameBatchSize = 16
+
+	// tmuxMaxFrameBatchBytes keeps a wrapped tmux passthrough packet below
+	// tmux's default input-buffer limit (1 MiB).
+	tmuxMaxFrameBatchBytes = 512 * 1024
 )
 
 // coverStdoutWrite is the actual stdout write used by writeStdout. Tests stub it.
@@ -100,6 +123,20 @@ type CoverRenderer struct {
 	renderChan  chan renderResult  // Channel for async render results
 	cancelFunc  context.CancelFunc // Function to cancel the current rendering goroutine
 
+	// Static covers are fetched and encoded off the render thread. staticChan
+	// carries at most one result; staticRenderToken invalidates results that
+	// belong to a cancelled request.
+	staticChan          chan staticRenderResult
+	staticRenderToken   uint64
+	staticRequestSongID int64
+	staticTokenSeq      uint64
+	staticFailSongID    int64
+	staticFailAt        time.Time
+	staticBackoff       time.Duration
+	// staticDone closes when the current static fetch goroutine exits; tests
+	// use it to avoid leaving image work running across cases.
+	staticDone chan struct{}
+
 	// Display dimensions
 	cols int
 	rows int
@@ -148,6 +185,15 @@ type renderResult struct {
 	ok bool
 }
 
+type staticRenderResult struct {
+	token    uint64
+	songID   int64
+	sequence string
+	cols     int
+	rows     int
+	err      error
+}
+
 // NewCoverRenderer creates a new cover image renderer component.
 func NewCoverRenderer(netease *Netease, state playerRendererState) *CoverRenderer {
 	kittySupport := kitty.IsSupported()
@@ -159,6 +205,7 @@ func NewCoverRenderer(netease *Netease, state playerRendererState) *CoverRendere
 		kittySupport: kittySupport,
 		animImageID:  kitty.NewImageID(),
 		renderChan:   make(chan renderResult, 1),
+		staticChan:   make(chan staticRenderResult, 1),
 	}
 	r.logCoverEnvSnapshot()
 	return r
@@ -237,6 +284,8 @@ func (r *CoverRenderer) Update(msg tea.Msg, a *model.App) {
 		// Note: Don't calculate dimensions here - netease.WindowWidth/Height
 		// might not be updated yet. We'll calculate in View instead.
 		r.mu.Lock()
+		r.cancelPendingRenderLocked()
+		r.renderingID = 0
 		r.cachedSeq = ""
 		r.imageRendered = false
 		r.lastStartRow = 0
@@ -472,8 +521,14 @@ func (r *CoverRenderer) viewAt(a *model.App, coverStartCol, coverStartRow, cols,
 					r.mu.Unlock()
 					return "", 0
 				}
-				// Apply to terminal
+				// Apply the placement first, then start the animation only if
+				// the player is still playing. A generation that finishes
+				// while paused must not begin spinning; the pause/resume
+				// branch above starts it on the next resume.
 				r.writeStdout(res.sequence)
+				if startSeq := animationStartFor(playerState, res.animID); startSeq != "" {
+					r.writeKitty(startSeq)
+				}
 
 				r.currentSongID = res.songID
 				r.animImageID = res.animID
@@ -548,12 +603,14 @@ func (r *CoverRenderer) viewAt(a *model.App, coverStartCol, coverStartRow, cols,
 
 			r.mu.Unlock() // Release lock before spawning goroutine
 
-			// IMPORTANT: Render static image IMMEDIATELY while animation is being calculated
-			// This avoids a blank cover during the calculation time
-			renderStaticForAnimation(ctx, song, picURL, coverStartRow, coverStartCol, r.cols, r.rows, r, newAnimID, zIndex)
-
 			// Capture variables for closure
 			go func(ctx context.Context, bgSong structs.Song, bgUrl string, bgRow, bgCol int, bgCols, bgRows int, bgAnimID uint32, oldBgAnimID uint32, bgZIndex int) {
+				// Render the static fallback first, entirely off the render
+				// thread: the network fetch and PNG encode used to block View
+				// here before the frame goroutine was even spawned. It still
+				// runs before frame generation, so the cover appears as soon
+				// as the image is available.
+				renderStaticForAnimation(ctx, bgSong, bgUrl, bgRow, bgCol, bgCols, bgRows, r, bgAnimID, bgZIndex)
 				// In tmux passthrough mode the pane offset must be known
 				// before any frame data is generated or written: on failure
 				// the placement cannot be built, and frame data written
@@ -565,10 +622,9 @@ func (r *CoverRenderer) viewAt(a *model.App, coverStartCol, coverStartRow, cols,
 				// the captured offset is reused for the placement (a few
 				// seconds of staleness while frames are generated is
 				// acceptable; the next song change re-queries). The static
-				// image rendered just before this goroutine spawned queried
-				// the offset separately (it runs before spawn, see
-				// renderStaticForAnimation); its result is shared through the
-				// short kitty-level offset cache.
+				// image rendered at the start of this goroutine queried the
+				// offset separately; its result is shared through the short
+				// kitty-level offset cache.
 				var paneTop, paneLeft int
 				if kitty.UseTmuxPassthrough() {
 					top, left, ok := kitty.TmuxPaneOffset()
@@ -601,142 +657,46 @@ func (r *CoverRenderer) viewAt(a *model.App, coverStartCol, coverStartRow, cols,
 				default:
 				}
 
-				// Read FPS from config (default 30, max 60)
-				fps := configs.AppConfig.Main.Lyric.Cover.SpinFPS
-				if fps <= 0 || fps > 60 {
-					fps = 30
-				}
-				// Calculate frame duration in milliseconds
-				frameDuration := 1000 / fps
-
-				// Read rotation duration from config (default 6, range 1-30)
-				_spinDuration := configs.AppConfig.Main.Lyric.Cover.SpinDuration
-				if _spinDuration <= 0 || _spinDuration > 30 {
-					_spinDuration = 6
-				}
-
-				// Dynamic frame count calculation based on FPS and duration
-				frameCount := fps * _spinDuration
+				// Bound the frame count and keep the configured rotation
+				// duration by lowering the effective FPS when necessary.
+				spinFPS := configs.AppConfig.Main.Lyric.Cover.SpinFPS
+				spinDuration := configs.AppConfig.Main.Lyric.Cover.SpinDuration
+				frameCount, frameDuration := spinFramePlan(spinFPS, spinDuration)
 
 				// Calculate step size (degrees per frame) to complete 360 degrees
 				step := 360.0 / float64(frameCount)
 
-				// Use ALL available CPU cores
-				numWorkers := max(runtime.NumCPU(), 4) // Minimum 4 workers
-
-				// Task and result structures
-				type frameTask struct {
-					index int
-					angle float64
-				}
-
-				// Larger buffers to avoid blocking
-				tasks := make(chan frameTask, numWorkers*2)
-
-				// Pre-allocate result slice to avoid allocation overhead
-				frameSeqs := make([]string, frameCount)
-				var resultMu sync.Mutex
-
+				// Use available CPU cores, capped by the batch size.
+				numWorkers := max(runtime.NumCPU(), 4)
 				srcRGBA := kitty.EnsureRGBA(img)
+				tmuxMode := kitty.UseTmuxPassthrough()
 
-				var wg sync.WaitGroup
-				for range numWorkers {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						for task := range tasks {
-							if task.index%50 == 0 {
-								select {
-								case <-ctx.Done():
-									return
-								default:
-								}
-							}
-
-							seq := func() string {
-								rotated := kitty.RotateImagePooled(srcRGBA, task.angle)
-								defer kitty.PutPooledRGBA(rotated)
-								if task.index == 0 {
-									return ""
-								}
-								s, _ := kitty.TransmitFrame(rotated, bgAnimID, frameDuration)
-								return s
-							}()
-
-							resultMu.Lock()
-							frameSeqs[task.index] = seq
-							resultMu.Unlock()
-						}
-					}()
-				}
-
-				// Dispatch tasks (inline to avoid goroutine overhead)
-				for i := range frameCount {
-					angle := float64(i) * step
-					// Workers exit early on ctx.Done (see above); without a
-					// cancellation check here the buffered channel fills up and
-					// this goroutine blocks forever once all workers have left.
-					select {
-					case tasks <- frameTask{index: i, angle: angle}:
-					case <-ctx.Done():
+				// Generate and write bounded batches: peak memory is limited to
+				// spinFrameBatchSize encoded frames instead of the whole
+				// animation, and cancellation is checked between batches.
+				for from := 0; from < frameCount; from += spinFrameBatchSize {
+					to := min(from+spinFrameBatchSize, frameCount)
+					workers := min(numWorkers, to-from)
+					seqs, ok := renderSpinFrameBatch(ctx, srcRGBA, bgAnimID, frameDuration, from, to, step, workers)
+					if !ok {
+						return
+					}
+					if !r.writeSpinFrameBatch(ctx, seqs, tmuxMode) {
 						return
 					}
 				}
-				close(tasks)
 
-				// Wait for completion
-				wg.Wait()
-
-				// Check cancellation before assembly
 				select {
 				case <-ctx.Done():
 					return
 				default:
 				}
 
-				// Transmit frames (skipping frame 0 which is already visible),
-				// chunked so a cancelled generation stops writing promptly
-				// instead of flushing one multi-megabyte burst, and so the
-				// terminal is not hit with a single huge write. In tmux
-				// passthrough mode a batch is wrapped into a single DCS
-				// packet, and tmux drops packets larger than its
-				// input-buffer-size option (default 1 MiB) entirely — so each
-				// batch is additionally flushed once it reaches 512 KiB,
-				// keeping the wrapped packet well below the limit. Non-tmux
-				// mode keeps the frame-count-only flush policy.
-				const transmitBatch = 16
-				const tmuxMaxBatchBytes = 512 * 1024
-				tmuxMode := kitty.UseTmuxPassthrough()
-				var frameData strings.Builder
-				for i, seq := range frameSeqs {
-					if seq == "" {
-						continue
-					}
-					if i%transmitBatch == 0 || (tmuxMode && frameData.Len() >= tmuxMaxBatchBytes) {
-						select {
-						case <-ctx.Done():
-							return
-						default:
-						}
-						if frameData.Len() > 0 {
-							r.writeKitty(frameData.String())
-							frameData.Reset()
-						}
-					}
-					frameData.WriteString(seq)
-				}
-				if frameData.Len() > 0 {
-					select {
-					case <-ctx.Done():
-						return
-					default:
-					}
-					r.writeKitty(frameData.String())
-				}
-
-				// Assemble sequence for animation playback; the placement is
-				// built from the pane offset captured at goroutine start —
-				// do not re-query here.
+				// Assemble the placement sequence; the placement is built
+				// from the pane offset captured at goroutine start — do not
+				// re-query here. Animation start is decided by View when the
+				// result is consumed, so a generation that finishes while
+				// paused does not start spinning.
 				sequence, seqOK := buildAnimationSequence(bgAnimID, oldBgAnimID, frameDuration, bgRow, bgCol, bgCols, bgZIndex, paneTop, paneLeft)
 
 				// Send result (only if not cancelled); seqOK=false tells the
@@ -765,6 +725,60 @@ func (r *CoverRenderer) viewAt(a *model.App, coverStartCol, coverStartRow, cols,
 	}
 
 	// Static Logic
+	// Consume at most one asynchronous result. Fetching and PNG encoding run
+	// off the render thread; applying the result here keeps every terminal
+	// write on the View goroutine and preserves write ordering.
+	select {
+	case res := <-r.staticChan:
+		if res.token == r.staticRenderToken {
+			r.staticRenderToken = 0
+			r.staticRequestSongID = 0
+			r.cancelFunc = nil
+			if res.err != nil {
+				r.recordStaticFailureLocked(res.songID, time.Now())
+				r.mu.Unlock()
+				slog.Debug("CoverRenderer: failed to fetch image", slog.Any("error", res.err))
+				return "", 0
+			}
+			if res.songID == song.Id && res.cols == r.cols && res.rows == r.rows {
+				seq := res.sequence
+				r.mu.Unlock()
+				written := r.writeToTerminal(seq, coverStartRow, coverStartCol, true)
+				r.mu.Lock()
+				if written {
+					r.currentSongID = res.songID
+					r.cachedSeq = seq
+					r.lastStartRow = coverStartRow
+					r.lastStartCol = coverStartCol
+					r.imageRendered = true
+					r.imageVisible = true
+					r.forceRerender = false
+					r.resetStaticFailureLocked()
+					r.recordPlaceSuccess()
+				} else if !r.placeBackoffActive(time.Now()) {
+					// A limiter rejection already armed the backoff; a tmux
+					// offset failure did not.
+					r.recordPlaceFailure(time.Now())
+				}
+				r.mu.Unlock()
+				return "", 0
+			}
+			// The result is for a stale geometry; drop it and let the next
+			// View request the cover for the current layout.
+			r.mu.Unlock()
+			return "", 0
+		}
+		// A stale result from a cancelled request: ignore it.
+	default:
+	}
+
+	// A new song invalidates an in-flight fetch for the previous one. Do not
+	// cancel just because the displayed song differs: currentSongID is still
+	// the previous image until the async result is committed.
+	if r.staticRenderToken != 0 && r.staticRequestSongID != song.Id {
+		r.cancelPendingRenderLocked()
+	}
+
 	// If force rerender is set (e.g., after resize), skip all caching logic
 	if !forceRerender {
 		// If nothing changed and image is already rendered, skip
@@ -794,38 +808,61 @@ func (r *CoverRenderer) viewAt(a *model.App, coverStartCol, coverStartRow, cols,
 	}
 	r.mu.Unlock()
 
-	// Throttle the fetch/render retry while the placement backoff is active.
+	// Throttle fetch/render retries while either backoff is active.
 	if backoffActive {
 		return "", 0
 	}
 
-	// Fetch and generate kitty sequence
-	kittySeq, err := r.imageCache.GetOrFetch(context.Background(), picURL, r.cols, r.rows)
-	if err != nil {
-		slog.Debug("CoverRenderer: failed to fetch image", slog.Any("error", err))
-		return "", 0
-	}
-	if kittySeq == "" {
-		return "", 0
-	}
-
-	// Write directly to stdout, delete old images when song changes
-	written := r.writeToTerminal(kittySeq, coverStartRow, coverStartCol, true)
-
 	r.mu.Lock()
-	// Commit placement state only after a successful write, so a rejected
-	// image is retried after backoff.
-	if written {
-		r.currentSongID = song.Id
-		r.cachedSeq = kittySeq
-		r.lastStartRow = coverStartRow
-		r.lastStartCol = coverStartCol
-		r.imageRendered = true
-		r.imageVisible = true
-		r.forceRerender = false // Reset forceRerender after successful render
-		r.recordPlaceSuccess()
+	now := time.Now()
+	if r.staticRenderToken != 0 || r.staticRetryActiveLocked(song.Id, now) {
+		r.mu.Unlock()
+		return "", 0
 	}
+
+	// Start the fetch off the render thread. The token lets the receiver
+	// discard results that belong to a cancelled song, resize, or page.
+	if r.cancelFunc != nil {
+		r.cancelFunc()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancelFunc = cancel
+	if r.staticChan == nil {
+		r.staticChan = make(chan staticRenderResult, 1)
+	}
+	r.staticTokenSeq++
+	token := r.staticTokenSeq
+	r.staticRenderToken = token
+	r.staticRequestSongID = song.Id
+	done := make(chan struct{})
+	r.staticDone = done
+	cols, rows = r.cols, r.rows
 	r.mu.Unlock()
+
+	go func(ctx context.Context, token uint64, song structs.Song, picURL string, cols, rows, zIndex int) {
+		defer close(done)
+		fetchCtx, fetchCancel := context.WithTimeout(ctx, 15*time.Second)
+		defer fetchCancel()
+
+		seq, err := r.imageCache.GetOrFetchWithZIndex(fetchCtx, picURL, cols, rows, zIndex)
+		if err == nil && seq == "" {
+			err = fmt.Errorf("empty cover image sequence")
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case r.staticChan <- staticRenderResult{
+			token:    token,
+			songID:   song.Id,
+			sequence: seq,
+			cols:     cols,
+			rows:     rows,
+			err:      err,
+		}:
+			r.requestRerender()
+		}
+	}(ctx, token, song, picURL, cols, rows, zIndex)
 
 	return "", 0
 }
@@ -986,49 +1023,221 @@ func (r *CoverRenderer) recordPlaceSuccess() {
 	r.placeBackoff = 0
 }
 
-// buildAnimationSequence assembles the final animation playback sequence
-// (frame gap setup, animation start, old image delete, new image placement)
-// and reports whether the placement succeeded. In non-tmux mode it keeps the
-// original layout: SetFrameGap + StartAnimation first, then pane-relative
-// cursor save / CUP / PlaceImage / restore, old image delete last; it always
-// returns ok=true and ignores paneTop/paneLeft. In tmux passthrough mode the
-// whole sequence travels as a single wrapped DCS — including the animation
-// control commands: SetFrameGap/StartAnimation are bare Kitty APCs, and a
-// bare APC written to the pane is consumed by tmux as a pane title (dropped
-// or polluting the title) instead of reaching the outer terminal, so the
-// animation would never start. The placement targets the outer terminal's
-// absolute cursor (see writePositioned). paneTop/paneLeft must have been
-// queried successfully before any frame data was generated (see the render
-// goroutine) and are reused here — the function never re-queries. The old
-// image delete is merged into the payload so that when the offset query
-// fails nothing is sent at all and the old cover stays on screen — a
-// standalone delete packet would drop the old cover and leave nothing in
-// its place. The delete is a by-ID delete (not a=d,d=a) because the
-// placement only references already-transmitted image data: deleting all
-// images would also wipe the new animation's data and make a=p fail (the
-// static path can afford d=a only because a full re-transmit follows it).
-// The sequence must be written with writeStdout (it is already wrapped).
+// cancelPendingRenderLocked cancels background image work and invalidates any
+// result it may still deliver. Caller must hold r.mu.
+func (r *CoverRenderer) cancelPendingRenderLocked() {
+	if r.cancelFunc != nil {
+		r.cancelFunc()
+		r.cancelFunc = nil
+	}
+	r.staticRenderToken = 0
+	r.staticRequestSongID = 0
+}
+
+// staticRetryActiveLocked reports whether a failed static fetch for songID is
+// still inside its retry backoff window. Caller must hold r.mu.
+func (r *CoverRenderer) staticRetryActiveLocked(songID int64, now time.Time) bool {
+	return r.staticFailSongID == songID &&
+		r.staticBackoff > 0 &&
+		now.Sub(r.staticFailAt) < r.staticBackoff
+}
+
+// recordStaticFailureLocked arms the static fetch retry backoff for songID.
+// Consecutive failures for the same song double the delay up to the cap.
+// Caller must hold r.mu.
+func (r *CoverRenderer) recordStaticFailureLocked(songID int64, now time.Time) {
+	if r.staticFailSongID == songID && r.staticBackoff > 0 {
+		r.staticBackoff = min(r.staticBackoff*2, staticFetchBackoffMax)
+	} else {
+		r.staticBackoff = staticFetchBackoffInitial
+	}
+	r.staticFailSongID = songID
+	r.staticFailAt = now
+}
+
+// resetStaticFailureLocked clears the static fetch retry state. Caller must
+// hold r.mu.
+func (r *CoverRenderer) resetStaticFailureLocked() {
+	r.staticFailSongID = 0
+	r.staticFailAt = time.Time{}
+	r.staticBackoff = 0
+}
+
+// requestRerender pokes the program so a completed static fetch is applied
+// even while playback is paused and no player time tick would trigger a View.
+func (r *CoverRenderer) requestRerender() {
+	if r.netease == nil || r.netease.App == nil {
+		return
+	}
+	r.netease.Rerender(false)
+}
+
+// spinFramePlan derives the bounded frame count and per-frame gap from the
+// configured FPS and rotation duration. The duration is preserved: when
+// fps*duration exceeds maxSpinFrames, the effective FPS drops instead of
+// holding an unbounded number of encoded frames in memory.
+func spinFramePlan(fps, duration int) (frameCount, frameDurationMS int) {
+	if fps <= 0 || fps > 60 {
+		fps = 30
+	}
+	if duration <= 0 || duration > 30 {
+		duration = 6
+	}
+	frameCount = min(fps*duration, maxSpinFrames)
+	if frameCount < 1 {
+		frameCount = 1
+	}
+	frameDurationMS = 1000 * duration / frameCount
+	if frameDurationMS < 1 {
+		frameDurationMS = 1
+	}
+	return frameCount, frameDurationMS
+}
+
+type spinFrameTask struct {
+	index int
+	angle float64
+}
+
+// renderSpinFrameBatch generates the frame sequences for [from, to) using a
+// bounded worker pool. It always closes the task channel and waits for every
+// worker before returning, including on cancellation, so a cancelled song
+// change cannot leave blocked goroutines holding the frame buffers.
+func renderSpinFrameBatch(ctx context.Context, src *image.RGBA, animID uint32, frameDuration, from, to int, step float64, workers int) ([]string, bool) {
+	if workers < 1 {
+		workers = 1
+	}
+	seqs := make([]string, to-from)
+	tasks := make(chan spinFrameTask, workers*2)
+
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case task, ok := <-tasks:
+					if !ok {
+						return
+					}
+					if task.index == 0 {
+						continue
+					}
+					rotated := kitty.RotateImagePooled(src, task.angle)
+					seq, _ := kitty.TransmitFrame(rotated, animID, frameDuration)
+					kitty.PutPooledRGBA(rotated)
+					seqs[task.index-from] = seq
+				}
+			}
+		}()
+	}
+
+dispatch:
+	for i := from; i < to; i++ {
+		select {
+		case tasks <- spinFrameTask{index: i, angle: float64(i) * step}:
+		case <-ctx.Done():
+			break dispatch
+		}
+	}
+	close(tasks)
+	wg.Wait()
+
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	return seqs, true
+}
+
+// writeSpinFrameBatch writes one batch of frame sequences. In tmux passthrough
+// mode it flushes before a wrapped packet would exceed the tmux input-buffer
+// safety budget, so a single huge write is never handed to tmux. The batch
+// buffer is released after every call to bound memory.
+func (r *CoverRenderer) writeSpinFrameBatch(ctx context.Context, seqs []string, tmuxMode bool) bool {
+	var frameData strings.Builder
+	flush := func() bool {
+		if frameData.Len() == 0 {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		default:
+		}
+		r.writeKitty(frameData.String())
+		frameData.Reset()
+		return true
+	}
+
+	for _, seq := range seqs {
+		if seq == "" {
+			continue
+		}
+		if tmuxMode && frameData.Len() > 0 && frameData.Len()+len(seq) > tmuxMaxFrameBatchBytes {
+			if !flush() {
+				return false
+			}
+		}
+		frameData.WriteString(seq)
+	}
+	return flush()
+}
+
+// animationStartFor returns the start command only when the player is actually
+// playing. The placement is written separately, so a frame generation that
+// finishes while paused must not start the terminal-driven animation.
+func animationStartFor(state types.State, imageID uint32) string {
+	if state != types.Playing {
+		return ""
+	}
+	return kitty.StartAnimation(imageID)
+}
+
+// buildAnimationSequence assembles the animation placement sequence (frame
+// gap setup, old image delete, new image placement) and reports whether the
+// placement succeeded. Animation start is intentionally not part of this
+// sequence: it is written by the View thread once it knows the current player
+// state, so a generation finishing while paused does not start the animation.
+// In non-tmux mode it keeps the original layout: SetFrameGap first, then
+// pane-relative cursor save / CUP / PlaceImage / restore, old image delete
+// last; it always returns ok=true and ignores paneTop/paneLeft. In tmux
+// passthrough mode the whole placement travels as a single wrapped DCS;
+// animation control/placement APCs written bare to the pane are consumed by
+// tmux as a pane title (dropped or polluting the title) instead of reaching
+// the outer terminal. The placement targets the outer terminal's absolute
+// cursor (see writePositioned). paneTop/paneLeft must have been queried
+// successfully before any frame data was generated (see the render goroutine)
+// and are reused here — the function never re-queries. The old image delete is
+// merged into the payload so that when the offset query fails nothing is sent
+// at all and the old cover stays on screen — a standalone delete packet would
+// drop the old cover and leave nothing in its place. The delete is a by-ID
+// delete (not a=d,d=a) because the placement only references
+// already-transmitted image data: deleting all images would also wipe the new
+// animation's data and make a=p fail (the static path can afford d=a only
+// because a full re-transmit follows it). The sequence must be written with
+// writeStdout (it is already wrapped).
 func buildAnimationSequence(animID, oldAnimID uint32, frameDuration, bgRow, bgCol, bgCols, bgZIndex, paneTop, paneLeft int) (string, bool) {
 	placement := kitty.PlaceImage(animID, bgCols, 0, bgZIndex)
 
 	if kitty.UseTmuxPassthrough() {
-		// Single fully wrapped DCS: animation control + positioning +
-		// placement. Merge the old image delete into the payload (see doc
-		// comment); the direct-mode path keeps the delete as a separate
-		// plain command appended after the placement.
+		// Single fully wrapped DCS: frame gap + positioning + placement.
+		// Merge the old image delete into the payload; the direct-mode path
+		// keeps the delete as a separate plain command appended after the
+		// placement.
 		if oldAnimID != 0 && oldAnimID != animID {
 			placement = kitty.DeleteImage(oldAnimID) + placement
 		}
 		payload := kitty.SetFrameGap(animID, 1, frameDuration) +
-			kitty.StartAnimation(animID) +
 			kitty.BuildTmuxPositionedPayload(paneTop, paneLeft, bgRow, bgCol, placement, false)
 		return kitty.Wrap(payload), true
 	}
 
-	// Non-tmux path: unchanged layout.
+	// Non-tmux path.
 	var sb strings.Builder
 	sb.WriteString(kitty.SetFrameGap(animID, 1, frameDuration))
-	sb.WriteString(kitty.StartAnimation(animID))
 
 	// Placement
 	sb.WriteString("\x1b[s")
@@ -1187,10 +1396,8 @@ func (r *CoverRenderer) ClearDisplayed() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.cancelFunc != nil {
-		r.cancelFunc()
-		r.cancelFunc = nil
-	}
+	r.cancelPendingRenderLocked()
+	r.resetStaticFailureLocked()
 
 	r.imageRendered = false
 	r.imageVisible = false
