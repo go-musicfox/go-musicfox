@@ -1,3 +1,87 @@
+- semver: 5.4.0
+  date: 2026-12-13T20:49:06+08:00
+  packager: go-musicfox
+  changes:
+    - commit: 13f94da7b47f751c5b38943c262a5d6b9170de1c
+      note: |-
+        fix(deps): declare RSS charset packages as direct
+
+        go mod tidy promotes golang.org/x/net and golang.org/x/text from
+        indirect to direct requirements now that the RSS parser imports
+        their charset packages.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: c1c0541a85e402e9d9e4fb4cb116a743196cdda4
+      note: |-
+        docs: refresh embedded changelog for v5.4.0
+
+        - Summarize user-visible changes since v5.3.0 for the in-app popup.
+        - Cover the immersive playback page, RSS podcast subscriptions,
+          lyric and chapter progress, interaction, theme, player and cover
+          rendering updates.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 1449d91f96844203a5bcbf65450a9290ae0d9d91
+      note: |-
+        fix(ui): make kitty cover rendering non-blocking
+
+        - Fetch static covers off the render thread and retry failures with backoff.
+        - Cancel spin frame workers without leaking blocked goroutines.
+        - Start terminal animation only while the player is playing.
+        - Cap spin frames and stream them in bounded batches.
+        - Pass the captured z-index explicitly to async image encoding.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 01a2d83a9180c0e81b757652aa374cc59e03c483
+      note: |-
+        fix(ui): restore main menu cover layout on page switch
+
+        - ClearDisplayed() now resets the renderer's cover geometry: the
+          playback page shares the renderer and overwrites cols/rows with its
+          own larger cover, so returning to the main menu repainted the
+          playback-sized image until the next resize.
+        - Add the cover width to the main lyric cache key so the lyric block
+          re-lays out when the cover width changes without a window resize.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 39ab40645c6a41c4064ec7eadba54caab8a2a1a8
+      note: |-
+        feat(ui): unify user collection menu entries
+
+        Add podcast and broadcast collection entries to the favorites menu so
+        both are reachable without going through the broadcast menu.
+
+        Rename album and artist collection entries to match the new wording.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 0acf62d3a1f985aaa033c2aee0724f5ad2e3e219
+      note: 'chore: update scoop config & changelog [skip ci]'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
 - semver: 5.3.2
   date: 2026-12-12T13:56:58+08:00
   packager: go-musicfox

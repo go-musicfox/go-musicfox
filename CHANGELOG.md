@@ -1,4 +1,15 @@
 
+5.4.0
+=============
+2026-12-13
+
+* fix(deps): declare RSS charset packages as direct (13f94da7)
+* docs: refresh embedded changelog for v5.4.0 (c1c0541a)
+* fix(ui): make kitty cover rendering non-blocking (1449d91f)
+* fix(ui): restore main menu cover layout on page switch (01a2d83a)
+* feat(ui): unify user collection menu entries (39ab4064)
+* chore: update scoop config & changelog [skip ci] (0acf62d3)
+
 5.3.2
 =============
 2026-12-12
