@@ -9,10 +9,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 )
 
-func newQueueMutationTestApp(t *testing.T) (*model.App, *Netease, *TogetherQueueMenu, *[]map[string]any, *bool) {
+func newQueueMutationTestApp(t *testing.T) (*model.App, *TogetherRoomPage, *[]map[string]any, *bool) {
 	t.Helper()
 	app, n, _ := newMultiroomControlTestApp(t)
 	withTogetherOperationFixture(t, n)
@@ -55,107 +57,154 @@ func newQueueMutationTestApp(t *testing.T) (*model.App, *Netease, *TogetherQueue
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	})
 	t.Cleanup(func() { n.together.Close(); http.DefaultTransport = previous })
-	queue := NewTogetherQueueMenu(newBaseMenu(n))
-	app.MustMain().EnterMenu(queue, &model.MenuItem{Title: "房间待播歌曲"})
-	return app, n, queue, writes, fail
+	p := n.newTogetherRoomPage(false)
+	p.keys = map[string]keybindings.OperateType{"m": keybindings.OpActionOfSelected, "c": keybindings.OpCurPlaylist}
+	app.MustMain().DeferWithLoading(func(*model.Main) (bool, model.Page) { return false, p })
+	app.Update(app.MustMain().Msg())
+	p.started = true
+	p.Update(p.load(false)(), app)
+	p.View(app)
+	return app, p, writes, fail
+}
+
+func chooseRoomAction(t *testing.T, a *model.App, action string) {
+	t.Helper()
+	if !a.HasPopup() {
+		t.Fatal("expected actions on room page")
+	}
+	// The confirmation question and its button both contain “确定”.
+	lines := strings.Split(ansi.Strip(a.View().Content), "\n")
+	x, y, w, h, _ := a.TopModalBounds()
+	for row := y + h - 1; row >= y; row-- {
+		line := ansi.Cut(lines[row], x, x+w)
+		if pos := strings.Index(line, action); pos >= 0 {
+			a.Update(tea.MouseClickMsg{X: x + ansi.StringWidth(line[:pos]), Y: row, Button: tea.MouseLeft})
+			return
+		}
+	}
+	t.Fatalf("popup action %q not found", action)
+}
+
+func dispatchQueueChange(t *testing.T, a *model.App, p *TogetherRoomPage) {
+	t.Helper()
+	next, cmd := p.Update(p.Msg(), a)
+	if cmd == nil || next != p {
+		t.Fatal("no inline operation scheduled")
+	}
+	next, refresh := p.Update(cmd(), a)
+	if next != p || a.CurPage() != p {
+		t.Fatal("queue operation changed page")
+	}
+	if refresh != nil {
+		p.Update(refresh(), a)
+	}
+	p.View(a)
 }
 
 func TestTogetherQueueUpvoteAndDeleteOwnOccurrence(t *testing.T) {
-	app, _, queue, writes, _ := newQueueMutationTestApp(t)
-	own := queue.ContextMenuItems(app, 1)
-	if len(own) != 2 || own[0].Label != "顶歌" || own[1].Label != "删除我的推荐" {
-		t.Fatalf("own actions=%+v", own)
+	a, p, writes, _ := newQueueMutationTestApp(t)
+	open := func(button tea.MouseButton) {
+		x, y := frameworkTextPosition(t, p.View(a), "Same song")
+		a.Update(tea.MouseClickMsg{X: x, Y: y, Button: button})
 	}
-	other := queue.ContextMenuItems(app, 2)
-	if len(other) != 1 || !other[0].Disabled || other[0].Label != "已顶歌" {
-		t.Fatalf("other actions=%+v", other)
-	}
-	queue.ContextMenuAction(app, 1, own[0])
-	if len(*writes) != 1 || (*writes)[0]["operate"] != "2" {
-		t.Fatalf("upvote writes=%v", *writes)
-	}
-	own = queue.ContextMenuItems(app, 1)
-	if !own[0].Disabled || !strings.Contains(app.MustMain().MenuList()[1].Subtitle, "已顶") {
-		t.Fatal("successful upvote state was not refreshed")
-	}
-	queue.ContextMenuAction(app, 1, own[0])
-	if len(*writes) != 1 {
-		t.Fatal("disabled upvote submitted again")
-	}
-	queue.ContextMenuAction(app, 1, own[1])
-	if !app.HasPopup() || len(*writes) != 1 {
+	open(tea.MouseRight)
+	chooseRoomAction(t, a, "删除我的推荐")
+	if !a.HasPopup() || len(*writes) != 0 {
 		t.Fatal("delete did not require confirmation")
 	}
-	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if len(*writes) != 1 {
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if p.busy || a.HasPopup() || len(*writes) != 0 {
 		t.Fatal("default confirmation deleted recommendation")
 	}
-	queue.ContextMenuAction(app, 1, own[1])
-	app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if len(*writes) != 2 || (*writes)[1]["operate"] != "7" {
-		t.Fatalf("remove writes=%v", *writes)
+	open(tea.MouseLeft)
+	a.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dispatchQueueChange(t, a, p)
+	if len(*writes) != 1 || (*writes)[0]["operate"] != "2" || !p.queue.Entries[0].Uped {
+		t.Fatal("upvote did not refresh the correct record")
 	}
-	if len(queue.entries) != 1 || queue.entries[0].BizID != "103" || len(app.MustMain().MenuList()) != 2 {
-		t.Fatalf("delete removed wrong duplicate: %+v", queue.entries)
+	open(tea.MouseRight)
+	if !strings.Contains(ansi.Strip(a.View().Content), "已顶歌") {
+		t.Fatal("missing upvote state")
+	}
+	chooseRoomAction(t, a, "删除我的推荐")
+	a.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dispatchQueueChange(t, a, p)
+	if len(*writes) != 2 || (*writes)[1]["operate"] != "7" || len(p.queue.Entries) != 1 || p.queue.Entries[0].BizID != "103" {
+		t.Fatal("delete removed wrong duplicate")
+	}
+	open(tea.MouseLeft)
+	if strings.Contains(ansi.Strip(a.View().Content), "删除我的推荐") {
+		t.Fatal("other user's delete action exposed")
+	}
+	a.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if p.busy || len(*writes) != 2 {
+		t.Fatal("already upvoted record can be upvoted again")
 	}
 }
 
 func TestTogetherQueueMutationFailurePreservesRows(t *testing.T) {
-	app, _, queue, writes, fail := newQueueMutationTestApp(t)
+	a, p, writes, fail := newQueueMutationTestApp(t)
 	*fail = true
 	var title string
 	notify.SetToastHook(func(c notify.NotifyContent, _ notify.ToastLevel) { title = c.Title })
 	t.Cleanup(func() { notify.SetToastHook(nil) })
-	items := queue.ContextMenuItems(app, 1)
-	queue.ContextMenuAction(app, 1, items[0])
-	if len(*writes) != 1 || len(queue.entries) != 2 || queue.entries[0].Uped || title != "操作被拒绝" {
-		t.Fatalf("upvote rejection changed queue: writes=%v entries=%v title=%s", *writes, queue.entries, title)
+	p.Update(tea.KeyPressMsg{Code: tea.KeyDown}, a)
+	for _, remove := range []bool{false, true, false} {
+		p.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, a)
+		if remove {
+			chooseRoomAction(t, a, "删除我的推荐")
+			chooseRoomAction(t, a, "确定")
+		} else {
+			a.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+			a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		}
+		dispatchQueueChange(t, a, p)
+		if *fail && (len(p.queue.Entries) != 2 || p.queue.Entries[0].Uped || title != "操作被拒绝") {
+			t.Fatalf("failure changed rows or lost reason: %q", title)
+		}
+		if remove {
+			*fail = false
+		}
 	}
-	queue.ContextMenuAction(app, 1, items[1])
-	app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if len(*writes) != 2 || len(queue.entries) != 2 || title != "操作被拒绝" {
-		t.Fatal("failed delete changed rows")
-	}
-	*fail = false
-	queue.ContextMenuAction(app, 1, items[0])
-	if len(*writes) != 3 || !queue.entries[0].Uped {
+	if len(*writes) != 3 || !p.queue.Entries[0].Uped {
 		t.Fatal("failed action could not be retried")
 	}
 }
 
 func TestTogetherQueueKeyboardActionsAndOwnership(t *testing.T) {
-	app, n, queue, writes, _ := newQueueMutationTestApp(t)
-	app.MustMain().SetSelectedIndex(1)
-	action(n, false)
-	if !app.HasPopup() {
-		t.Fatal("keyboard action menu did not open")
+	a, p, writes, _ := newQueueMutationTestApp(t)
+	a.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
+	a.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	if !a.HasPopup() {
+		t.Fatal("keyboard action did not open")
 	}
-	app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if len(*writes) != 1 || !queue.entries[0].Uped {
+	a.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dispatchQueueChange(t, a, p)
+	if len(*writes) != 1 || !p.queue.Entries[0].Uped {
 		t.Fatal("keyboard upvote not applied")
 	}
-	// A forged delete action against another user's recommendation must not open confirmation.
-	queue.ContextMenuAction(app, 2, model.ContextMenuItem{ID: "queue:remove:103"})
-	if app.HasPopup() || len(*writes) != 1 {
-		t.Fatal("another user's recommendation can be deleted")
-	}
-	// A context menu opened for a different business record must not target this row.
-	queue.ContextMenuAction(app, 1, model.ContextMenuItem{ID: "queue:remove:103"})
-	if app.HasPopup() || len(*writes) != 1 {
-		t.Fatal("stale context action targeted another recommendation")
+	p.scheduleQueueChange(a, p.queue.Entries[1], true)
+	p.scheduleQueueChange(a, p.queue.Entries[0], false)
+	stale := p.queue.Entries[0]
+	stale.BizID = "999"
+	p.scheduleQueueChange(a, stale, true)
+	if p.busy || a.HasPopup() || len(*writes) != 1 {
+		t.Fatal("unavailable operation was accepted")
 	}
 }
 
 func TestTogetherQueueDeleteConfirmationRejectsChangedRoom(t *testing.T) {
-	app, _, queue, writes, _ := newQueueMutationTestApp(t)
-	queue.ContextMenuAction(app, 1, queue.ContextMenuItems(app, 1)[1])
-	queue.roomID = "another_room"
-	app.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if len(*writes) != 0 {
+	a, p, writes, _ := newQueueMutationTestApp(t)
+	p.queueActions(a, 0)
+	chooseRoomAction(t, a, "删除我的推荐")
+	p.roomID = "another_room"
+	a.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	a.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(*writes) != 0 || p.busy {
 		t.Fatal("stale confirmation submitted a write")
 	}
 }

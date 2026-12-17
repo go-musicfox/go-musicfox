@@ -82,8 +82,11 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 		return true, nil, func() tea.Msg { return enterPlaybackPageMsg{tick: main.Msg(), manual: true} }
 	case keybindings.OpCurPlaylist:
 		if h.netease.localPlaybackLocked() {
-			main.EnterMenu(NewTogetherQueueMenu(newBaseMenu(h.netease)), &model.MenuItem{Title: model.T(MsgTogetherQueue)})
-			return true, main, app.RerenderCmd(true)
+			page, cmd := h.netease.openTogetherRoom()
+			if room, ok := page.(*TogetherRoomPage); ok {
+				room.focus = roomEntry
+			}
+			return true, page, cmd
 		}
 		if _, ok := menu.(*CurPlaylist); !ok {
 			var subTitle string
@@ -96,7 +99,7 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 	case keybindings.OpPlayOrToggle:
 		h.playOrToggleHandle()
 	case keybindings.OpToggle:
-		if player.State() == types.Stopped {
+		if state := player.State(); state == types.Stopped || state == types.Interrupted {
 			h.playOrToggleHandle()
 		} else {
 			player.Toggle()
@@ -128,6 +131,9 @@ func (h *EventHandler) handle(op keybindings.OperateType) (bool, model.Page, tea
 		return true, newPage, app.Tick(time.Nanosecond)
 	case keybindings.OpLogout:
 		showConfirmPopup(app, "退出登录", "确定要退出登录吗？将清除登录状态并清除 Cookie。", func() {
+			if h.netease.together != nil {
+				h.netease.together.Close()
+			}
 			logout()
 			// app.Quit() 向 bubbletea 消息通道阻塞发送（无缓冲），而本回调运行在
 			// 事件循环内，直接调用会自锁死（q 键退出走的是返回 tea.Quit 命令路径）。
@@ -371,9 +377,9 @@ func playOrToggle(netease *Netease, selectedIndex int) {
 		switch player.State() {
 		case types.Paused:
 			player.Resume()
-		case types.Playing:
+		case types.Playing, types.Buffering:
 			player.Pause()
-		case types.Stopped:
+		case types.Stopped, types.Interrupted:
 			player.StartPlay()
 		}
 		return
@@ -383,9 +389,9 @@ func playOrToggle(netease *Netease, selectedIndex int) {
 		switch player.State() {
 		case types.Paused:
 			player.Resume()
-		case types.Playing:
+		case types.Playing, types.Buffering:
 			player.Pause()
-		case types.Stopped:
+		case types.Stopped, types.Interrupted:
 			player.StartPlay()
 		}
 		return

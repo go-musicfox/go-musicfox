@@ -115,6 +115,114 @@ func TestPlaybackManualEntryRespectsPageAndPlaybackGuards(t *testing.T) {
 	}
 }
 
+func TestPlaybackIdleFromRoomAndBack(t *testing.T) {
+	a, n, engine := newMultiroomControlTestApp(t)
+	configs.AppConfig.Main.PlaybackPage = configs.PlaybackPageConfig{Enable: true, IdleSeconds: 10}
+	room := n.newTogetherRoomPage(false)
+	start := time.Unix(100, 0)
+	a.MustMain().DeferWithLoading(func(*model.Main) (bool, model.Page) { return false, room })
+	a.Update(a.MustMain().Msg())
+	dispatch := func(msg tea.Msg, seconds int) {
+		a.Update(n.filterPlaybackIdle(msg, start.Add(time.Duration(seconds)*time.Second)))
+	}
+	// The room gets its own full interval even if the menu was idle before entry.
+	n.playbackIdle = playbackIdleState{lastActivity: start.Add(-time.Hour), wasPlaying: true}
+	dispatch(room.Msg(), 0)
+	dispatch(roomDataMsg{page: room, version: room.queueVersion}, 0)
+	tick := roomTickMsg{page: room}
+	for i, input := range []tea.Msg{tea.KeyPressMsg{Code: tea.KeyTab}, tea.MouseMotionMsg{X: 2, Y: 3}, tea.MouseWheelMsg{Button: tea.MouseWheelDown}, tea.PasteMsg{Content: "x"}} {
+		dispatch(input, (i+1)*9)
+		dispatch(tick, (i+1)*9+1)
+		if a.CurPage() != room {
+			t.Fatalf("%T did not restart room idle interval", input)
+		}
+	}
+	dispatch(tick, 45)
+	dispatch(roomTickMsg{page: n.newTogetherRoomPage(false)}, 46)
+	if a.CurPage() != room {
+		t.Fatal("early or stale room tick opened playback")
+	}
+	dispatch(tick, 46)
+	if _, ok := a.CurPage().(*playbackpage.Page); !ok || !n.localPlaybackLocked() {
+		t.Fatal("room idle did not open synchronized playback")
+	}
+	dispatch(tea.KeyPressMsg{Code: tea.KeyEscape}, 60)
+	if a.CurPage() != room {
+		t.Fatal("collapse did not restore room details")
+	}
+	dispatch(room.Msg(), 60)
+	dispatch(roomDataMsg{page: room, version: room.queueVersion}, 60)
+	dispatch(tick, 69)
+	if a.CurPage() != room {
+		t.Fatal("room immediately reopened playback")
+	}
+	dispatch(tick, 70)
+	if a.CurPage().Type() != playbackpage.PageType {
+		t.Fatal("room refresh did not restart after collapse")
+	}
+	assertMultiroomQueueUnchanged(t, n, engine)
+}
+
+func TestPlaybackIdleRoomGuards(t *testing.T) {
+	a, n := newTogetherUITestApp(t)
+	if _, ok := n.together.Resume(n.userID()); !ok {
+		t.Fatal("missing double room")
+	}
+	engine := &idleRoomAudio{state: types.Playing}
+	n.player.Player = engine
+	cfg := &configs.AppConfig.Main.PlaybackPage
+	*cfg = configs.PlaybackPageConfig{Enable: true, IdleSeconds: 5}
+	room := n.newTogetherRoomPage(true)
+	a.MustMain().DeferWithLoading(func(*model.Main) (bool, model.Page) { return false, room })
+	a.Update(a.MustMain().Msg())
+	start := time.Unix(100, 0)
+	a.Update(n.filterPlaybackIdle(room.Msg(), start))
+	tick := func(seconds int) {
+		a.Update(n.filterPlaybackIdle(roomTickMsg{page: room}, start.Add(time.Duration(seconds)*time.Second)))
+	}
+	engine.state = types.Paused
+	tick(10)
+	engine.state = types.Playing
+	tick(20)
+	tick(24)
+	if a.CurPage() != room {
+		t.Fatal("paused time counted toward idle entry")
+	}
+	popup, err := model.NewPopup(model.PopupSpec{Content: "stay here"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.ShowPopup(popup)
+	tick(30)
+	a.DismissPopup()
+	tick(34)
+	if a.CurPage() != room {
+		t.Fatal("popup was interrupted or counted as idle")
+	}
+	cfg.Enable = false
+	tick(40)
+	cfg.Enable = true
+	for _, delay := range []int{0, -1} {
+		cfg.IdleSeconds = delay
+		tick(50)
+	}
+	if a.CurPage() != room {
+		t.Fatal("disabled automatic entry was ignored")
+	}
+	cfg.IdleSeconds = 5
+	tick(60)
+	if a.CurPage().Type() != playbackpage.PageType {
+		t.Fatal("active double room did not return to playback")
+	}
+}
+
+type idleRoomAudio struct {
+	togetherUIAudio
+	state types.State
+}
+
+func (a *idleRoomAudio) State() types.State { return a.state }
+
 func TestPlaybackManualEntryPreservesDeferredNavigation(t *testing.T) {
 	a, n, _ := newPlaybackIdleTestApp(t)
 	h := playbackEntryHandler(t, n, nil)

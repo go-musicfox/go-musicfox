@@ -289,6 +289,6 @@ func (r *ProgressRenderer) Overlay(view string, a *model.App, main *model.Main) 
 		return view
 	}
 	song := r.state.CurSong()
-	preview := chapterbar.Preview(r.renderedWidth, song.Duration, r.netease.progressChapters(song), offset, r.netease.localPlaybackLocked())
+	preview := chapterbar.Preview(r.renderedWidth, song.Duration, r.netease.progressChapters(song), offset, r.netease.localPlaybackLocked(), "·")
 	return chapterbar.Overlay(view, preview, offset, r.renderedHeight-2, a.WindowWidth(), a.WindowHeight())
 }

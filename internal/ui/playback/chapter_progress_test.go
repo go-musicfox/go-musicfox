@@ -67,11 +67,11 @@ func TestPlaybackChapterHoverMovesAndLeavesWhilePaused(t *testing.T) {
 	base := assertPlaybackPageDimensions(t, p.View(a), 100, 24)
 	region, controls, controlsY := p.progressBar, p.controlButtons, p.buttonY
 	p.Update(tea.MouseMotionMsg{X: region.x + region.width/2, Y: region.y}, a)
-	lines := assertPlaybackPageDimensions(t, p.View(a), 100, 24)
-	for _, want := range []string{"中段讨论", "01:00", "02:00", "01:30"} {
-		if !strings.Contains(lines[region.y-1], want) {
-			t.Fatalf("hover preview missing %q: %q", want, lines[region.y-1])
-		}
+	view := p.View(a)
+	assertMutedPlaybackDots(t, view)
+	lines := assertPlaybackPageDimensions(t, view, 100, 24)
+	if !strings.Contains(lines[region.y-1], "01:30 • 中段讨论 • 01:00–02:00") {
+		t.Fatalf("unexpected hover preview: %q", lines[region.y-1])
 	}
 	if !strings.Contains(ansi.Strip(lines[region.y]), symbol.Get(symbol.Vertical)) {
 		t.Fatalf("hover must reveal chapter separators: %q", ansi.Strip(lines[region.y]))

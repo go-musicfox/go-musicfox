@@ -22,7 +22,7 @@ func TestTogetherMenuBuildsRoomItems(t *testing.T) {
 		},
 	}
 	menu.buildMenus()
-	if len(menu.menus) != 3 {
+	if len(menu.menus) != 4 || menu.menus[3].Title != "历史房间" {
 		t.Fatalf("menus = %+v", menu.menus)
 	}
 	if !strings.Contains(menu.menus[0].Title, "room_123") || !strings.Contains(menu.menus[0].Subtitle, "host") {
@@ -41,11 +41,13 @@ func TestTogetherMenuShowsCreateAndJoinOutsideRoom(t *testing.T) {
 	menu := NewTogetherMenu(baseMenu{})
 	menu.status = togetherpkg.Status{}
 	menu.buildMenus()
-	if len(menu.menus) != 4 ||
+	if len(menu.menus) != 7 || menu.menus[6].Title != "历史房间" ||
 		menu.menus[0].Title != modelT(MsgTogetherCreateDouble) ||
 		menu.menus[1].Title != modelT(MsgTogetherCreateMulti) ||
 		menu.menus[2].Title != modelT(MsgTogetherJoin) ||
-		menu.menus[3].Title != modelT(MsgTogetherJoinClipboard) {
+		menu.menus[3].Title != modelT(MsgTogetherJoinClipboard) ||
+		menu.menus[4].Title != modelT(MsgTogetherMatchDouble) ||
+		menu.menus[5].Title != modelT(MsgTogetherMatchMulti) {
 		t.Fatalf("unexpected menus: %+v", menu.menus)
 	}
 }

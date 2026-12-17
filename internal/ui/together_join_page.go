@@ -1,8 +1,8 @@
 package ui
 
 import (
+	"context"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -23,6 +23,8 @@ type TogetherJoinPage struct {
 	menuTitle *model.MenuItem
 	input     textinput.Model
 	tips      string
+	history   *togetherpkg.RoomRecord
+	userID    int64
 }
 
 func NewTogetherJoinPage(n *Netease) *TogetherJoinPage {
@@ -44,7 +46,7 @@ func (p *TogetherJoinPage) Type() model.PageType { return PageTypeTogetherJoin }
 
 func (p *TogetherJoinPage) Msg() tea.Msg { return nil }
 
-func (p *TogetherJoinPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
+func (p *TogetherJoinPage) Update(msg tea.Msg, _ *model.App) (model.Page, tea.Cmd) {
 	key, ok := msg.(tea.KeyPressMsg)
 	if !ok {
 		p.input, _ = p.input.Update(msg)
@@ -54,14 +56,14 @@ func (p *TogetherJoinPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 	case "esc":
 		return p.netease.MustMain(), p.netease.RerenderCmd(true)
 	case "enter":
-		return p.submit(a)
+		return p.submit()
 	default:
 		p.input, _ = p.input.Update(msg)
 		return p, nil
 	}
 }
 
-func (p *TogetherJoinPage) submit(a *model.App) (model.Page, tea.Cmd) {
+func (p *TogetherJoinPage) submit() (model.Page, tea.Cmd) {
 	invite, ok := togetherpkg.ParseInvite(p.input.Value())
 	if ok && invite.Short {
 		invite, ok = togetherpkg.ResolveShortInvite(invite.URL)
@@ -70,8 +72,16 @@ func (p *TogetherJoinPage) submit(a *model.App) (model.Page, tea.Cmd) {
 		p.tips = style.FG(model.T(MsgTogetherInvalidInput), lipgloss.BrightRed)
 		return p, nil
 	}
-	code := p.netease.together.Join(invite, p.netease.userID())
-	if code != _struct.Success {
+	if p.history != nil {
+		if p.userID != p.netease.userID() {
+			p.tips = model.T(MsgTogetherNeedLogin)
+			return p, nil
+		}
+		if err := p.netease.together.JoinHistory(context.Background(), *p.history, invite, p.userID); err != nil {
+			p.tips = style.FG(historyActionError(err), lipgloss.BrightRed)
+			return p, nil
+		}
+	} else if code := p.netease.together.Join(invite, p.netease.userID()); code != _struct.Success {
 		message := model.T(MsgTogetherJoinFailed)
 		if code == togetherpkg.RoomUnavailable {
 			message = model.T(MsgTogetherRoomUnavailable)
@@ -81,8 +91,7 @@ func (p *TogetherJoinPage) submit(a *model.App) (model.Page, tea.Cmd) {
 	}
 	notifyTogether(MsgTogetherJoinOK, notify.ToastSuccess)
 	p.input.SetValue("")
-	p.netease.MustMain().EnterMenu(NewTogetherRoomMenu(newBaseMenu(p.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)})
-	return p.netease.MustMain(), p.netease.Tick(time.Nanosecond)
+	return p.netease.openTogetherRoom()
 }
 
 func (p *TogetherJoinPage) View(a *model.App) string {

@@ -12,6 +12,7 @@ import (
 	ne "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/together"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
@@ -51,12 +52,12 @@ func actionIconPrefix(key symbol.Key) string {
 
 // ActionItem is one selectable operation in the action menu.
 type ActionItem struct {
-	title  model.MenuItem
-	action func()
-	// menu   model.Menu
-	page     func() model.Page
-	group    string
-	navigate bool
+	title     model.MenuItem
+	action    func()
+	contextID string
+	page      func() model.Page
+	group     string
+	navigate  bool
 }
 
 type ActionMenu struct {
@@ -101,7 +102,9 @@ func (m *ActionMenu) SubMenu(app *model.App, index int) model.Menu {
 		return nil
 	}
 	if m.items[index].page != nil {
-		return NewMenuToPage(m.baseMenu, m.items[index].page())
+		if page := m.items[index].page(); page != nil {
+			return NewMenuToPage(m.baseMenu, page)
+		}
 	}
 
 	return nil
@@ -139,7 +142,12 @@ func (m *ActionMenu) buildActionItems() {
 		}
 	}
 
-	m.items = actionItemsForMenu(m.netease, m.from, m.playing, m.netease.MustMain().SelectedIndex())
+	main := m.netease.MustMain()
+	index := main.SelectedIndex()
+	if !m.playing && index >= 0 && isSongsProvider(main.CurMenu()) {
+		index = main.CurMenu().RealDataIndex(index)
+	}
+	m.items = actionItemsForMenu(m.netease, m.from, m.playing, index)
 	m.symbolGeneration = symbol.Generation()
 }
 
@@ -148,8 +156,12 @@ func actionItemsForMenu(n *Netease, from string, playing bool, selectedIndex int
 	var actions []ActionItem
 	menu := n.MustMain().CurMenu()
 
-	if playing || isSongsProvider(menu) {
-		actions = append(actions, buildSongActions(n, isSelected)...)
+	if playing {
+		actions = append(actions, buildSongActions(n, false)...)
+	} else if isSongsProvider(menu) {
+		// Right-click builds the menu before foxful updates the selected row.
+		song, _ := songAtIndex(menu, selectedIndex)
+		actions = append(actions, songActionsFor(n, song, true)...)
 	}
 	if isSelected && !isSongsProvider(menu) {
 		if radio, ok := podcastAt(menu, selectedIndex); ok {
@@ -226,8 +238,12 @@ func buildGroupItems(prefix, headerTitle string, actions []ActionItem, leadSepar
 	}
 	items = append(items, model.ContextMenuItem{Header: true, Label: headerTitle})
 	for i, action := range actions {
+		id := action.contextID
+		if id == "" {
+			id = strconv.Itoa(i)
+		}
 		items = append(items, model.ContextMenuItem{
-			ID:       prefix + ":" + strconv.Itoa(i),
+			ID:       prefix + ":" + id,
 			Label:    itemIndent + action.title.OriginString(),
 			Navigate: action.navigate,
 		})
@@ -347,13 +363,16 @@ func buildAlbumActions(n *Netease) []ActionItem {
 }
 
 func buildSongActions(n *Netease, isSelected bool) []ActionItem {
-	if song, ok := getTargetSong(n, isSelected); ok {
-		if song.RSS != nil {
-			return buildRSSSongActions(n, song, isSelected)
-		}
-		if song.DjRadioEpisodeId != 0 {
-			return buildPodcastSongActions(n, song, isSelected)
-		}
+	song, _ := getTargetSong(n, isSelected)
+	return songActionsFor(n, song, isSelected)
+}
+
+func songActionsFor(n *Netease, song structs.Song, isSelected bool) []ActionItem {
+	if song.RSS != nil {
+		return buildRSSSongActions(n, song, isSelected)
+	}
+	if song.DjRadioEpisodeId != 0 {
+		return buildPodcastSongActions(n, song, isSelected)
 	}
 	items := []ActionItem{
 		{
@@ -456,22 +475,24 @@ func buildSongActions(n *Netease, isSelected bool) []ActionItem {
 			navigate: true,
 		},
 	}
-	if n.localPlaybackLocked() {
-		if song, ok := getTargetSong(n, isSelected); ok && song.Id > 0 && song.DirectURL == "" {
+	if n.localPlaybackLocked() && song.Id > 0 && song.DirectURL == "" {
+		items = append(items, ActionItem{
+			title:  model.MenuItem{Title: actionIconPrefix(symbol.AddToPlaylist) + model.T(MsgTogetherRecommend)},
+			action: func() { n.recommendTogetherSong(song.Id) },
+			group:  "together",
+		})
+	} else if canMatchSong(song) && n.together != nil && !n.together.Active() {
+		for _, kind := range []together.RoomKind{together.KindDouble, together.KindMulti} {
 			items = append(items, ActionItem{
-				title:  model.MenuItem{Title: actionIconPrefix(symbol.AddToPlaylist) + model.T(MsgTogetherRecommend)},
-				action: func() { n.recommendTogetherSong(song.Id) },
-				group:  "together",
+				title:     model.MenuItem{Title: actionIconPrefix(symbol.Target) + model.Tf(MsgTogetherMatchSong, matchTitle(kind))},
+				contextID: "match:" + strconv.Itoa(int(kind)) + ":" + strconv.FormatInt(song.Id, 10),
+				page:      func() model.Page { return n.startTogetherMatch(song, kind) },
+				group:     "together",
+				navigate:  n.userID() == 0,
 			})
 		}
 	}
-	showLyricMark := !isSelected
-	if !showLyricMark {
-		if song, ok := getTargetSong(n, true); ok && song.Id > 0 && song.Id == n.player.CurSong().Id {
-			showLyricMark = true
-		}
-	}
-	if showLyricMark {
+	if !isSelected || (song.Id > 0 && n.player != nil && song.Id == n.player.CurSong().Id) {
 		items = append(items, ActionItem{
 			title:    model.MenuItem{Title: actionIconPrefix(symbol.Lyrics) + model.T(MsgLyricMarkTitle)},
 			page:     func() model.Page { return markCurrentLyric(n) },

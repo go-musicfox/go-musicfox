@@ -25,6 +25,9 @@ var (
 	sel_asset               = objc.RegisterName("asset")
 	sel_duration            = objc.RegisterName("duration")
 	sel_setAudioMix         = objc.RegisterName("setAudioMix:")
+	sel_status              = objc.RegisterName("status")
+	sel_error               = objc.RegisterName("error")
+	sel_code                = objc.RegisterName("code")
 )
 
 type AVPlayerItem struct {
@@ -62,6 +65,15 @@ func (i AVPlayerItem) AttachAudioTap(tap *AudioTap) bool {
 	i.Send(sel_setAudioMix, mix.ID)
 	tap.Close()
 	return true
+}
+
+func (i AVPlayerItem) Failed() bool {
+	const failed = 2 // AVPlayerItemStatusFailed
+	return i.Send(sel_status) == failed
+}
+
+func (i AVPlayerItem) ErrorCode() int {
+	return int(i.Send(sel_error).Send(sel_code))
 }
 
 func (i AVPlayerItem) Asset() (asset AVAsset) {

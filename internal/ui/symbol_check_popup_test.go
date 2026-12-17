@@ -81,7 +81,8 @@ func TestSymbolCheckMarkdownCatalogAndScrolling(t *testing.T) {
 			t.Errorf("missing %q", text)
 		}
 	}
-	for _, def := range symbol.Definitions() {
+	definitions := symbol.Definitions()
+	for _, def := range definitions {
 		if !strings.Contains(md, "| "+def.Name+" |") {
 			t.Errorf("missing %s", def.Name)
 		}
@@ -106,7 +107,7 @@ func TestSymbolCheckMarkdownCatalogAndScrolling(t *testing.T) {
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
 		end := ansi.Strip(app.View().Content)
-		if end == view || !strings.Contains(end, set.Get(symbol.TogetherMulti)) {
+		if end == view || !strings.Contains(end, set.Get(definitions[len(definitions)-1].Key)) {
 			t.Fatalf("catalog not scrollable to its final entry:\n%s", end)
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyHome})

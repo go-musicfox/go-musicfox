@@ -21,6 +21,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/symbol"
+	"github.com/go-musicfox/go-musicfox/internal/together"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/internal/ui/chapterbar"
 )
@@ -63,7 +64,7 @@ type Page struct {
 	deps               Dependencies
 	buttonFocused      bool
 	buttonHovered      bool
-	shiftHeld          bool
+	ctrlHeld           bool
 	buttonX            int
 	buttonY            int
 	buttonWidth        int
@@ -73,13 +74,15 @@ type Page struct {
 	pulses             playback.PulseState
 	frame              player.SpectrumFrame
 	frameValid         bool
-	controlButtons     [7]playbackControlButton
+	room               playbackRoom
+	controlButtons     [controlCount]playbackControlButton
 	controlKeys        map[string]keybindings.OperateType
 	controlFocus       int
 	controlHover       int
-	controlFlashes     [7]bool
-	flashTokens        [7]uint64
-	activitySeen       [7]uint64
+	controlHint        string
+	controlFlashes     [controlCount]bool
+	flashTokens        [controlCount]uint64
+	activitySeen       [controlCount]uint64
 	observedState      types.State
 	observedSong       int64
 	lyricScroll        playbackLyricScroll
@@ -95,7 +98,7 @@ type Page struct {
 	framePassedValid   bool
 	rendering          bool
 	frameSize          int
-	progress           playbackProgressCache
+	progress           ProgressLine
 	progressBar        playbackProgressRegion
 	progressHover      int
 	progressGeneration uint64
@@ -118,18 +121,18 @@ type playbackLyricRow struct {
 	target      time.Duration
 }
 
-// playbackProgressCache keeps the rendered progress bar until its visible
-// inputs change; rebuilding the gradient bar every frame is pure waste.
-type playbackProgressCache struct {
-	text     string
-	songID   int64
-	duration time.Duration
-	second   int64
-	filled   int
-	width    int
-	styleGen uint64
-	accent   color.RGBA
-	valid    bool
+// ProgressLine caches a themed progress bar until its visible inputs change.
+type ProgressLine struct {
+	mutedDots bool
+	text      string
+	songID    int64
+	duration  time.Duration
+	second    int64
+	filled    int
+	width     int
+	styleGen  uint64
+	accent    color.RGBA
+	valid     bool
 }
 
 type playbackProgressRegion struct{ x, y, width int }
@@ -174,6 +177,10 @@ type Dependencies struct {
 	ToggleLike     func(songID int64) tea.Cmd
 	Activity       *ControlActivity
 	PlaybackLocked func() bool
+	Room           func() (together.RoomSnapshot, bool)
+	OpenRoom       func() model.Page
+	OpenChat       func() model.Page
+	RequestSkip    func() tea.Cmd
 	OnCollapse     func()
 	CellSize       func() (int, int)
 	SetCellSize    func(int, int)
@@ -196,6 +203,7 @@ type lyricRenderState struct {
 func New(deps Dependencies, back model.Page) *Page {
 	p := &Page{
 		back:          back,
+		progress:      ProgressLine{mutedDots: true},
 		state:         deps.State,
 		lyrics:        &lyricRenderState{lyricService: deps.Lyrics},
 		cover:         deps.Cover,
@@ -251,7 +259,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 	case playbackPaletteMsg:
 		p.applyPalette(msg)
 	case tea.KeyPressMsg:
-		p.shiftHeld = msg.Mod.Contains(tea.ModShift)
+		p.ctrlHeld = msg.Mod.Contains(tea.ModCtrl) || msg.Code == tea.KeyLeftCtrl || msg.Code == tea.KeyRightCtrl
 		key := msg.String()
 		if key != "esc" && key != "q" && key != "Q" && key != "ctrl+c" {
 			if handled, cmd := p.controlKey(msg); handled {
@@ -264,7 +272,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 		case "esc":
 			return p.collapse(a)
 		case "tab", "shift+tab":
-			if p.buttonFocused {
+			if p.buttonFocused || p.controlButtons[p.controlFocus].width == 0 {
 				delta := 1
 				if msg.String() == "shift+tab" {
 					delta = len(p.controlButtons) - 1
@@ -278,12 +286,22 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 			}
 			p.buttonFocused = true
 		case "enter":
-			if p.buttonFocused {
+			if p.buttonFocused && p.controlButtons[p.controlFocus].width > 0 {
 				return p.activateControl(p.controlFocus, a)
 			}
 		}
+	case tea.KeyReleaseMsg:
+		if msg.Code == tea.KeyLeftCtrl || msg.Code == tea.KeyRightCtrl {
+			p.ctrlHeld = false
+		}
+	case tea.BlurMsg:
+		p.controlHover, p.progressHover = -1, -1
+		p.buttonHovered, p.ctrlHeld = false, false
+		p.clearLyricHover()
+		return p, a.SetMousePointer("default")
 	case tea.MouseMotionMsg:
-		p.shiftHeld = msg.Mod.Contains(tea.ModShift)
+		previousControl, previousCtrl := p.controlHover, p.ctrlHeld
+		p.ctrlHeld = msg.Mod.Contains(tea.ModCtrl)
 		p.controlHover = p.controlAt(msg.X, msg.Y)
 		p.buttonHovered = p.controlHover == controlClose
 		row, onButton := p.lyricHoverAt(msg.X, msg.Y)
@@ -303,7 +321,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 			pointer = "pointer"
 		}
 		cmds := []tea.Cmd{a.SetMousePointer(pointer)}
-		if lyricChanged {
+		if lyricChanged || previousControl != p.controlHover || previousCtrl != p.ctrlHeld {
 			cmds = append(cmds, a.RerenderCmd(true))
 		}
 		if expire := p.progressHoverExpireCmd(); expire != nil {
@@ -331,7 +349,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 			p.clearLyricHover()
 		}
 	case tea.MouseClickMsg:
-		p.shiftHeld = msg.Mod.Contains(tea.ModShift)
+		p.ctrlHeld = msg.Mod.Contains(tea.ModCtrl)
 		if index := p.controlAt(msg.X, msg.Y); msg.Button == tea.MouseLeft && index >= 0 {
 			return p.activateControl(index, a)
 		}
@@ -363,7 +381,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 		p.buttonWidth = 0
 		p.buttonHovered = false
 		p.clearLyricHover()
-		p.controlButtons = [7]playbackControlButton{}
+		p.controlButtons = [controlCount]playbackControlButton{}
 		p.controlHover = -1
 		p.progressBar = playbackProgressRegion{y: -1}
 		p.progressHover = -1
@@ -447,6 +465,17 @@ func (p *Page) expireProgressHover(generation uint64) bool {
 }
 
 func (p *Page) collapse(a *model.App) (model.Page, tea.Cmd) {
+	if p.deps.OnCollapse != nil {
+		p.deps.OnCollapse()
+	}
+	back := p.back
+	if back == nil {
+		back = a.MustMain()
+	}
+	return p.leave(a, back)
+}
+
+func (p *Page) leave(a *model.App, next model.Page) (model.Page, tea.Cmd) {
 	p.generation++
 	p.tickPending = false
 	p.cancelPalette()
@@ -454,22 +483,20 @@ func (p *Page) collapse(a *model.App) (model.Page, tea.Cmd) {
 	p.progressHover = -1
 	p.progressBar = playbackProgressRegion{y: -1}
 	p.progressChapters = nil
-	if p.deps.OnCollapse != nil {
-		p.deps.OnCollapse()
-	}
+	p.controlButtons = [controlCount]playbackControlButton{}
+	p.buttonWidth = 0
+	p.controlHover, p.buttonHovered = -1, false
+	p.clearLyricHover()
 	if p.cover != nil {
 		p.cover.ClearDisplayed()
 	}
-	back := p.back
-	if back == nil {
-		back = a.MustMain()
-	}
+	a.ClearAppBackgroundExclusion()
 	// Return messages to Bubble Tea instead of synchronously calling program.Send.
 	// Replaying the size also refreshes a main page whose menu layout was hidden.
-	return back, tea.Sequence(
+	return next, tea.Sequence(
 		tea.ClearScreen,
 		func() tea.Msg { return tea.WindowSizeMsg{Width: a.WindowWidth(), Height: a.WindowHeight()} },
-		func() tea.Msg { return back.Msg() },
+		next.Msg,
 		a.SetMousePointer("default"),
 	)
 }
@@ -483,7 +510,7 @@ func (p *Page) View(a *model.App) string {
 		p.framePassedValid = false
 	}()
 	p.buttonWidth = 0
-	p.controlButtons = [7]playbackControlButton{}
+	p.controlButtons = [controlCount]playbackControlButton{}
 	previousProgress := p.progressBar
 	p.progressChapters = nil
 	p.progressBar = playbackProgressRegion{y: -1}
@@ -515,20 +542,24 @@ func (p *Page) View(a *model.App) string {
 	lyricStart := -1
 	controlsLine := -1
 	progressLine := -1
-	controlBar := p.controlsView(contentWidth)
-	if controlBar != "" {
-		for i := range p.controlButtons {
-			if p.controlButtons[i].width > 0 {
-				p.controlButtons[i].x += groupLeft
-			}
-		}
+	p.room = p.currentRoom()
+	if p.room.locked {
+		p.clearLyricHover()
 	}
+	controlBar := p.controlsView(contentWidth)
 	progressRows := 0
 	if cfg.ShowProgress && contentHeight >= 2 {
 		progressRows = 1
 	}
 	footerHeight := playbackFooterHeight(controlBar != "", progressRows)
-	for progressRows > 0 && contentHeight < footerHeight+1 {
+	minBody := 1
+	if p.room.active && cfg.ShowPlaybackStatus {
+		minBody = 2
+		if cfg.ShowSongInfo {
+			minBody++
+		}
+	}
+	for progressRows > 0 && contentHeight < footerHeight+minBody {
 		progressRows = 0
 		footerHeight = playbackFooterHeight(controlBar != "", progressRows)
 	}
@@ -597,11 +628,14 @@ func (p *Page) View(a *model.App) string {
 		bodyEnd, bodyContentEnd, stageEnd = len(lines), len(lines), len(lines)
 	} else {
 		song := p.state.CurSong()
-		colors := configs.GetCurrentAppColors()
-		if cfg.ShowPlaybackStatus && height >= 10 {
-			lines = append(lines, p.statusLine())
+		if cfg.ShowPlaybackStatus {
+			if p.room.active {
+				lines = p.appendRoomStatus(lines, lyricRegionWidth, contentHeight-footerHeight)
+			} else if height >= 10 {
+				lines = append(lines, p.statusLine())
+			}
 		}
-		if cfg.ShowSongInfo && contentHeight > footerHeight {
+		if cfg.ShowSongInfo && contentHeight > len(lines)+footerHeight {
 			if len(lines) > 0 && contentHeight > len(lines)+footerHeight+1 {
 				lines = append(lines, "")
 			}
@@ -617,14 +651,7 @@ func (p *Page) View(a *model.App) string {
 			if album == "" {
 				album = "未知专辑"
 			}
-			separator := " "
-			if dot := symbol.Get(symbol.Dot); dot != "" {
-				separator = ss.Muted.Render(" " + dot + " ")
-			}
-			lines = append(lines,
-				lipgloss.NewStyle().Foreground(configs.SafeGetForegroundColor(colors.PlaybarSong, util.GetPrimaryColor())).Bold(true).Render(playbackMetadataText(symbol.Song, title))+separator+
-					lipgloss.NewStyle().Foreground(configs.SafeGetForeground(colors.PlaybarArtist, configs.PlaybarArtistColor)).Render(playbackMetadataText(symbol.Artist, artist))+separator+
-					ss.Muted.Render(playbackMetadataText(symbol.Album, album)))
+			lines = append(lines, SongLine(title, artist, album))
 		}
 
 		remaining := max(0, contentHeight-len(lines)-footerHeight)
@@ -710,7 +737,29 @@ func (p *Page) View(a *model.App) string {
 	bodyGap := min(spareRows, max(1, spareRows*9/20))
 	bodyTop := spareRows - bodyGap
 	bodyTextOffset := max(0, (bodyEnd-bodyContentEnd)/2)
+	// Lift only the room heading into available space. Lyrics, artwork and
+	// the footer keep the same coordinates when entering a room.
+	roomHeading := -1
+	if p.state != nil && p.room.active && cfg.ShowPlaybackStatus && bodyContentEnd >= 2 {
+		roomHeading = bodyTop + bodyTextOffset - 1
+	}
 	coverTop := bodyTop + (bodyEnd-coverRows)/2
+	// Use a spare footer row without moving the buttons or the progress bar.
+	hintRow, hintText, hintCenter := -1, "", 0
+	if (p.controlHint != "" || p.lyricButtonHovered) && !a.HasPopup() {
+		if controlsLine >= 0 {
+			buttonRow := height - (len(lines) - controlsLine)
+			hintRow = buttonRow - 1
+			if buttonRow <= bodyTop+stageEnd && progressLine > controlsLine+1 {
+				hintRow = buttonRow + 1
+			}
+		}
+		if p.controlHint != "" {
+			button := p.controlButtons[p.controlHover]
+			hintText = p.controlHint
+			hintCenter = (width-ansi.StringWidth(controlBar))/2 + button.x + button.width/2
+		}
+	}
 	p.buttonY = -1
 	p.lyricRows = p.lyricRows[:0]
 	if lyricStart < 0 {
@@ -728,6 +777,13 @@ func (p *Page) View(a *model.App) string {
 		} else if row >= footerTop && row < height {
 			i = stageEnd + row - footerTop
 		}
+		if roomHeading >= 0 {
+			if row == roomHeading {
+				i = 0
+			} else if i == 0 {
+				i = -1
+			}
+		}
 		lyricRow := -1
 		lineTarget := time.Duration(-1)
 		buttonWidth := 0
@@ -741,7 +797,7 @@ func (p *Page) View(a *model.App) string {
 			}
 			line = playbackLineReplacer.Replace(lines[i])
 			lyricRow = i - lyricStart
-			if lyricRow >= 0 && lyricRow < len(p.lyricTargets) && lyricRow < p.lyrics.lyricLines {
+			if lyricStart >= 0 && lyricRow >= 0 && lyricRow < len(p.lyricTargets) && lyricRow < p.lyrics.lyricLines {
 				lineTarget = p.lyricTargets[lyricRow]
 			}
 			buttonText := ""
@@ -764,14 +820,11 @@ func (p *Page) View(a *model.App) string {
 				buttonText, buttonWidth = "", 0
 			}
 			line += buttonText
-			if i == controlsLine {
-				p.buttonY = row
-			}
 		}
 		lineWidth := ansi.StringWidth(line)
 		textCells := lineWidth - buttonWidth
 		left := max(0, (width-textCells)/2)
-		if row >= bodyTop && row < bodyTop+bodyEnd && coverCols > 0 {
+		if (row == roomHeading || row >= bodyTop && row < bodyTop+bodyEnd) && coverCols > 0 {
 			left = groupLeft + coverCols + 4 + (lyricRegionWidth-textCells)/2
 		}
 		lyricLeft := 0
@@ -787,6 +840,15 @@ func (p *Page) View(a *model.App) string {
 			lineWidth += prefixWidth
 		}
 		if lineTarget >= 0 && lyricRow >= 0 && textCells > 0 && strings.TrimSpace(ansi.Strip(line)) != "" {
+			if buttonWidth > 0 && p.lyricButtonHovered && !a.HasPopup() {
+				const hint = "从这句播放"
+				if width-left-lineWidth > ansi.StringWidth(hint) {
+					line += " " + ss.Muted.Render(hint)
+					lineWidth += 1 + ansi.StringWidth(hint)
+				} else if row != hintRow {
+					hintText, hintCenter = hint, left+lineWidth-buttonWidth/2
+				}
+			}
 			p.lyricRows = append(p.lyricRows, playbackLyricRow{
 				row:         lyricRow,
 				y:           row,
@@ -796,6 +858,16 @@ func (p *Page) View(a *model.App) string {
 				buttonWidth: buttonWidth,
 				target:      lineTarget,
 			})
+		}
+		if i == controlsLine && controlsLine >= 0 {
+			p.buttonY = row
+			for j, button := range p.controlButtons {
+				if button.width > 0 {
+					p.controlButtons[j].x += left
+				}
+			}
+			close := p.controlButtons[controlClose]
+			p.buttonX, p.buttonWidth = close.x, close.width
 		}
 		if i == progressLine && progressLine >= 0 && p.progressBar.width > 0 {
 			p.progressBar.x, p.progressBar.y = left, row
@@ -809,6 +881,15 @@ func (p *Page) View(a *model.App) string {
 				p.progressChapters = p.deps.Chapters(song)
 				line = chapterbar.Markers(line, p.progressBar.width, song.Duration, p.progressChapters, p.progressHover, p.playbackLocked())
 			}
+		}
+		if row == hintRow && hintText != "" {
+			start := 0
+			if row >= coverTop && row < coverTop+coverRows {
+				start = lyricLeft
+			}
+			line = ss.Muted.Render(ansi.Truncate(hintText, width-start, ""))
+			lineWidth = ansi.StringWidth(line)
+			left = max(start, min(hintCenter-lineWidth/2, width-lineWidth))
 		}
 		if breathing && row >= coverTop && row < coverTop+coverRows {
 			writeSpaces(&frame, groupLeft)
@@ -835,7 +916,7 @@ func (p *Page) View(a *model.App) string {
 		p.progressHover = -1
 	}
 	if p.progressHover >= 0 && !a.HasPopup() {
-		preview := chapterbar.Preview(p.progressBar.width, p.progressDuration, p.progressChapters, p.progressHover, p.playbackLocked())
+		preview := chapterbar.Preview(p.progressBar.width, p.progressDuration, p.progressChapters, p.progressHover, p.playbackLocked(), symbol.Get(symbol.Dot))
 		view = chapterbar.Overlay(view, preview, p.progressBar.x+p.progressHover, p.progressBar.y-1, width, height)
 	}
 	if coverCols > 0 {
@@ -872,6 +953,25 @@ func playbackText(text string) string {
 		}
 		return r
 	}, ansi.Strip(text)))
+}
+
+func playbackSeparator() string {
+	return style.CurrentStyleSet().Muted.Render(" " + symbol.Get(symbol.Dot) + " ")
+}
+
+// SongLine renders the available, single-line track metadata in playback colors.
+func SongLine(title, artist, album string) string {
+	colors := configs.GetCurrentAppColors()
+	ss := style.CurrentStyleSet()
+	separator := playbackSeparator()
+	line := lipgloss.NewStyle().Foreground(configs.SafeGetForegroundColor(colors.PlaybarSong, util.GetPrimaryColor())).Bold(true).Render(playbackMetadataText(symbol.Song, title))
+	if artist != "" {
+		line += separator + lipgloss.NewStyle().Foreground(configs.SafeGetForeground(colors.PlaybarArtist, configs.PlaybarArtistColor)).Render(playbackMetadataText(symbol.Artist, artist))
+	}
+	if album != "" {
+		line += separator + ss.Muted.Render(playbackMetadataText(symbol.Album, album))
+	}
+	return line
 }
 
 func playbackMetadataText(key symbol.Key, text string) string {
@@ -1010,36 +1110,70 @@ func (p *Page) spectrumLines(width, height int) []string {
 }
 
 func (p *Page) progressLine(width int) string {
-	passed := max(time.Duration(0), p.passedTime())
 	song := p.state.CurSong()
-	duration := song.Duration
+	line, barWidth := p.progress.Render(width, song.Id, p.passedTime(), song.Duration, p.accentStyle(), p.deps.Visualizer.Ramp)
+	p.progressBar.width = barWidth
+	return line
+}
+
+// Render returns the formatted line and the width of the seekable track alone.
+func (p *ProgressLine) Render(width int, songID int64, passed, duration time.Duration, accent lipgloss.Style, ramp func(int) []color.Color) (string, int) {
+	passed = max(time.Duration(0), passed)
 	clock := func(d time.Duration) string {
 		seconds := int64(d / time.Second)
 		return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 	}
 	if duration <= 0 {
-		return p.accentStyle().Render(clock(passed) + " / 直播")
+		return accent.Render(clock(passed) + " / 直播"), 0
 	}
 	passed = min(passed, duration)
 	times := clock(passed) + " / " + clock(duration)
 	barWidth := width - ansi.StringWidth(times) - 1
 	if barWidth < 4 {
-		return p.accentStyle().Render(times)
+		return accent.Render(times), 0
 	}
-	p.progressBar.width = barWidth
 	filled := int(float64(barWidth) * float64(passed) / float64(duration))
-	cache := playbackProgressCache{
-		songID: song.Id, duration: duration, second: int64(passed / time.Second), filled: filled,
-		width: width, styleGen: style.StyleGeneration(), accent: playback.RGBA(p.accentColor()),
+	cache := ProgressLine{
+		mutedDots: p.mutedDots, songID: songID, duration: duration, second: int64(passed / time.Second), filled: filled,
+		width: width, styleGen: style.StyleGeneration(), accent: playback.RGBA(accent.GetForeground()),
 	}
-	if p.progress.valid && p.progress.songID == cache.songID && p.progress.duration == cache.duration &&
-		p.progress.second == cache.second && p.progress.filled == cache.filled && p.progress.width == cache.width &&
-		p.progress.styleGen == cache.styleGen && p.progress.accent == cache.accent {
-		return p.progress.text
+	if p.valid && p.songID == cache.songID && p.duration == cache.duration &&
+		p.second == cache.second && p.filled == cache.filled && p.width == cache.width &&
+		p.styleGen == cache.styleGen && p.accent == cache.accent {
+		return p.text, barWidth
 	}
 	options := configs.AppConfig.Theme.Progress.ToModel()
-	cache.text = model.Progress(&options, barWidth, filled, p.deps.Visualizer.Ramp(barWidth)) + " " + p.accentStyle().Render(times)
+	bar := model.Progress(&options, barWidth, filled, ramp(barWidth))
+	if p.mutedDots && strings.ContainsAny(bar, "·•") {
+		bar = muteProgressDots(bar)
+	}
+	cache.text = bar + " " + accent.Render(times)
 	cache.valid = true
-	p.progress = cache
-	return cache.text
+	*p = cache
+	return cache.text, barWidth
+}
+
+// Group adjacent track dots so a long empty bar needs only one color span.
+func muteProgressDots(bar string) string {
+	ss := style.CurrentStyleSet()
+	dot := symbol.Get(symbol.Dot)
+	var out strings.Builder
+	out.Grow(len(bar))
+	for {
+		start := strings.IndexAny(bar, "·•")
+		if start < 0 {
+			out.WriteString(bar)
+			return out.String()
+		}
+		out.WriteString(bar[:start])
+		track := bar[start:]
+		bar = strings.TrimLeft(track, "·•")
+		dots := strings.ReplaceAll(track[:len(track)-len(bar)], "·", dot)
+		out.WriteString(ss.Muted.Render(dots))
+		// A custom edge glyph can follow the dots in the same empty-track span.
+		if end := strings.IndexAny(bar, "·•\x1b"); end > 0 {
+			out.WriteString(ss.ProgressEmpty.Render(bar[:end]))
+			bar = bar[end:]
+		}
+	}
 }

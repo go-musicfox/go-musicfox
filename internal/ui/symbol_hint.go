@@ -79,6 +79,10 @@ func (n *Netease) nerdFontHintSpec() model.NotificationSpec {
 		}
 		spec.OnAction = func(result model.NotificationActionResult) {
 			if result.ActionID == nerdFontHintOpenID {
+				if n.match != nil {
+					n.match.afterClose = func() { showSymbolCheckPopup(n) }
+					return
+				}
 				showSymbolCheckPopup(n)
 			}
 		}

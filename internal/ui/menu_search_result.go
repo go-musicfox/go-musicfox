@@ -21,6 +21,7 @@ type SearchResultMenu struct {
 	searchType SearchType
 	keyword    string
 	result     any
+	room       *TogetherRoomPage
 	hasMore    bool
 }
 
@@ -50,6 +51,9 @@ func (m *SearchResultMenu) IsSearchable() bool {
 
 func (m *SearchResultMenu) BeforeBackMenuHook() model.Hook {
 	return func(main *model.Main) (bool, model.Page) {
+		if m.room != nil {
+			return true, m.room.returnPage()
+		}
 		if m.netease.search.wordsInput.Value() != "" {
 			m.netease.search.wordsInput.SetValue("")
 		}
@@ -157,6 +161,10 @@ func (m *SearchResultMenu) BottomOutHook() model.Hook {
 
 func (m *SearchResultMenu) BeforeEnterMenuHook() model.Hook {
 	return func(main *model.Main) (bool, model.Page) {
+		if m.room != nil {
+			m.convertMenus()
+			return true, nil
+		}
 		if m.netease.search.wordsInput.Value() == "" {
 			// 显示搜索页面
 			page, _ := m.netease.ToSearchPage(m.searchType)

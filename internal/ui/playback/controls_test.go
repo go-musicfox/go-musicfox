@@ -261,8 +261,8 @@ func TestPlaybackSeekControlsRequireSeekableTimeline(t *testing.T) {
 	p.deps.PlaybackLocked = func() bool { return true }
 	p.View(a)
 	for _, index := range []int{controlSeekBackward, controlSeekForward} {
-		if p.controlButtons[index].width == 0 {
-			t.Fatalf("locked room hid control %d, want muted control", index)
+		if p.controlButtons[index].width != 0 {
+			t.Fatalf("locked room retained seek control %d", index)
 		}
 	}
 }

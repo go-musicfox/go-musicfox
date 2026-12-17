@@ -133,7 +133,7 @@ go-musicfox 是基于 Go 和 bubbletea 的网易云音乐 TUI 客户端，支持
 
 核心结构包含：login、search、player、lyricService、trackManager 等组件。
 
-独立播放页 `internal/ui/playback/` 在播放且主菜单闲置时展示歌曲信息、播放状态、封面、进度、歌词与频谱；宿主适配与闲置切换集中在 `internal/ui/playback.go`，通过页面依赖接口连接播放器、歌词与共享渲染器。`internal/playback` 提供不依赖终端的封面取色、颜色计算和音频能量算法。`[main.playbackPage]` 控制启用、等待时间与组件可见性，渲染复用主界面样式但不受其显示开关影响。
+独立播放页 `internal/ui/playback/` 在播放且主菜单或一起听房间详情页闲置时展示歌曲信息、播放状态、封面、进度、歌词与频谱；宿主适配与闲置切换集中在 `internal/ui/playback.go`，通过页面依赖接口连接播放器、歌词与共享渲染器。`internal/playback` 提供不依赖终端的封面取色、颜色计算和音频能量算法。`[main.playbackPage]` 控制启用、等待时间与组件可见性，渲染复用主界面样式但不受其显示开关影响。
 
 播放页还支持默认开启、独立配置的封面取色、歌词舞台与能量呼吸，局部配色不改变全局主题，歌词舞台遵循歌词可见性，能量呼吸遵循封面可见性及音频能力；能量呼吸提供 `ripple`（扩散涟漪）、`spectrum`（按角度铺开最近 8 帧频带的径向频谱）与 `pulse`（低频瞬态驱动的冲击波）三种样式，由 `main.playbackPage.energyEffect` 选择；`energyCentroid`、`energyStereo`、`rippleTrail` 分别控制频谱质心配色、立体声分侧与 ripple 样式的子帧拖尾；播放页与能量呼吸均沿用 `main.frameRate` 刷新；暂停时停止自行刷新，由暂停/恢复消息驱动重绘。暂停时保留封面、歌词与进度，能量呼吸静止，不删除或重传已显示的封面。
 
@@ -141,9 +141,9 @@ go-musicfox 是基于 Go 和 bubbletea 的网易云音乐 TUI 客户端，支持
 
 播放页进度条支持点击定位，比例与秒粒度沿用主菜单，暂停时定位后继续播放；未知时长与多人房同步状态不允许本地定位。
 
-`internal/ui/playback.go` 在主菜单记录键鼠活动，经消息扩展切换页面，不打断表单或弹窗。`openPlaybackPage`（默认 `Ctrl+P`）可在播放或暂停时手动打开；`main.playbackPage.idleSeconds <= 0` 仅禁用自动进入，`enable = false` 禁用整个播放页。播放、暂停及切歌过渡时均留在播放页，中断播放时返回原菜单；`Esc` 或「收起」返回原菜单并重置闲置等待，`q` / `Q` / `Ctrl+C` 直接退出程序。
+`internal/ui/playback.go` 统一记录主菜单和一起听房间详情页的键鼠活动，分别通过菜单消息与房间刷新消息自动切换播放页，不打断表单或弹窗。`openPlaybackPage`（默认 `Ctrl+P`）可在播放或暂停时手动打开；`main.playbackPage.idleSeconds <= 0` 仅禁用自动进入，`enable = false` 禁用整个播放页。播放、暂停及切歌过渡时均留在播放页，中断播放时返回原页面；`Esc` 或「收起」返回原页面并重置闲置等待，`q` / `Q` / `Ctrl+C` 直接退出程序。
 
-播放页在进度条上方以一空行分隔提供喜欢（心形）、上一曲、快退、暂停 / 继续、快进、下一曲、收起图标按钮，读取 `favorite`、`previous`、`seekBackward`、`pause` / `play`、`seekForward`、`next`、`close` 语义符号并适配三字符集；快退 / 快进按钮每次定位 5 秒，按住 Shift 时改用 `seekBackwardLong` / `seekForwardLong` 图标并定位 10 秒，多人房限制与键盘快进快退一致；直播流或未知时长不显示快退 / 快进按钮。未喜欢心形与其他按钮使用相同默认色，已喜欢使用主题喜欢色，悬停与焦点使用统一控件样式，点击添加或取消喜欢，未登录时提示登录。`Tab` / `Shift+Tab` 循环聚焦（首次聚焦收起），`Enter` 激活焦点按钮。播放控制复用主页面的 `configs.EffectiveKeybindings`，优先于按钮焦点，空格不会激活焦点按钮；自定义播放绑定同样生效。上一曲、下一曲、暂停 / 播放、快退 / 快进与喜欢的按钮回显由播放器业务操作驱动，覆盖键鼠、系统媒体键、远程控制与自动切歌，各按钮独立短暂高亮；播放引擎的外部暂停 / 恢复同样回显，进入页面不重放历史操作。`OpPlayOrToggle` 与 `OpToggle` 均作用于当前播放曲，不依赖背后菜单的选中项；多人房中禁止本地播放、切歌、快进快退与模式切换，音量控制和收起仍可用。
+播放页在进度条上方以一空行分隔提供喜欢（心形）、上一曲、快退、暂停 / 继续、快进、下一曲、收起图标按钮，读取 `favorite`、`previous`、`seekBackward`、`pause` / `play`、`seekForward`、`next`、`close` 语义符号并适配三字符集；快退 / 快进按钮每次定位 5 秒，按住 Ctrl 时改用 `seekBackwardLong` / `seekForwardLong` 图标并定位 10 秒，多人房限制与键盘快进快退一致；直播流或未知时长不显示快退 / 快进按钮。未喜欢心形与其他按钮使用相同默认色，已喜欢使用主题喜欢色，悬停与焦点使用统一控件样式，点击添加或取消喜欢，未登录时提示登录。`Tab` / `Shift+Tab` 循环聚焦（首次聚焦收起），`Enter` 激活焦点按钮。播放控制复用主页面的 `configs.EffectiveKeybindings`，优先于按钮焦点，空格不会激活焦点按钮；自定义播放绑定同样生效。上一曲、下一曲、暂停 / 播放、快退 / 快进与喜欢的按钮回显由播放器业务操作驱动，覆盖键鼠、系统媒体键、远程控制与自动切歌，各按钮独立短暂高亮；播放引擎的外部暂停 / 恢复同样回显，进入页面不重放历史操作。`OpPlayOrToggle` 与 `OpToggle` 均作用于当前播放曲，不依赖背后菜单的选中项；多人房中禁止本地播放、切歌、快进快退与模式切换，音量控制和收起仍可用。
 歌曲喜欢能力由 `structs.Song.CanLike()` 统一判定；播客节目不显示主界面与播放页心形按钮，也不调用歌曲喜欢接口。节目资源点赞与播客订阅是独立操作。
 
 ### 核心接口
@@ -180,7 +180,7 @@ type Player interface {
 | DLNA | 跨平台 | 设备投送 |
 | MPV | 跨平台 | IPC 控制；自然结束时暂停并保留播放计时供切歌上报 |
 | MPD | Linux | 远程服务器 |
-| AVFoundation | macOS | 原生集成 |
+|AVFoundation|macOS|起播期间为 `types.Buffering`，原生播放时钟推进后进入 `types.Playing`；远程歌曲通过 `player.SourceRetryPlayer` 重新解析失效音源，房间结束后不再重试|
 | MediaPlayer | Windows | WinRT API |
 
 ### 事件处理
@@ -196,8 +196,12 @@ type Player interface {
 - **播放列表**：列表循环/顺序/单曲循环/随机/无限随机/智能心动模式。随机序由 `internal/playlist` 维护，队列不变时前后切歌在随机序内移动。心动模式可在任意菜单按 `P` 启动，起始歌曲按「我喜欢的音乐」歌单选中项、正在播放的已喜欢歌曲、账号喜欢歌曲 ID 缓存随机选的优先级选取（缓存为空时刷新接口）；仅当起始歌曲正在播放时保留进度并仅替换队列，非播放状态回退为随机喜欢歌曲；未登录时进入登录页并在登录后继续。心动队列耗尽后自动追加下一批推荐并续播，手动切歌同样支持续接。
 - **曲风浏览**：一级菜单「曲风」按两级标签浏览歌曲/歌单/歌手，接口封装在 `internal/netease/style.go`；「曲风推荐」读取账号曲风日推，右键「设置曲风偏好」进入 `StylePreferencePage`（Tabs + `huh.MultiSelect`），通过 `RecommendCategory*`（weapi）保存，未登录不展示配置入口。
 - **榜单**：一级菜单「排行榜」通过 `internal/netease/rank.go` 读取新版分类榜单并兼容旧列表。详情复用 `PlaylistDetailMenu`，按榜单有序歌曲 ID 快照分批浏览；开始播放或整榜入队前补齐快照，保留歌单评论与播放操作。普通歌单不使用榜单分页。
-- **一起听**：一级菜单「一起听」支持创建双人房/多人房、分享链接或 `roomId inviterId [multi]` 加入、从剪贴板加入、退出与重启恢复。`internal/together` 封装双人房间（`sync/playlist`）与多人房间（`multi/match`）API；房间状态由 HTTP 轮询与心跳维护，不建立长连接。双人房双向同步播放列表与指令，多人房按 `status` 与 `nextSongs` 跟随播放，禁用本地播放控制和队列修改，保留音量、浏览与收藏，退出后恢复控制。播放控制通过 `together.Player` 与 `internal/ui.Player` 对接；关闭应用时结束房间并停止心跳。
-- **一起听房间状态**：输入邀请或从剪贴板加入成功后进入 `TogetherRoomMenu`，查看房间、成员、歌曲与进度，提供复制邀请、刷新、退出；多人房额外提供「想切歌」、推歌搜索入口与 `TogetherQueueMenu` 待播列表，歌曲操作菜单可推歌。待播按推荐业务 ID 分页并保留同歌不同推荐，支持顶歌与经归属校验、确认后的删除本人待播推荐。状态栏以房间类型图标（`togetherDouble` / `togetherMulti`）与人数打开详情；多人房播放栏显示「房间同步·只读」及禁用弱色。邀请支持 `share`/`multishare` 与 `163cn.tv`/`url.cn` 短链。
+- **一起听**：一级菜单「一起听」支持创建双人房/多人房、分享链接或 `roomId inviterId [multi]` 加入、从剪贴板加入、退出与重启恢复。`internal/together` 封装双人房间（`sync/playlist`）与多人房间（`multi/match`）API；房间状态由 HTTP 轮询与心跳维护。双人房双向同步播放列表与指令，多人房按 `status` 与 `nextSongs` 跟随播放，禁用本地播放控制和队列修改，保留音量、浏览与收藏，退出后恢复控制。播放控制通过 `together.Player` 与 `internal/ui.Player` 对接；关闭应用时结束房间并停止心跳。
+- **历史房间**：「一起听」→「历史房间」按游标读取账号记录，可滚动的详情弹窗区分个人参与报告与房间歌曲，遵循匿名和会员可见范围。`internal/together` 校验账号与房间状态，凭对应邀请加入原房间，或确认后创建新房再次邀请。
+- **一起听匹配**：选中歌曲（`m` / 右键）、当前歌曲（`M`）及「一起听」菜单可选择双人或多人匹配。`internal/together` 按账号隔离请求，`internal/together/mini` 仅在匹配期间接收对应房型的通知；等待弹窗支持取消，保留本地播放。双人匹配经确认与成功通知、多人匹配经房间快照确认后，由 UI 线程校验会话并交给 `together.Manager`，复用对应房型的详情与播放同步。
+- **一起听房间详情**：创建、加入、匹配、状态栏与播放页均进入 `internal/ui/together_room_page.go` 的 `TogetherRoomPage`。详情读取 `Manager.Snapshot()` 展示播放进度、成员与角色，支持复制邀请、刷新和确认退出；双人房可共享控制，多人房提供切歌请求、推歌搜索与页内待播操作。邀请支持 `share`/`multishare` 与 `163cn.tv`/`url.cn` 短链。
+- **房间播放与待播**：状态栏与播放页用 `Manager.RoomSummary()` 读取缓存的房型、人数及推荐标识。播放页用房型图标打开详情，双人房保留播放控制，多人房以「想切歌」图标（`togetherSkip`）发起请求，收起、喜欢和音量可用。播放页图标按钮按当前操作显示悬停文字。`TogetherRoomPage` 的待播区按游标自动加载全部页面，按推荐业务 ID 去重并保留同歌不同推荐，支持顶歌与经归属校验、确认后的删除本人推荐。
+- **多人房聊天**：`internal/together.ChatSession` 按账号及房间会话隔离历史轮询、游标分页、发送回显、未读与草稿。`TogetherRoomPage` 内的聊天视图支持输入、历史浏览和消息操作，不触发闲置切换。播放页 `roomChat` 图标显示未读数，直接打开聊天。无有效聊天室 ID 的房间及双人房不提供该入口。
 - **播客/广播**：一级菜单「播客/广播」提供广播电台、DIFM、播客推荐、分类、搜索与「我的播客收藏」；账号订阅使用 `DjSub` / `DjSublist`。节目复用 `DjRadioDetailMenu`，默认按发布时间倒序并显示短日期、节目封面；按 `DjRadioEpisodeId` 查看节目评论。「节目章节」由官方 `programDesc` 时间戳驱动，点击或 Enter 定位当前节目，暂停时恢复，多人房禁止本地定位；页面位于 `internal/ui/podcast_chapters_page.go`。接口位于 `internal/netease/{broadcast,podcast}.go`；直播流与 DIFM 曲目经 `structs.Song.DirectURL` 直链解析，直播流需要支持 HLS 的播放引擎。
   主界面与播放页的进度条共享 `internal/ui/chapterbar` 章节标记与悬停预览，分隔符仅在指针悬停进度条时显示，官方章节按当前节目异步加载；普通歌曲以 `/api/song/chorus` 的副歌区间显示单个「副歌」标记，因仅有点位数据不提供悬停提示，点击定位到副歌起点；边界点击定位章节开头，其余位置保留精确定位，未知时长与多人房禁止本地跳转。
 - **自定义 RSS 播客**：一级菜单「播客/广播」的「RSS 订阅」与「我的收藏」的「RSS 播客」共用订阅列表，支持添加、异步刷新、删除 RSS 2.0 / iTunes 与 Atom feed；`internal/rss` 负责抓取、解析、条件请求与内存缓存，订阅列表存于 `config.toml` 的 `[rss].subscriptions`。`structs.Song.RSS` 持久化 feed URL、GUID、单集页面、格式及可选的文本/章节元数据，`track.Manager` 播放时按 GUID 重新解析 enclosure。`internal/rss` 同时解析 `podcast:transcript`、`podcast:chapters` 与 Podlove 内嵌章节，单集操作菜单按需异步加载文本或章节。`internal/audioformat` 按播放引擎判定格式，单集列表标记不支持项，播放时通过 `notify.Notify` 同时触发应用内 toast 与桌面通知。

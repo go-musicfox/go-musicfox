@@ -46,4 +46,5 @@ const (
 	Paused
 	Stopped
 	Interrupted
+	Buffering
 )

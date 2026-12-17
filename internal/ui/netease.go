@@ -51,8 +51,9 @@ type Netease struct {
 	lastfm *lastfm.Client
 
 	*model.App
-	login  *LoginPage
-	search *SearchPage
+	program *tea.Program
+	login   *LoginPage
+	search  *SearchPage
 
 	lyricService *lyric.Service
 
@@ -65,6 +66,7 @@ type Netease struct {
 
 	player       *Player
 	together     *togetherpkg.Manager
+	match        *togetherMatch
 	shareSvc     *composer.ShareService
 	trackManager *track.Manager
 	rssClient    *rss.Client
@@ -132,10 +134,14 @@ func NewNetease(app *model.App) *Netease {
 	return n
 }
 
-// WindowTitleProgramOption lets the title controller queue OSC 2 updates
-// through the bubbletea program created by foxful-cli.
-func (n *Netease) WindowTitleProgramOption() tea.ProgramOption {
-	return n.windowTitle.programOption()
+// ProgramOption captures the program before Init starts any background work.
+func (n *Netease) ProgramOption() tea.ProgramOption {
+	return func(p *tea.Program) {
+		n.program = p
+		if n.together != nil {
+			n.together.SetChatNotifier(func() { go p.Send(roomChatChanged{}) })
+		}
+	}
 }
 
 // Run starts the TUI and restores the terminal window title when it exits.
@@ -581,11 +587,8 @@ func (n *Netease) InitHook(_ *model.App) {
 						slog.Debug("changelog: persisted seen version", "version", types.AppVersion)
 					}
 				}
-				app := n.App
-				slog.Debug("changelog: scheduling AfterFunc", "hasApp", app != nil)
 				time.AfterFunc(max(configs.AppConfig.Startup.ToModel().LoadingDuration, time.Second)-750*time.Millisecond, func() {
-					slog.Debug("changelog: AfterFunc triggered, showing popup")
-					showChangelogPopup(app)
+					n.program.Send(showChangelogMsg{})
 				})
 			}
 		}
@@ -768,6 +771,9 @@ func (n *Netease) LoginCallback() error {
 	if err != nil {
 		return errors.WithMessagef(err, "parse user err, code: %f, resp: %s", code, string(resp))
 	}
+	if n.together != nil && n.userID() != 0 && n.userID() != user.UserId {
+		n.together.Close()
+	}
 	n.user = &user
 	n.trackManager.SetCloudUserID(user.UserId)
 
@@ -799,6 +805,8 @@ func (n *Netease) LoginCallback() error {
 
 	return nil
 }
+
+type showChangelogMsg struct{}
 
 // showChangelogPopup reads the embedded CHANGELOG.md and displays it as a markdown popup.
 func showChangelogPopup(app *model.App) {

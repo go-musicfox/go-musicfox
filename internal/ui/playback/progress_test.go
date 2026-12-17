@@ -31,6 +31,22 @@ func setPlaybackTestProgress() {
 	}
 }
 
+func TestPlaybackProgressMutedDotsPreserveEdgesAndSongText(t *testing.T) {
+	app, p, state := newPlaybackPageTest(t)
+	activatePageTestSymbols(t, nil)
+	state.song.Name = "A·B"
+	configs.AppConfig.Theme.Progress.EmptyCharWhenLast = "]"
+	for _, passed := range []time.Duration{0, time.Minute} {
+		state.passed = passed
+		view := p.View(app)
+		line := strings.Split(view, "\n")[p.progressBar.y]
+		if !strings.Contains(ansi.Strip(view), "A·B") || !strings.Contains(ansi.Strip(line), "•••]") {
+			t.Fatalf("unexpected song text or progress track:\n%s", view)
+		}
+		assertMutedPlaybackDots(t, line)
+	}
+}
+
 func TestPlaybackProgressClickUsesRenderedCoordinates(t *testing.T) {
 	a, p, _ := newPlaybackPageTest(t)
 	setPlaybackTestProgress()

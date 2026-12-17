@@ -36,6 +36,7 @@ func (id *roomIDJSON) UnmarshalJSON(body []byte) error {
 type multiAPI struct {
 	request    func(string, map[string]string) (float64, []byte)
 	checkToken func() string
+	matchHTTP  *matchHTTP
 }
 
 func (api multiAPI) call(path string, data map[string]string) (float64, []byte) {
@@ -120,7 +121,7 @@ func (api multiAPI) waiting(roomID, cursor string) (RoomQueuePage, string, _stru
 	pagination, _ := json.Marshal(struct {
 		Size   int    `json:"size"`
 		Cursor string `json:"cursor"`
-	}{20, cursor})
+	}{50, cursor})
 	code, body := api.call("/api/listen/together/multi/match/wait/song/list", map[string]string{
 		"roomId": roomID, "page": string(pagination),
 	})
@@ -389,7 +390,9 @@ func (m *Manager) WaitingSongs(cursor string) (RoomQueuePage, _struct.ResCode) {
 	if !ok {
 		return RoomQueuePage{}, _struct.UnknownError
 	}
+	m.requestMu.Lock()
 	page, _, code := m.multi.waiting(snapshot.RoomID, cursor)
+	m.requestMu.Unlock()
 	if code != _struct.Success {
 		return page, code
 	}

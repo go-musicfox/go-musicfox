@@ -84,7 +84,7 @@ func clean(text string) string {
 }
 
 // Preview describes the cue under the pointer and its absolute playback time.
-func Preview(width int, duration time.Duration, chapters []structs.PodcastChapter, offset int, locked bool) string {
+func Preview(width int, duration time.Duration, chapters []structs.PodcastChapter, offset int, locked bool, separator string) string {
 	if width <= 0 || offset < 0 || offset >= width || duration < time.Second || len(chapters) == 0 {
 		return ""
 	}
@@ -115,11 +115,12 @@ func Preview(width int, duration time.Duration, chapters []structs.PodcastChapte
 	if !valid {
 		return ""
 	}
-	prefix := clock(position) + " · "
+	gap := " " + separator + " "
+	prefix := clock(position) + gap
 	if locked {
-		prefix = "只读 · " + prefix
+		prefix = "只读" + gap + prefix
 	}
-	suffix := " · " + clock(start) + "–" + clock(end)
+	suffix := gap + clock(start) + "–" + clock(end)
 	titleWidth := width - ansi.StringWidth(prefix) - ansi.StringWidth(suffix)
 	text := prefix + title
 	if titleWidth >= 4 {

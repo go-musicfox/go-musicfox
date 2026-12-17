@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/anhoder/foxful-cli/model"
 )
 
 func TestTogetherClipboardJoinOpensRoomDetails(t *testing.T) {
@@ -20,13 +18,7 @@ func TestTogetherClipboardJoinOpensRoomDetails(t *testing.T) {
 	menu := NewTogetherMenu(newBaseMenu(n))
 	menu.buildMenus()
 	next, cmd := menu.Action(app, 3)
-	if next != app.MustMain() || cmd == nil {
-		t.Fatalf("clipboard join returned page=%T cmd=%v, want main page and render tick", next, cmd)
-	}
-	if _, ok := app.MustMain().CurMenu().(*TogetherRoomMenu); !ok {
-		t.Fatalf("clipboard join opened %T, want room details", app.MustMain().CurMenu())
-	}
-	if got := app.MustMain().MenuTitle().Title; got != model.T(MsgTogetherTitle) {
-		t.Fatalf("room title = %q", got)
+	if room, ok := next.(*TogetherRoomPage); !ok || room.roomID != "ui_room" || cmd == nil {
+		t.Fatalf("clipboard join returned page=%T cmd=%v, want room details", next, cmd)
 	}
 }
