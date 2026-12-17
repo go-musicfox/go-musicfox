@@ -85,8 +85,13 @@ func TestStatusBarRoomAndQueueHoverNavigation(t *testing.T) {
 				}
 				roomX = statusCellColumn(t, bar, app, room.text())
 				app.MustMain().Update(tea.MouseClickMsg(tea.Mouse{X: roomX, Y: y, Button: tea.MouseLeft}), app)
-				if _, ok := app.MustMain().CurMenu().(*TogetherRoomMenu); !ok {
-					t.Fatalf("room click opened %T", app.MustMain().CurMenu())
+				app.Update(app.MustMain().Msg())
+				if _, ok := app.CurPage().(*TogetherRoomPage); !ok {
+					t.Fatalf("room click opened %T", app.CurPage())
+				}
+				app.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				if _, ok := app.MustMain().CurMenu().(*CurPlaylist); !ok || app.CurPage() != app.MustMain() {
+					t.Fatal("return from room did not preserve the playlist menu")
 				}
 				// Hidden components in a narrow terminal must clear existing hover.
 				room.UpdateHover(0, 0)

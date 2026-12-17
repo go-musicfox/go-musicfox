@@ -33,9 +33,18 @@ type Manager struct {
 	loadSongs func([]int64) ([]structs.Song, _struct.ResCode)
 	player    Player
 	multi     multiAPI
+	// Room operations share an SDK that reassigns its cookie jar on each request.
 	requestMu sync.Mutex
 
+	// Serialize room transitions, not the background wait for a match.
+	lifecycle sync.Mutex
+	multiSync sync.Mutex
+
 	mu            sync.Mutex
+	match         *Match
+	chat          *ChatSession
+	chatAPI       multiAPI
+	chatNotify    func()
 	room          Room
 	snapshot      RoomSnapshot
 	kind          RoomKind
@@ -65,8 +74,30 @@ func New(player Player) *Manager {
 	return &Manager{player: player, loadSongs: fetchSongs}
 }
 
+// reserveRoom holds lifecycle until the caller has installed a room or a match.
+func (m *Manager) reserveRoom() bool {
+	if !m.lifecycle.TryLock() {
+		return false
+	}
+	m.mu.Lock()
+	busy := m.match != nil || m.active || m.room.RoomID != ""
+	m.mu.Unlock()
+	if busy {
+		m.lifecycle.Unlock()
+	}
+	return !busy
+}
+
 // Create creates a double or multi-person room.
 func (m *Manager) Create(userID int64, kind RoomKind) (Room, _struct.ResCode) {
+	if !m.reserveRoom() {
+		return Room{}, RoomUnavailable
+	}
+	defer m.lifecycle.Unlock()
+	return m.createRoom(userID, kind, nil)
+}
+
+func (m *Manager) createRoom(userID int64, kind RoomKind, invitees []int64) (Room, _struct.ResCode) {
 	if kind == KindMulti {
 		songID := m.player.CurSong().Id
 		if songID <= 0 {
@@ -75,27 +106,23 @@ func (m *Manager) Create(userID int64, kind RoomKind) (Room, _struct.ResCode) {
 				songID = ids[0]
 			}
 		}
-		room, snapshot, code := CreateMultiRoom(songID)
+		room, snapshot, code := createMultiRoom(songID, invitees)
 		if code != _struct.Success {
 			return Room{}, code
 		}
-		m.mu.Lock()
-		m.session++
-		m.skippedBizID = ""
-		m.room = room
-		m.snapshot = snapshot
-		m.kind = KindMulti
-		m.userID = userID
-		m.host = true
-		m.clientSeq = 1
-		m.mu.Unlock()
-		m.start()
+		if len(invitees) > 0 && room.CreatorID != userID {
+			return Room{}, RoomUnavailable
+		}
+		m.attachMulti(room, snapshot, userID, true)
 		return room, _struct.Success
 	}
 
 	room, code := CreateRoom()
 	if code != _struct.Success {
 		return Room{}, code
+	}
+	if len(invitees) > 0 && room.CreatorID != userID {
+		return Room{}, RoomUnavailable
 	}
 	room.Kind = KindDouble
 	m.mu.Lock()
@@ -116,22 +143,17 @@ func (m *Manager) Create(userID int64, kind RoomKind) (Room, _struct.ResCode) {
 
 // Join accepts an invitation and starts syncing the room.
 func (m *Manager) Join(invite Invite, userID int64) _struct.ResCode {
+	if !m.reserveRoom() {
+		return RoomUnavailable
+	}
+	defer m.lifecycle.Unlock()
 	roomID := invite.RoomID
 	if invite.Kind == KindMulti {
 		room, snapshot, code := JoinMultiRoom(invite.RoomID, invite.InviterUID)
 		if code != _struct.Success {
 			return code
 		}
-		m.mu.Lock()
-		m.session++
-		m.skippedBizID = ""
-		m.room = room
-		m.snapshot = snapshot
-		m.kind = KindMulti
-		m.userID = userID
-		m.host = room.CreatorID == userID
-		m.mu.Unlock()
-		m.start()
+		m.attachMulti(room, snapshot, userID, false)
 		return _struct.Success
 	}
 	check, checkCode := FetchRoomCheck(roomID)
@@ -150,7 +172,19 @@ func (m *Manager) Join(invite Invite, userID int64) _struct.ResCode {
 	if status, code := FetchStatus(); code == _struct.Success && status.Room.RoomID != "" {
 		room = status.Room
 	}
+	m.attachDouble(room, userID)
+	return _struct.Success
+}
+
+func (m *Manager) attachDouble(room Room, userID int64) {
 	m.mu.Lock()
+	m.attachDoubleLocked(room, userID)
+	m.mu.Unlock()
+	m.pollSync()
+	m.start()
+}
+
+func (m *Manager) attachDoubleLocked(room Room, userID int64) {
 	m.session++
 	m.skippedBizID = ""
 	m.room = room
@@ -158,29 +192,17 @@ func (m *Manager) Join(invite Invite, userID int64) _struct.ResCode {
 	m.userID = userID
 	m.host = room.CreatorID == userID
 	m.clientSeq = 1
-	m.mu.Unlock()
-
-	m.pollSync()
-	m.start()
-	return _struct.Success
 }
 
 // Resume attaches to the account's current room after a restart.
 func (m *Manager) Resume(userID int64) (Room, bool) {
+	if !m.reserveRoom() {
+		return Room{}, false
+	}
+	defer m.lifecycle.Unlock()
 	status, code := FetchStatus()
 	if code == _struct.Success && status.InRoom && status.Room.RoomID != "" {
-		status.Room.Kind = KindDouble
-		m.mu.Lock()
-		m.session++
-		m.skippedBizID = ""
-		m.room = status.Room
-		m.kind = KindDouble
-		m.userID = userID
-		m.host = status.Room.CreatorID == userID
-		m.clientSeq = 1
-		m.mu.Unlock()
-		m.pollSync()
-		m.start()
+		m.attachDouble(status.Room, userID)
 		return status.Room, true
 	}
 
@@ -188,7 +210,28 @@ func (m *Manager) Resume(userID int64) (Room, bool) {
 	if code != _struct.Success || room.RoomID == "" {
 		return Room{}, false
 	}
+	m.attachMulti(room, snapshot, userID, false)
+	return room, true
+}
+
+func (m *Manager) attachMulti(room Room, snapshot RoomSnapshot, userID int64, created bool) {
+	// The SDK has initialized the login during create/join/resume. Pin it
+	// before starting the room loop, never from a background chat request.
+	api := m.multi
+	if api.request == nil && api.matchHTTP == nil {
+		api = newMatchAPI()
+	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.attachMultiLocked(room, snapshot, userID, api)
+	if created {
+		m.host = true
+		m.clientSeq = 1
+	}
+	m.startLocked(false)
+}
+
+func (m *Manager) attachMultiLocked(room Room, snapshot RoomSnapshot, userID int64, api multiAPI) {
 	m.session++
 	m.skippedBizID = ""
 	m.room = room
@@ -196,20 +239,32 @@ func (m *Manager) Resume(userID int64) (Room, bool) {
 	m.kind = KindMulti
 	m.userID = userID
 	m.host = room.CreatorID == userID
-	m.mu.Unlock()
-	m.start()
-	return room, true
+	m.chatAPI = api
+	m.resetChatLocked()
 }
 
 // Leave ends the room and stops the heartbeat.
 func (m *Manager) Leave() _struct.ResCode {
+	m.lifecycle.Lock()
+	defer m.lifecycle.Unlock()
 	m.mu.Lock()
+	if a := m.match; a != nil {
+		a.Cancel()
+		m.mu.Unlock()
+		<-a.released
+		if a.cleanupErr != nil {
+			return _struct.UnknownError
+		}
+		return _struct.Success
+	}
 	roomID := m.room.RoomID
 	kind := m.kind
 	m.session++
 	m.skippedBizID = ""
 	m.room = Room{}
 	m.snapshot = RoomSnapshot{}
+	m.chatAPI = multiAPI{}
+	m.resetChatLocked()
 	m.mu.Unlock()
 	m.stop()
 	if roomID == "" {
@@ -217,7 +272,12 @@ func (m *Manager) Leave() _struct.ResCode {
 	}
 	var code _struct.ResCode
 	if kind == KindMulti {
+		// Also drain a manual refresh that was loading songs outside the loop.
+		m.multiSync.Lock()
+		m.requestMu.Lock()
 		code = ExitMultiRoom(roomID)
+		m.requestMu.Unlock()
+		m.multiSync.Unlock()
 	} else {
 		code = EndRoom(roomID)
 	}
@@ -249,6 +309,13 @@ func (m *Manager) Active() bool {
 	return m.active
 }
 
+// Done closes when the current room ends. Outside a room it is nil.
+func (m *Manager) Done() <-chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stopCh
+}
+
 // RoomInfo returns the current room snapshot.
 func (m *Manager) RoomInfo() (Room, bool) {
 	m.mu.Lock()
@@ -258,24 +325,21 @@ func (m *Manager) RoomInfo() (Room, bool) {
 
 func (m *Manager) start() {
 	m.mu.Lock()
-	if m.active {
-		m.mu.Unlock()
-		return
-	}
+	m.startLocked(false)
+	m.mu.Unlock()
+}
+
+func (m *Manager) startLocked(matched bool) {
 	m.active = true
-	m.lastSongID = m.player.CurSong().Id
-	m.lastState = m.player.State()
-	m.lastProgress = m.player.PassedTime()
-	m.lastPlaylist = playlistHash(m.player.Playlist())
-	if m.snapshot.RoomID == "" {
-		m.snapshot = m.buildSnapshotLocked()
+	if m.kind == KindDouble {
+		m.lastSongID = m.player.CurSong().Id
+		m.lastState = m.player.State()
+		m.lastProgress = m.player.PassedTime()
+		m.lastPlaylist = playlistHash(m.player.Playlist())
 	}
 	m.stopCh = make(chan struct{})
 	m.doneCh = make(chan struct{})
-	stop, done := m.stopCh, m.doneCh
-	m.mu.Unlock()
-
-	go m.loop(stop, done)
+	go m.loop(m.stopCh, m.doneCh, matched)
 }
 
 func (m *Manager) stop() {
@@ -292,7 +356,7 @@ func (m *Manager) stop() {
 	}
 }
 
-func (m *Manager) loop(stop <-chan struct{}, done chan<- struct{}) {
+func (m *Manager) loop(stop <-chan struct{}, done chan<- struct{}, matched bool) {
 	defer close(done)
 	poll := time.NewTicker(2 * time.Second)
 	heartbeat := time.NewTicker(5 * time.Second)
@@ -301,8 +365,11 @@ func (m *Manager) loop(stop <-chan struct{}, done chan<- struct{}) {
 	defer heartbeat.Stop()
 	defer playback.Stop()
 
+	initializing := matched && m.kind == KindDouble
 	if m.kind == KindMulti {
-		m.pollMulti()
+		m.refreshSnapshot(matched)
+	} else if initializing {
+		initializing = !m.syncDoubleMatch()
 	} else {
 		m.pollSync()
 	}
@@ -315,7 +382,9 @@ func (m *Manager) loop(stop <-chan struct{}, done chan<- struct{}) {
 			m.applyPending()
 		case <-poll.C:
 			if m.kind == KindMulti {
-				m.pollMulti()
+				m.RefreshSnapshot()
+			} else if initializing {
+				initializing = !m.syncDoubleMatch()
 			} else {
 				m.pollSync()
 				m.monitorLocal()
@@ -324,6 +393,45 @@ func (m *Manager) loop(stop <-chan struct{}, done chan<- struct{}) {
 			m.heartbeat()
 		}
 	}
+}
+
+// A matched room has a server-generated playlist, including for its creator.
+// Do not publish the local queue or wait for the other listener to press play.
+func (m *Manager) syncDoubleMatch() bool {
+	room, ok := m.RoomInfo()
+	if !ok {
+		return false
+	}
+	state, code := FetchSync(room.RoomID)
+	if code != _struct.Success {
+		slog.Debug("double match sync unavailable", "code", code)
+		return false
+	}
+	ids := state.Playlist.DisplayIDs
+	cmd := state.Command
+	target, _ := strconv.ParseInt(cmd.TargetSongID, 10, 64)
+	if target <= 0 {
+		if len(ids) == 0 {
+			slog.Debug("double match waiting for playlist")
+			return false
+		}
+		cmd.TargetSongID = strconv.FormatInt(ids[0], 10)
+	}
+	if current, ok := m.RoomInfo(); !ok || current.RoomID != room.RoomID || !m.applyPlaylist(ids) {
+		return false
+	}
+	if cmd.CommandType == "" {
+		cmd.CommandType = "PLAY"
+	}
+	if !m.applyRemote(cmd) {
+		return false
+	}
+	if state.Command.CommandType != "" {
+		m.mu.Lock()
+		m.lastServerSeq, m.commandSeen = cmd.ServerSeq, true
+		m.mu.Unlock()
+	}
+	return true
 }
 
 func (m *Manager) pollSync() {
@@ -338,7 +446,9 @@ func (m *Manager) pollSync() {
 	if code != _struct.Success {
 		return
 	}
-	m.applySync(state)
+	if room, ok := m.RoomInfo(); ok && room.RoomID == roomID {
+		m.applySync(state)
+	}
 }
 
 func (m *Manager) applySync(state SyncState) {
@@ -367,8 +477,14 @@ func (m *Manager) applyRemote(cmd PlayCommand) bool {
 	cmd.PlayStatus = strings.ToUpper(cmd.PlayStatus)
 	m.mu.Lock()
 	m.suppressUntil = time.Now().Add(3 * time.Second)
+	if m.pending != nil && cmd.TargetSongID == "" {
+		cmd.TargetSongID = m.pending.TargetSongID
+	}
 	loading := m.pending != nil && m.pending.TargetSongID == cmd.TargetSongID
 	if loading {
+		if cmd.progressMissing {
+			cmd.Progress, cmd.progressMissing = m.pending.Progress, m.pending.progressMissing
+		}
 		m.pending = &cmd
 	} else {
 		m.pending = nil
@@ -384,15 +500,23 @@ func (m *Manager) applyRemote(cmd PlayCommand) bool {
 	if target > 0 {
 		index := indexOfSong(playlist, target)
 		if index < 0 {
-			if songs, code := m.loadSongs([]int64{target}); code == _struct.Success && len(songs) > 0 {
+			if songs, code := m.loadSongs([]int64{target}); code == _struct.Success && len(songs) > 0 && songs[0].Id == target {
 				playlist = append(playlist, songs[0])
 				index = len(playlist) - 1
 			}
 		}
-		if index < 0 {
+		if index < 0 || m.leaving() {
 			return false
 		}
-		if m.player.CurSong().Id != target || m.player.PlayingSongID() != target || m.player.State() == types.Stopped || m.player.State() == types.Unknown {
+		state := m.player.State()
+		sameTrack := m.player.CurSong().Id == target && m.player.PlayingSongID() == target
+		if sameTrack && state == types.Buffering {
+			m.mu.Lock()
+			m.pending = &cmd
+			m.mu.Unlock()
+			return true
+		}
+		if !sameTrack || state == types.Stopped || state == types.Unknown || state == types.Interrupted {
 			m.player.InitSongManager(index, playlist)
 			// StartPlay only queues loading. Apply progress and pause after the
 			// audio backend has actually started the target, not the selected row.
@@ -410,7 +534,7 @@ func (m *Manager) applyRemote(cmd PlayCommand) bool {
 
 func (m *Manager) applyPending() {
 	m.mu.Lock()
-	if m.pending == nil {
+	if m.pending == nil || (m.session > 0 && m.room.RoomID == "") {
 		m.mu.Unlock()
 		return
 	}
@@ -420,7 +544,16 @@ func (m *Manager) applyPending() {
 		m.mu.Unlock()
 		return
 	}
-	if m.player.PlayingSongID() != target || m.player.State() != types.Playing {
+	if m.player.PlayingSongID() != target {
+		m.mu.Unlock()
+		return
+	}
+	state := m.player.State()
+	if state != types.Playing {
+		if state == types.Interrupted || state == types.Paused {
+			// Local interruption or pause supersedes the pending remote start.
+			m.pending = nil
+		}
 		m.mu.Unlock()
 		return
 	}
@@ -433,31 +566,31 @@ func (m *Manager) applyPending() {
 
 func (m *Manager) applyPlayback(cmd PlayCommand) {
 	progress := time.Duration(cmd.Progress) * time.Millisecond
-	// Zero is a valid seek target, including a remote restart of a track.
-	m.player.Seek(progress)
+	if cmd.progressMissing {
+		progress = m.player.PassedTime()
+	} else {
+		m.player.Seek(progress)
+	}
 	if cmd.PlayStatus == "PAUSE" || cmd.CommandType == "PAUSE" {
 		m.player.Pause()
 	} else if cmd.PlayStatus == "PLAY" || cmd.CommandType == "PLAY" || cmd.CommandType == "RESUME" {
 		m.player.Resume()
 	}
 	target, _ := strconv.ParseInt(cmd.TargetSongID, 10, 64)
-	m.rememberApplied(target, progress)
-}
-
-func (m *Manager) rememberApplied(songID int64, progress time.Duration) {
-	m.mu.Lock()
-	m.lastSongID = m.player.CurSong().Id
-	m.lastState = m.player.State()
-	m.lastProgress = progress
-	if songID > 0 {
-		m.lastSongID = songID
+	state := m.player.State()
+	slog.Debug("room playback applied", "song_id", target, "command", cmd.CommandType, "seq", cmd.ServerSeq,
+		"seek", !cmd.progressMissing, "position", progress, "state", state)
+	if target <= 0 {
+		target = m.player.CurSong().Id
 	}
+	m.mu.Lock()
+	m.lastSongID, m.lastState, m.lastProgress = target, state, progress
 	m.mu.Unlock()
 }
 
 func (m *Manager) monitorLocal() {
 	m.mu.Lock()
-	if !m.active || m.pending != nil || time.Now().Before(m.suppressUntil) {
+	if !m.active || m.pending != nil {
 		m.mu.Unlock()
 		return
 	}
@@ -465,6 +598,7 @@ func (m *Manager) monitorLocal() {
 	host := m.host
 	lastSongID, lastState, lastProgress := m.lastSongID, m.lastState, m.lastProgress
 	lastPlaylist, version := m.lastPlaylist, m.playlistVer
+	suppressed := time.Now().Before(m.suppressUntil)
 	m.mu.Unlock()
 	if roomID == "" {
 		return
@@ -472,7 +606,20 @@ func (m *Manager) monitorLocal() {
 
 	song := m.player.CurSong()
 	state := m.player.State()
+	if state == types.Buffering || state == types.Interrupted {
+		return
+	}
 	progress := m.player.PassedTime()
+	if suppressed {
+		// Sample normal playback during echo suppression. Otherwise the first
+		// unsuppressed poll mistakes four seconds of playback for a seek.
+		if song.Id == lastSongID && state == lastState && absDuration(progress-lastProgress) <= 3*time.Second {
+			m.mu.Lock()
+			m.lastProgress = progress
+			m.mu.Unlock()
+		}
+		return
+	}
 
 	var command string
 	switch {
@@ -538,17 +685,19 @@ func (m *Manager) publishPlaylist() {
 	_ = ReportPlaylist(roomID, strconv.FormatInt(userID, 10), version, ids, ids)
 }
 
-func (m *Manager) applyPlaylist(ids []int64) {
-	if len(ids) == 0 {
-		return
-	}
-	current := playlistIDs(m.player.Playlist())
-	if sameIDs(current, ids) {
-		return
+func (m *Manager) leaving() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.session > 0 && m.room.RoomID == ""
+}
+
+func (m *Manager) applyPlaylist(ids []int64) bool {
+	if len(ids) == 0 || sameIDs(playlistIDs(m.player.Playlist()), ids) {
+		return true
 	}
 	songs, code := m.loadSongs(ids)
-	if code != _struct.Success || len(songs) == 0 {
-		return
+	if code != _struct.Success || len(songs) == 0 || m.leaving() {
+		return false
 	}
 	index := indexOfSong(songs, m.player.CurSong().Id)
 	if index < 0 {
@@ -561,81 +710,146 @@ func (m *Manager) applyPlaylist(ids []int64) {
 	m.lastState = m.player.State()
 	m.lastProgress = m.player.PassedTime()
 	m.mu.Unlock()
+	return true
 }
 
 func (m *Manager) heartbeat() {
 	m.mu.Lock()
-	roomID := m.room.RoomID
-	kind := m.kind
+	roomID, kind, session := m.room.RoomID, m.kind, m.session
 	m.mu.Unlock()
 	if roomID == "" {
 		return
 	}
 	if kind == KindMulti {
+		m.requestMu.Lock()
 		_ = MultiHeartbeat(roomID)
+		m.requestMu.Unlock()
 		return
 	}
 	song := m.player.CurSong()
 	_ = Heartbeat(roomID, strconv.FormatInt(song.Id, 10), playStatus(m.player.State()), m.player.PassedTime().Milliseconds())
-	if status, code := FetchStatus(); code == _struct.Success && status.InRoom && status.Room.RoomID != "" {
-		status.Room.Kind = KindDouble
-		m.mu.Lock()
-		m.room = status.Room
-		m.mu.Unlock()
-	}
+	m.refreshDouble(roomID, session)
 }
 
-func (m *Manager) buildSnapshotLocked() RoomSnapshot {
-	song := m.player.CurSong()
-	return RoomSnapshot{
-		RoomID:      m.room.RoomID,
-		Kind:        m.room.Kind,
-		Members:     m.room.Users,
-		OnlineCount: len(m.room.Users),
-		SongID:      song.Id,
-		SongName:    song.Name,
-		Artists:     song.ArtistName(),
-		Progress:    m.player.PassedTime(),
-		Playing:     m.player.State() == types.Playing,
-	}
-}
-
-// Snapshot returns the latest room view for the status bar and detail page.
-func (m *Manager) Snapshot() (RoomSnapshot, bool) {
+// RoomSummary returns cached room data without querying the player. The slices
+// belong to the manager and must be treated as read-only.
+func (m *Manager) RoomSummary() (RoomSnapshot, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.room.RoomID == "" {
 		return RoomSnapshot{}, false
 	}
 	snapshot := m.snapshot
-	if m.room.Kind == KindDouble || snapshot.RoomID == "" {
-		snapshot = m.buildSnapshotLocked()
+	if m.room.Kind == KindDouble {
+		snapshot = RoomSnapshot{WaitSongCount: -1}
+	}
+	snapshot.RoomID = m.room.RoomID
+	snapshot.Kind = m.room.Kind
+	if m.chat != nil {
+		snapshot.ChatAvailable = true
+		snapshot.ChatUnread = m.chat.snapshot.Unread
+	}
+	if snapshot.CreatorID == 0 {
+		snapshot.CreatorID = m.room.CreatorID
+	}
+	if snapshot.CreatorID == 0 && m.host {
+		snapshot.CreatorID = m.userID
 	}
 	if len(snapshot.Members) == 0 {
 		snapshot.Members = m.room.Users
+	}
+	if snapshot.OnlineCount == 0 {
 		snapshot.OnlineCount = len(snapshot.Members)
 	}
 	return snapshot, true
 }
 
-// RefreshSnapshot pulls the latest room state immediately.
-func (m *Manager) RefreshSnapshot() {
-	m.mu.Lock()
-	kind := m.kind
-	m.mu.Unlock()
-	if kind == KindMulti {
-		m.pollMulti()
+func (s *RoomSnapshot) clampProgress() {
+	s.Progress = max(0, s.Progress)
+	if s.Duration > 0 {
+		s.Progress = min(s.Progress, s.Duration)
+	}
+}
+
+func (s *RoomSnapshot) fillSong(name, artists string, duration time.Duration) {
+	if s.SongName == "" {
+		s.SongName = name
+	}
+	if s.Artists == "" {
+		s.Artists = artists
+	}
+	if s.Duration <= 0 {
+		s.Duration = duration
+	}
+	s.clampProgress()
+}
+
+func (s *RoomSnapshot) needsSong() bool {
+	return s.SongID > 0 && (s.SongName == "" || s.Artists == "" || s.Duration <= 0)
+}
+
+func (s *RoomSnapshot) fillFromSong(song *structs.Song) {
+	if s.SongID != song.Id {
 		return
 	}
-	if status, code := FetchStatus(); code == _struct.Success && status.InRoom {
-		m.mu.Lock()
-		if status.Room.RoomID != "" {
-			status.Room.Kind = KindDouble
-			m.room = status.Room
-		}
-		m.snapshot = m.buildSnapshotLocked()
-		m.mu.Unlock()
+	artists := s.Artists
+	if artists == "" {
+		artists = song.ArtistName()
 	}
+	s.fillSong(song.Name, artists, song.Duration)
+}
+
+// Snapshot adds current playback details to the room summary.
+func (m *Manager) Snapshot() (RoomSnapshot, bool) {
+	snapshot, ok := m.RoomSummary()
+	if !ok {
+		return RoomSnapshot{}, false
+	}
+	if snapshot.Kind == KindDouble || snapshot.needsSong() {
+		song := m.player.CurSong()
+		if snapshot.Kind == KindDouble {
+			snapshot.SongID = song.Id
+			snapshot.Progress = m.player.PassedTime()
+			snapshot.Playing = m.player.State() == types.Playing
+		}
+		snapshot.fillFromSong(&song)
+	}
+	return snapshot, true
+}
+
+// RefreshSnapshot reports whether the server refreshed the current session.
+func (m *Manager) RefreshSnapshot() bool {
+	return m.refreshSnapshot(false)
+}
+
+func (m *Manager) refreshSnapshot(matched bool) bool {
+	m.mu.Lock()
+	kind, roomID, session := m.kind, m.room.RoomID, m.session
+	m.mu.Unlock()
+	if roomID == "" {
+		return false
+	}
+	if kind == KindMulti {
+		return m.refreshMulti(roomID, session, matched)
+	}
+	return m.refreshDouble(roomID, session)
+}
+
+func (m *Manager) refreshDouble(roomID string, session uint64) bool {
+	status, code := FetchStatus()
+	if code != _struct.Success || !status.InRoom || status.Room.RoomID != roomID {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.session != session || m.room.RoomID != roomID {
+		return false
+	}
+	if status.Room.CreatorID == 0 {
+		status.Room.CreatorID = m.room.CreatorID
+	}
+	m.room = status.Room
+	return true
 }
 
 // ShareLink returns the platform invite link for the current room.
@@ -649,40 +863,79 @@ func (m *Manager) ShareLink() string {
 	return BuildShareLink(kind, roomID, userID)
 }
 
-func (m *Manager) pollMulti() {
+func (m *Manager) refreshMulti(roomID string, session uint64, matched bool) bool {
+	m.multiSync.Lock()
+	defer m.multiSync.Unlock()
 	m.mu.Lock()
-	roomID, session := m.room.RoomID, m.session
-	m.mu.Unlock()
-	room, snapshot, code := FetchMultiStatus()
-	if code != _struct.Success || room.RoomID == "" {
-		return
-	}
-	m.mu.Lock()
-	valid := m.sameMultiSession(roomID, session) && room.RoomID == roomID
+	room, snapshot := m.room, m.snapshot
+	valid := m.sameMultiSession(roomID, session)
 	m.mu.Unlock()
 	if !valid {
-		return
+		return false
+	}
+	// The ACK already contains a confirmed snapshot, possibly for a different
+	// song than the one used to start the match.
+	if !matched || snapshot.SongID <= 0 {
+		var code _struct.ResCode
+		m.requestMu.Lock()
+		room, snapshot, code = FetchMultiStatus()
+		m.requestMu.Unlock()
+		if code != _struct.Success || room.RoomID != roomID {
+			return false
+		}
 	}
 	m.applyMulti(room, snapshot)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sameMultiSession(roomID, session)
 }
 
 func (m *Manager) applyMulti(room Room, snapshot RoomSnapshot) {
+	var currentID int64
+	var passed time.Duration
+	hasProgress := snapshot.progressKnown || snapshot.Progress > 0
+	if snapshot.SongID > 0 {
+		currentID = m.player.PlayingSongID()
+		if currentID == snapshot.SongID {
+			passed = m.player.PassedTime()
+			if !hasProgress {
+				snapshot.Progress = passed
+			}
+		}
+	}
 	m.mu.Lock()
 	if m.room.RoomID == "" && m.session > 0 {
 		m.mu.Unlock()
 		return
 	}
+	if room.CreatorID == 0 && room.RoomID == m.room.RoomID {
+		room.CreatorID = m.room.CreatorID
+	}
+	chatChanged := m.room.ChatRoomID != room.ChatRoomID || m.room.RoomID != room.RoomID
 	m.room = room
-	if snapshot.SongID > 0 && snapshot.SongName == "" {
-		snapshot.SongName = m.snapshot.SongName
-		snapshot.Artists = m.snapshot.Artists
+	if chatChanged {
+		m.resetChatLocked()
+	}
+	if snapshot.SongID > 0 && snapshot.SongID == m.snapshot.SongID {
+		snapshot.fillSong(m.snapshot.SongName, m.snapshot.Artists, m.snapshot.Duration)
 	}
 	m.snapshot = snapshot
 	if snapshot.SongBizID != m.skippedBizID {
 		m.skippedBizID = ""
 	}
 	previousSongID := m.multiSongID
-	currentID := m.player.PlayingSongID()
+	session := m.session
+	if snapshot.SongID <= 0 {
+		m.multiSongID = 0
+		m.pending = nil
+	} else if m.pending != nil {
+		if m.pending.TargetSongID != strconv.FormatInt(snapshot.SongID, 10) {
+			m.pending = nil
+		} else if hasProgress {
+			m.pending.Progress = snapshot.Progress.Milliseconds()
+		}
+	}
+	pending := m.pending != nil
 	m.mu.Unlock()
 
 	if snapshot.SongID <= 0 {
@@ -695,33 +948,54 @@ func (m *Manager) applyMulti(room Room, snapshot RoomSnapshot) {
 			return
 		}
 		ids := append([]int64{snapshot.SongID}, snapshot.NextSongIDs...)
-		if songs, code := m.loadSongs(ids); code == _struct.Success && len(songs) > 0 {
-			m.player.InitSongManager(0, songs)
-			m.applyRemote(PlayCommand{
-				CommandType: "PLAY", PlayStatus: "PLAY",
-				TargetSongID: strconv.FormatInt(snapshot.SongID, 10), Progress: snapshot.Progress.Milliseconds(),
-			})
-			m.mu.Lock()
-			m.multiSongID = snapshot.SongID
-			m.snapshot.SongName = songs[0].Name
-			m.snapshot.Artists = songs[0].ArtistName()
-			m.mu.Unlock()
+		songs, code := m.loadSongs(ids)
+		if code != _struct.Success || len(songs) == 0 || songs[0].Id != snapshot.SongID {
+			return
 		}
+		snapshot.fillFromSong(&songs[0])
+		m.mu.Lock()
+		if m.session != session || m.room.RoomID != room.RoomID {
+			m.mu.Unlock()
+			return
+		}
+		m.snapshot = snapshot
+		m.mu.Unlock()
+		m.player.InitSongManager(0, songs)
+		m.applyRemote(PlayCommand{
+			CommandType: "PLAY", PlayStatus: "PLAY",
+			TargetSongID: strconv.FormatInt(snapshot.SongID, 10), Progress: snapshot.Progress.Milliseconds(),
+		})
+		m.mu.Lock()
+		m.multiSongID = snapshot.SongID
+		m.mu.Unlock()
 		return
 	}
+	if snapshot.needsSong() {
+		song := m.player.CurSong()
+		snapshot.fillFromSong(&song)
+	}
 	m.mu.Lock()
+	if m.session != session || m.room.RoomID != room.RoomID {
+		m.mu.Unlock()
+		return
+	}
+	m.snapshot = snapshot
 	m.multiSongID = snapshot.SongID
 	m.mu.Unlock()
+	if pending {
+		m.applyPending()
+		return
+	}
 	if m.player.State() != types.Playing {
 		m.player.Resume()
 	}
-	if snapshot.Progress > 0 && absDuration(m.player.PassedTime()-snapshot.Progress) > 3*time.Second {
+	if hasProgress && absDuration(passed-snapshot.Progress) > 3*time.Second {
 		m.player.Seek(snapshot.Progress)
 	}
 }
 
 func playStatus(state types.State) string {
-	if state == types.Playing {
+	if state == types.Playing || state == types.Buffering {
 		return "PLAY"
 	}
 	return "PAUSE"

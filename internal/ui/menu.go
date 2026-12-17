@@ -118,29 +118,31 @@ func (e *baseMenu) ContextMenuAction(a *model.App, index int, item model.Context
 		return handleGenericContextAction(e.netease, a, item.ID)
 	}
 
-	if rest, ok := strings.CutPrefix(item.ID, "sel:"); ok {
-		i, err := strconv.Atoi(rest)
-		if err != nil {
-			return nil, nil
-		}
-		actions := actionItemsForMenu(e.netease, menu.GetMenuKey(), false, index)
-		return runContextAction(actions, i, a)
+	prefix, id, ok := strings.Cut(item.ID, ":")
+	if !ok || (prefix != "sel" && prefix != "play") {
+		return nil, nil
 	}
-	if rest, ok := strings.CutPrefix(item.ID, "play:"); ok {
-		i, err := strconv.Atoi(rest)
-		if err != nil {
-			return nil, nil
-		}
-		actions := actionItemsForMenu(e.netease, menu.GetMenuKey(), true, -1)
-		return runContextAction(actions, i, a)
+	playing := prefix == "play"
+	if playing {
+		index = -1
 	}
-	return nil, nil
+	actions := actionItemsForMenu(e.netease, menu.GetMenuKey(), playing, index)
+	if strings.Contains(id, ":") {
+		for i := range actions {
+			if actions[i].contextID == id {
+				return runContextAction(actions, i, a)
+			}
+		}
+		return nil, nil
+	}
+	i, err := strconv.Atoi(id)
+	if err != nil || i < 0 || i >= len(actions) || actions[i].contextID != "" {
+		return nil, nil
+	}
+	return runContextAction(actions, i, a)
 }
 
 func runContextAction(actions []ActionItem, i int, a *model.App) (model.Page, tea.Cmd) {
-	if i < 0 || i >= len(actions) {
-		return nil, nil
-	}
 	action := actions[i]
 	if action.page != nil {
 		return action.page(), nil

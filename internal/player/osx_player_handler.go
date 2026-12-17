@@ -6,7 +6,6 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/go-musicfox/go-musicfox/internal/macdriver"
-	"github.com/go-musicfox/go-musicfox/internal/macdriver/avcore"
 	"github.com/go-musicfox/go-musicfox/internal/macdriver/core"
 )
 
@@ -41,30 +40,25 @@ func init() {
 }
 
 func handleFinish(id objc.ID, cmd objc.SEL, event objc.ID) {
-	// 这里会出现两次通知
-	core.Autorelease(func() {
-		var item avcore.AVPlayerItem
-		item.SetObjcID(event.Send(macdriver.SEL_object))
-
-		url := item.Asset().URL()
-		curUrl := _player.player.CurrentItem().Asset().URL()
-		if url.AbsoluteString().String() == curUrl.AbsoluteString().String() {
-			_player.Stop()
-		}
-	})
+	_player.itemEnded(event, false)
 }
 
 func handleFailed(id objc.ID, cmd objc.SEL, event objc.ID) {
-	// 播放失败处理
-	core.Autorelease(func() {
-		var item avcore.AVPlayerItem
-		item.SetObjcID(event.Send(macdriver.SEL_object))
+	_player.itemEnded(event, true)
+}
 
-		url := item.Asset().URL()
-		curUrl := _player.player.CurrentItem().Asset().URL()
-		if url.AbsoluteString().String() == curUrl.AbsoluteString().String() {
-			_player.Stop()
+func (p *osxPlayer) itemEnded(event objc.ID, failed bool) {
+	core.Autorelease(func() {
+		p.l.Lock()
+		defer p.l.Unlock()
+		if p.closed || p.timer == nil || event.Send(macdriver.SEL_object) != p.player.CurrentItem().ID {
+			return
 		}
+		if failed && p.startup != nil {
+			p.startup.failed = true
+			return
+		}
+		p.stopLocked()
 	})
 }
 

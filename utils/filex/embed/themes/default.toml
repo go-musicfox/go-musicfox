@@ -457,9 +457,9 @@ visualizerColorEnd = "random"
 # seekBackward = "󱇹"
 # 快进（5 秒）
 # seekForward = "󱇸"
-# 按住 Shift 快退（10 秒）
+# 按住 Ctrl 快退（10 秒）
 # seekBackwardLong = "󰴪"
-# 按住 Shift 快进（10 秒）
+# 按住 Ctrl 快进（10 秒）
 # seekForwardLong = "󰵱"
 # 列表循环
 # repeat = "󰑖"
@@ -701,9 +701,9 @@ visualizerColorEnd = "random"
 # seekBackward = "◁◁"
 # 快进
 # seekForward = "▷▷"
-# 按住 Shift 快退（10 秒）
+# 按住 Ctrl 快退（10 秒）
 # seekBackwardLong = "◁◁◁"
-# 按住 Shift 快进（10 秒）
+# 按住 Ctrl 快进（10 秒）
 # seekForwardLong = "▷▷▷"
 # 列表循环
 # repeat = "↻"
@@ -945,9 +945,9 @@ visualizerColorEnd = "random"
 # seekBackward = "<<"
 # 快进
 # seekForward = ">>"
-# 按住 Shift 快退（10 秒）
+# 按住 Ctrl 快退（10 秒）
 # seekBackwardLong = "<<<"
-# 按住 Shift 快进（10 秒）
+# 按住 Ctrl 快进（10 秒）
 # seekForwardLong = ">>>"
 # 列表循环
 # repeat = "@"

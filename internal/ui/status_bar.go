@@ -158,7 +158,7 @@ func (c *togetherStatusBarComponent) text() string {
 	if c.netease == nil || c.netease.together == nil {
 		return ""
 	}
-	snapshot, ok := c.netease.together.Snapshot()
+	snapshot, ok := c.netease.together.RoomSummary()
 	if !ok {
 		return ""
 	}
@@ -168,9 +168,9 @@ func (c *togetherStatusBarComponent) text() string {
 	}
 	icon := symbol.Get(key)
 	if icon == "" {
-		return fmt.Sprintf("%d", snapshot.OnlineCount)
+		return fmt.Sprintf("%d人", snapshot.OnlineCount)
 	}
-	return fmt.Sprintf("%s %d", icon, snapshot.OnlineCount)
+	return fmt.Sprintf("%s  %d人", icon, snapshot.OnlineCount)
 }
 
 func (c *togetherStatusBarComponent) View(*model.App, *model.Main) string {
@@ -199,9 +199,15 @@ func (c *togetherStatusBarComponent) HandleMouse(mouse tea.Mouse, x, y int) (boo
 	if mouse.Button != tea.MouseLeft || !c.IsMouseOver(x, y) || c.netease == nil {
 		return false, nil
 	}
-	main := c.netease.MustMain()
-	main.EnterMenu(NewTogetherRoomMenu(newBaseMenu(c.netease)), &model.MenuItem{Title: model.T(MsgTogetherTitle)})
-	return true, c.netease.RerenderCmd(true)
+	n := c.netease
+	if _, opened := n.CurPage().(*TogetherRoomPage); opened {
+		return true, nil
+	}
+	n.MustMain().DeferWithLoading(func(*model.Main) (bool, model.Page) {
+		page, _ := n.openTogetherRoom()
+		return false, page
+	})
+	return true, n.RerenderCmd(false)
 }
 
 // NewQueueQualityStatusBar 创建带队列位置与音质中间文本的 DefaultStatusBar。

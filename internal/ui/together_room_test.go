@@ -31,6 +31,7 @@ type togetherUIAudio struct {
 
 func (p *togetherUIAudio) CurMusic() audio.URLMusic  { return p.music }
 func (p *togetherUIAudio) State() types.State        { return types.Stopped }
+func (p *togetherUIAudio) Volume() int               { return 50 }
 func (p *togetherUIAudio) PassedTime() time.Duration { return 0 }
 
 func newTogetherUITestApp(t *testing.T) (*model.App, *Netease) {
@@ -54,6 +55,7 @@ func newTogetherUITestApp(t *testing.T) (*model.App, *Netease) {
 	})
 	t.Cleanup(func() { http.DefaultTransport = previousTransport })
 	n.player = &Player{Player: &togetherUIAudio{}, playlistManager: playlist.NewPlaylistManager()}
+	n.spectrumRenderer = &SpectrumRenderer{}
 	n.together = togetherpkg.New(n.player)
 	n.user = &structs.User{UserId: 2}
 	t.Cleanup(n.together.Close)
@@ -65,14 +67,14 @@ func TestTogetherJoinOpensRoomDetails(t *testing.T) {
 	page := NewTogetherJoinPage(n)
 	page.input.SetValue("ui_room 1")
 	next, cmd := page.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, app)
-	if next != app.MustMain() || cmd == nil {
-		t.Fatalf("join returned page=%T cmd=%v, want main page and render tick", next, cmd)
+	if _, ok := next.(*TogetherRoomPage); !ok || cmd == nil {
+		t.Fatalf("join returned page=%T cmd=%v, want room details and initial refresh", next, cmd)
 	}
-	if _, ok := app.MustMain().CurMenu().(*TogetherRoomMenu); !ok {
-		t.Fatalf("joined into %T, want room details", app.MustMain().CurMenu())
+	view := ansi.Strip(next.View(app))
+	if strings.Contains(view, "ui_room") {
+		t.Fatal("room ID shown in details")
 	}
-	view := ansi.Strip(app.MustMain().View(app))
-	for _, text := range []string{"ui_room", "host", "guest", "复制邀请链接", "刷新房间信息", "退出房间"} {
+	for _, text := range []string{"host", "guest", "复制邀请链接", "刷新房间信息", "退出房间"} {
 		if !strings.Contains(view, text) {
 			t.Errorf("room details missing %q:\n%s", text, view)
 		}
@@ -116,7 +118,7 @@ func TestTogetherStatusBarCompactAndClickable(t *testing.T) {
 			for i, preset := range []symbol.Preset{symbol.NerdFont, symbol.Unicode, symbol.ASCII} {
 				symbol.Activate(symbol.Default(preset))
 				view := ansi.Strip(component.View(app, app.MustMain()))
-				if want := room.icons[i] + " 2"; view != want {
+				if want := room.icons[i] + "  2人"; view != want {
 					t.Fatalf("%s room indicator = %q, want %q", preset, view, want)
 				}
 				t.Logf("%s: %s", preset, view)
@@ -130,9 +132,9 @@ func TestTogetherStatusBarCompactAndClickable(t *testing.T) {
 					t.Fatal(err)
 				}
 				symbol.Activate(set)
-				want := "2"
+				want := "2人"
 				if icon != "" {
-					want = icon + " " + want
+					want = icon + "  " + want
 				}
 				view := ansi.Strip(component.View(app, app.MustMain()))
 				if view != want {
@@ -146,8 +148,9 @@ func TestTogetherStatusBarCompactAndClickable(t *testing.T) {
 			if !handled || cmd == nil {
 				t.Fatal("room indicator click was ignored")
 			}
-			if _, ok := app.MustMain().CurMenu().(*TogetherRoomMenu); !ok {
-				t.Fatalf("room indicator opened %T, want room details", app.MustMain().CurMenu())
+			app.Update(app.MustMain().Msg())
+			if _, ok := app.CurPage().(*TogetherRoomPage); !ok {
+				t.Fatalf("room indicator opened %T, want room details", app.CurPage())
 			}
 		})
 	}
@@ -174,10 +177,11 @@ func TestTogetherRoomItemOpensDetails(t *testing.T) {
 	menu := NewTogetherMenu(newBaseMenu(n))
 	menu.status.InRoom = true
 	next, cmd := menu.Action(app, 0)
-	if next != app.MustMain() || cmd == nil {
+	if _, ok := next.(*TogetherRoomPage); !ok || cmd == nil {
 		t.Fatalf("room item returned page=%T cmd=%v", next, cmd)
 	}
-	if _, ok := app.MustMain().CurMenu().(*TogetherRoomMenu); !ok {
-		t.Fatalf("room item opened %T, want room details", app.MustMain().CurMenu())
+	back, _ := next.Update(tea.KeyPressMsg{Code: tea.KeyEscape}, app)
+	if back != app.MustMain() || !n.together.Active() {
+		t.Fatal("returning from room details left the session")
 	}
 }

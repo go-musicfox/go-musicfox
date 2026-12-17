@@ -26,6 +26,7 @@ var (
 	sel_setVolume                        = objc.RegisterName("setVolume:")
 	sel_currentItem                      = objc.RegisterName("currentItem")
 	sel_currentTime                      = objc.RegisterName("currentTime")
+	sel_timeControlStatus                = objc.RegisterName("timeControlStatus")
 	sel_pause                            = objc.RegisterName("pause")
 	sel_play                             = objc.RegisterName("play")
 	sel_seekToTime                       = objc.RegisterName("seekToTime:")
@@ -78,6 +79,11 @@ func (p AVPlayer) CurrentTime() (time CMTime) {
 	inv.InvokeWithTarget(p.ID)
 	inv.GetReturnValue(unsafe.Pointer(&time))
 	return
+}
+
+func (p AVPlayer) IsPlaying() bool {
+	const playing = 2 // AVPlayerTimeControlStatusPlaying
+	return p.Send(sel_timeControlStatus) == playing
 }
 
 func (p AVPlayer) Pause() {

@@ -52,18 +52,19 @@ func getTargetSong(n *Netease, isSelected bool) (structs.Song, bool) {
 
 	main := n.MustMain()
 	menu := main.CurMenu()
+	return songAtIndex(menu, menu.RealDataIndex(main.SelectedIndex()))
+}
+
+func songAtIndex(menu model.Menu, index int) (structs.Song, bool) {
 	songsMenu, ok := menu.(SongsMenu)
-	if !ok {
+	if !ok || index < 0 {
 		return structs.Song{}, false
 	}
-
-	selectedIndex := menu.RealDataIndex(main.SelectedIndex())
 	songs := songsMenu.Songs()
-	if selectedIndex >= len(songs) {
+	if index >= len(songs) {
 		return structs.Song{}, false
 	}
-
-	return songs[selectedIndex], true
+	return songs[index], true
 }
 
 // logout 登出
@@ -918,10 +919,6 @@ func clearSongCache(n *Netease) {
 func action(n *Netease, curPlaying bool) {
 	main := n.MustMain()
 	menu := main.CurMenu()
-	if queue, ok := menu.(*TogetherQueueMenu); ok && !curPlaying {
-		queue.Action(n.App, main.SelectedIndex())
-		return
-	}
 
 	menuKey := menu.GetMenuKey()
 	if menuKey == actionMenuKey {

@@ -30,6 +30,12 @@ type Player interface {
 	Close()
 }
 
+// SourceRetryPlayer can refresh an unplayable source without starting a new
+// logical track. The room lifetime limits retries, not ongoing playback.
+type SourceRetryPlayer interface {
+	PlayWithRetry(music URLMusic, done <-chan struct{}, refresh func() (string, SongType))
+}
+
 // GaplessTransition describes an audio-boundary switch completed by a player.
 type GaplessTransition struct {
 	Music      URLMusic

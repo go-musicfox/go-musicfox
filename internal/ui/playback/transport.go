@@ -2,6 +2,7 @@ package playback
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +29,11 @@ const (
 	controlToggle
 	controlSeekForward
 	controlNext
+	controlRoom
+	controlChat
+	controlSkip
 	controlClose
+	controlCount
 )
 
 func (p *Page) controlKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -58,7 +63,7 @@ func (p *Page) controlKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 
 // flashControl gives every business operation the same transient feedback.
 func (p *Page) flashControl(index int) tea.Cmd {
-	if index < 0 || index >= len(p.controlButtons) {
+	if index < 0 || index >= len(p.controlButtons) || (p.room.locked && index != controlLike) {
 		return nil
 	}
 	p.controlFlashes[index] = true
@@ -94,6 +99,9 @@ func (p *Page) syncControlActivity() tea.Cmd {
 }
 
 func (p *Page) performPlaybackControl(op keybindings.OperateType) {
+	if op != keybindings.OpVolumeDown && op != keybindings.OpVolumeUp && p.playbackLocked() {
+		return
+	}
 	if p.deps.Control != nil {
 		p.deps.Control(op)
 	}
@@ -105,6 +113,8 @@ func (p *Page) activateControl(index int, a *model.App) (model.Page, tea.Cmd) {
 		return p.collapse(a)
 	case controlLike:
 		return p, tea.Batch(p.nextTick(), p.syncPalette(), p.toggleLike())
+	case controlRoom, controlChat, controlSkip:
+		return p.activateRoomControl(index, a)
 	}
 	var op keybindings.OperateType
 	switch index {
@@ -116,7 +126,7 @@ func (p *Page) activateControl(index int, a *model.App) (model.Page, tea.Cmd) {
 	switch index {
 	case controlSeekBackward:
 		op = keybindings.OpSeekBackward5s
-		if p.shiftHeld {
+		if p.ctrlHeld {
 			op = keybindings.OpSeekBackward10s
 		}
 	case controlPrevious:
@@ -125,7 +135,7 @@ func (p *Page) activateControl(index int, a *model.App) (model.Page, tea.Cmd) {
 		op = keybindings.OpToggle
 	case controlSeekForward:
 		op = keybindings.OpSeekForward5s
-		if p.shiftHeld {
+		if p.ctrlHeld {
 			op = keybindings.OpSeekForward10s
 		}
 	case controlNext:
@@ -162,13 +172,6 @@ func (p *Page) likeVisible() bool {
 		p.deps.Liked != nil && p.deps.ToggleLike != nil
 }
 
-func (p *Page) liked() bool {
-	if !p.likeVisible() {
-		return false
-	}
-	return p.deps.Liked(p.state.CurSong().Id)
-}
-
 func (p *Page) controlAt(x, y int) int {
 	if y != p.buttonY {
 		return -1
@@ -181,14 +184,10 @@ func (p *Page) controlAt(x, y int) int {
 	return -1
 }
 
-func (p *Page) playbackLocked() bool {
-	return p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked()
-}
-
 // seekVisible reports whether the current song has a seekable timeline. Live
 // streams and songs without a known duration have no target to move to.
 func (p *Page) seekVisible() bool {
-	if p.state == nil {
+	if p.state == nil || p.playbackLocked() {
 		return false
 	}
 	song := p.state.CurSong()
@@ -210,60 +209,160 @@ func (p *Page) progressAt(x, y int) bool {
 }
 
 func (p *Page) controlsView(width int) string {
-	p.controlButtons = [7]playbackControlButton{}
-	icons := [7]symbol.Key{symbol.Favorite, symbol.Previous, symbol.SeekBackward, symbol.Pause, symbol.SeekForward, symbol.Next, symbol.Close}
-	if p.state != nil && p.state.State() != types.Playing {
-		icons[controlToggle] = symbol.Play
+	p.controlHint = ""
+	playing := p.state == nil || p.state.State() == types.Playing
+	var labels [controlCount]string
+	if p.likeVisible() {
+		labels[controlLike] = symbol.Get(symbol.Favorite)
 	}
-	if p.shiftHeld {
-		icons[controlSeekBackward] = symbol.SeekBackwardLong
-		icons[controlSeekForward] = symbol.SeekForwardLong
+	if !p.room.locked {
+		labels[controlPrevious] = symbol.Get(symbol.Previous)
+		labels[controlNext] = symbol.Get(symbol.Next)
+		labels[controlToggle] = symbol.Get(symbol.Pause)
+		if !playing {
+			labels[controlToggle] = symbol.Get(symbol.Play)
+		}
+		if p.seekVisible() {
+			backward, forward := symbol.SeekBackward, symbol.SeekForward
+			if p.ctrlHeld {
+				backward, forward = symbol.SeekBackwardLong, symbol.SeekForwardLong
+			}
+			labels[controlSeekBackward], labels[controlSeekForward] = symbol.Get(backward), symbol.Get(forward)
+		}
 	}
-	liked := p.liked()
-	buttons := [7]string{}
-	for i, key := range icons {
-		if i == controlLike && !p.likeVisible() {
-			continue
+	if p.room.active && p.deps.OpenRoom != nil {
+		labels[controlRoom] = symbol.Get(p.room.icon())
+	}
+	if p.room.chatAvailable && p.deps.OpenChat != nil {
+		labels[controlChat] = symbol.Get(symbol.RoomChat)
+	}
+	if p.room.active && p.room.locked && p.deps.RequestSkip != nil && !p.roomSwitchingSong() {
+		labels[controlSkip] = symbol.Get(symbol.TogetherSkip)
+	}
+	labels[controlClose] = symbol.Get(symbol.Close)
+	gap := strings.Repeat(" ", p.fitControls(&labels, width))
+	if labels[p.controlFocus] == "" {
+		p.buttonFocused, p.controlFocus = false, controlClose
+	}
+	if p.controlHover >= 0 && labels[p.controlHover] == "" {
+		p.controlHover = -1
+	}
+	liked := labels[controlLike] != "" && p.deps.Liked(p.state.CurSong().Id)
+	if p.controlHover >= 0 {
+		p.controlHint = controlHint(p.controlHover, playing, liked, p.ctrlHeld)
+		if p.controlHover == controlChat && p.room.chatUnread > 0 {
+			suffix := " 未读 " + strconv.Itoa(p.room.chatUnread)
+			if ansi.StringWidth(p.controlHint)+ansi.StringWidth(suffix) <= width {
+				p.controlHint += suffix
+			}
 		}
-		if (i == controlSeekBackward || i == controlSeekForward) && !p.seekVisible() {
-			continue
-		}
-		label := symbol.Get(key)
+	}
+	var bar strings.Builder
+	x := 0
+	for i, label := range labels {
 		if label == "" {
 			continue
 		}
+		if x > 0 {
+			bar.WriteString(gap)
+			x += len(gap)
+		}
+		focused := p.buttonFocused && p.controlFocus == i
 		highlight := p.controlHover == i || p.controlFlashes[i]
 		switch {
 		case i == controlLike:
-			buttons[i] = likeButton(label, liked, p.buttonFocused && p.controlFocus == i, highlight)
+			bar.WriteString(likeButton(label, liked, focused, highlight))
 		case highlight:
-			buttons[i] = themeButtonHoverView(label, i == controlClose)
+			bar.WriteString(themeButtonHoverView(label, i == controlClose || i == controlRoom || i == controlChat))
 		default:
-			buttons[i] = pageButton(label, p.buttonFocused && p.controlFocus == i)
+			bar.WriteString(pageButton(label, focused))
 		}
-		if i != controlLike && i != controlClose && p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked() {
-			buttons[i] = style.CurrentStyleSet().Muted.Render(label)
+		p.controlButtons[i] = playbackControlButton{x, ansi.StringWidth(label)}
+		x += p.controlButtons[i].width
+	}
+	return bar.String()
+}
+
+func controlHint(index int, playing, liked, ctrl bool) string {
+	switch index {
+	case controlLike:
+		if liked {
+			return "取消喜欢"
+		}
+		return "喜欢"
+	case controlPrevious:
+		return "上一曲"
+	case controlSeekBackward:
+		if ctrl {
+			return "快退 10 秒"
+		}
+		return "快退 5 秒"
+	case controlToggle:
+		if playing {
+			return "暂停"
+		}
+		return "继续播放"
+	case controlSeekForward:
+		if ctrl {
+			return "快进 10 秒"
+		}
+		return "快进 5 秒"
+	case controlNext:
+		return "下一曲"
+	case controlRoom:
+		return "房间详情"
+	case controlChat:
+		return "房间聊天"
+	case controlSkip:
+		return "想切歌"
+	case controlClose:
+		return "收起播放页"
+	}
+	return ""
+}
+
+// fitControls keeps the room actions usable before falling back to close alone.
+func (p *Page) fitControls(labels *[controlCount]string, width int) int {
+	used, count := 0, 0
+	for _, label := range labels {
+		if label != "" {
+			used += ansi.StringWidth(label)
+			count++
 		}
 	}
-	text := joinControlIcons(buttons)
-	if ansi.StringWidth(text) > width {
-		p.controlFocus = controlClose
-		text = ansi.Truncate(buttons[controlClose], width, "")
-		p.buttonWidth = ansi.StringWidth(text)
-		p.buttonX = (width - p.buttonWidth) / 2
-		p.controlButtons[controlClose] = playbackControlButton{p.buttonX, p.buttonWidth}
-		return text
+	if !p.room.active && used+(count-1)*controlButtonGap <= width {
+		return controlButtonGap
 	}
-	start := (width - ansi.StringWidth(text)) / 2
-	for i, button := range buttons {
-		if button == "" {
-			continue
+	if p.room.active {
+		for _, group := range [][]int{{controlSeekBackward, controlSeekForward}, {controlPrevious, controlNext}, {controlLike}, {controlChat}, {controlSkip}, {controlToggle}, {controlRoom}} {
+			if used+count-1 <= width {
+				break
+			}
+			for _, i := range group {
+				if labels[i] != "" {
+					used -= ansi.StringWidth(labels[i])
+					labels[i] = ""
+					count--
+				}
+			}
 		}
-		p.controlButtons[i] = playbackControlButton{start, ansi.StringWidth(button)}
-		start += ansi.StringWidth(button) + controlButtonGap
+		// Keep the room buttons ahead of the unread count on narrow screens.
+		if labels[controlChat] != "" && p.room.chatUnread > 0 {
+			badge := "99+"
+			if p.room.chatUnread <= 99 {
+				badge = strconv.Itoa(p.room.chatUnread)
+			}
+			if used+1+len(badge)+count-1 <= width {
+				labels[controlChat] += " " + badge
+				used += 1 + len(badge)
+			}
+		}
+		if used <= width {
+			return min(controlButtonGap, (width-used)/max(1, count-1))
+		}
 	}
-	p.buttonX, p.buttonWidth = p.controlButtons[controlClose].x, p.controlButtons[controlClose].width
-	return text
+	*labels = [controlCount]string{controlClose: ansi.Truncate(labels[controlClose], width, "")}
+	return 0
 }
 
 func (p *Page) statusLine() string {
@@ -274,25 +373,14 @@ func (p *Page) statusLine() string {
 		stateColor = configs.SafeGetForeground(colors.PlaybarPaused, configs.PlaybarPausedColor)
 	}
 	modeColor := configs.SafeGetForeground(colors.PlaybarMode, configs.PlaybarModeColor)
-	if p.deps.PlaybackLocked != nil && p.deps.PlaybackLocked() {
+	mode := "房间同步"
+	if p.playbackLocked() {
 		stateColor, modeColor = ss.Muted.GetForeground(), ss.Muted.GetForeground()
+	} else {
+		mode = p.state.Mode().Name()
 	}
 	state := lipgloss.NewStyle().Foreground(stateColor).Render(playbarStateText(p.state.State()))
-	mode := lipgloss.NewStyle().Foreground(modeColor).Render(p.state.Mode().Name())
+	mode = lipgloss.NewStyle().Foreground(modeColor).Render(mode)
 	volume := lipgloss.NewStyle().Foreground(configs.SafeGetForeground(colors.PlaybarVolume, configs.PlaybarVolumeColor)).Render(fmt.Sprintf("音量 %d%%", p.state.Volume()))
-	return state + mode + lipgloss.NewStyle().Foreground(configs.SafeGetForeground(colors.PlaybarArtist, configs.PlaybarArtistColor)).Render(" · ") + volume
-}
-
-func joinControlIcons(buttons [7]string) string {
-	var builder strings.Builder
-	for _, button := range buttons {
-		if button == "" {
-			continue
-		}
-		if builder.Len() > 0 {
-			builder.WriteString(strings.Repeat(" ", controlButtonGap))
-		}
-		builder.WriteString(button)
-	}
-	return builder.String()
+	return state + mode + playbackSeparator() + volume
 }

@@ -17,6 +17,7 @@ import (
 
 var stateMap = map[types.State]mediaplayer.MPNowPlayingPlaybackState{
 	types.Unknown:     mediaplayer.MPNowPlayingPlaybackStateUnknown,
+	types.Buffering:   mediaplayer.MPNowPlayingPlaybackStateUnknown,
 	types.Playing:     mediaplayer.MPNowPlayingPlaybackStatePlaying,
 	types.Paused:      mediaplayer.MPNowPlayingPlaybackStatePaused,
 	types.Stopped:     mediaplayer.MPNowPlayingPlaybackStateStopped,

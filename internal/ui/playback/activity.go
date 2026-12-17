@@ -9,7 +9,7 @@ import (
 // ControlActivity records business operations independently of their input source.
 // Producers may run outside the UI loop; only Page.Update changes visual state.
 type ControlActivity struct {
-	sequence [7]atomic.Uint64
+	sequence [controlCount]atomic.Uint64
 }
 
 func (a *ControlActivity) Record(op keybindings.OperateType) {
@@ -18,7 +18,7 @@ func (a *ControlActivity) Record(op keybindings.OperateType) {
 	}
 }
 
-func (a *ControlActivity) Snapshot() (sequence [7]uint64) {
+func (a *ControlActivity) Snapshot() (sequence [controlCount]uint64) {
 	for i := range sequence {
 		sequence[i] = a.sequence[i].Load()
 	}

@@ -60,7 +60,7 @@ func TestChapterPreviewTracksRangeAndPointer(t *testing.T) {
 		{25, []string{"00:25", "00:10–00:40", "开场"}},
 		{40, []string{"00:40", "00:40–01:40", "主题"}},
 	} {
-		text := ansi.Strip(Preview(100, 100*time.Second, cues, tc.offset, false))
+		text := ansi.Strip(Preview(100, 100*time.Second, cues, tc.offset, false, "·"))
 		for _, want := range tc.want {
 			if !strings.Contains(text, want) {
 				t.Fatalf("offset=%d preview=%q missing=%q", tc.offset, text, want)
@@ -70,16 +70,16 @@ func TestChapterPreviewTracksRangeAndPointer(t *testing.T) {
 			t.Fatalf("unsafe title=%q", text)
 		}
 	}
-	if text := ansi.Strip(Preview(100, 100*time.Second, cues, 25, true)); !strings.Contains(text, "只读") {
+	if text := ansi.Strip(Preview(100, 100*time.Second, cues, 25, true, "•")); !strings.Contains(text, "只读 • 00:25 • 开场 • 00:10–00:40") {
 		t.Fatalf("missing lock status=%q", text)
 	}
 	for _, width := range []int{0, 1, 2, 8} {
-		text := Preview(width, 100*time.Second, cues, 0, false)
+		text := Preview(width, 100*time.Second, cues, 0, false, "·")
 		if ansi.StringWidth(text) > width {
 			t.Fatalf("preview width=%d text=%q", width, text)
 		}
 	}
-	if text := Preview(100, 100*time.Second, nil, 0, false); text != "" {
+	if text := Preview(100, 100*time.Second, nil, 0, false, "·"); text != "" {
 		t.Fatalf("empty chapters preview=%q", text)
 	}
 }
@@ -87,7 +87,7 @@ func TestChapterPreviewTracksRangeAndPointer(t *testing.T) {
 func TestChapterPreviewHiddenForInsufficientCue(t *testing.T) {
 	cues := []structs.PodcastChapter{{Title: "副歌", Start: 10 * time.Second, HidePreview: true}}
 	for _, offset := range []int{0, 5, 10, 20} {
-		if text := Preview(100, 100*time.Second, cues, offset, false); text != "" {
+		if text := Preview(100, 100*time.Second, cues, offset, false, "·"); text != "" {
 			t.Fatalf("offset=%d preview=%q", offset, text)
 		}
 	}

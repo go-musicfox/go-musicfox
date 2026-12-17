@@ -34,10 +34,9 @@ type windowTitleController struct {
 	enabled bool
 	idle    string
 
-	mu      sync.Mutex
-	program *tea.Program
-	cancel  context.CancelFunc
-	done    chan struct{}
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	done   chan struct{}
 
 	appliedMu sync.Mutex
 	applied   string
@@ -58,16 +57,6 @@ func newWindowTitleController(n *Netease) *windowTitleController {
 		netease: n,
 		enabled: cfg.Enable,
 		idle:    idle,
-	}
-}
-
-// programOption captures the tea.Program created by foxful-cli so title
-// updates can be queued from the controller goroutine.
-func (w *windowTitleController) programOption() tea.ProgramOption {
-	return func(p *tea.Program) {
-		w.mu.Lock()
-		w.program = p
-		w.mu.Unlock()
 	}
 }
 
@@ -169,10 +158,7 @@ func (w *windowTitleController) apply(title string) {
 		return
 	}
 
-	w.mu.Lock()
-	program := w.program
-	w.mu.Unlock()
-	if program == nil {
+	if w.netease == nil || w.netease.program == nil {
 		return
 	}
 
@@ -184,7 +170,7 @@ func (w *windowTitleController) apply(title string) {
 	w.applied = title
 	w.appliedMu.Unlock()
 
-	program.Send(tea.RawMsg{Msg: ansi.SetWindowTitle(title)})
+	w.netease.program.Send(tea.RawMsg{Msg: ansi.SetWindowTitle(title)})
 }
 
 // songWindowTitle returns "song - artist", falling back to idle when there is

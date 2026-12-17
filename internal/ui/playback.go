@@ -14,6 +14,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	coreplayback "github.com/go-musicfox/go-musicfox/internal/playback"
 	"github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/together"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	playbackpage "github.com/go-musicfox/go-musicfox/internal/ui/playback"
 	"github.com/go-musicfox/go-musicfox/utils/likelist"
@@ -66,6 +67,24 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 				return nil
 			}
 		},
+		Room: func() (together.RoomSnapshot, bool) {
+			if n.together == nil {
+				return together.RoomSnapshot{}, false
+			}
+			return n.together.RoomSummary()
+		},
+		OpenRoom: func() model.Page {
+			return n.newTogetherRoomPage(true)
+		},
+		OpenChat: func() model.Page {
+			page := n.newTogetherRoomPage(true)
+			if page.chat == nil {
+				return nil
+			}
+			page.chatOpen = true
+			return page
+		},
+		RequestSkip:    n.togetherSkipCmd,
 		PlaybackLocked: n.localPlaybackLocked,
 		OnCollapse:     func() { n.playbackIdle.lastActivity = time.Now() },
 		CellSize:       func() (int, int) { return n.terminalCellWidth, n.terminalCellHeight },
@@ -177,11 +196,7 @@ func (n *Netease) controlPlaybackPage(op keybindings.OperateType) {
 	p := n.player
 	switch op {
 	case keybindings.OpPlayOrToggle, keybindings.OpToggle:
-		if p.State() == types.Stopped {
-			p.StartPlay()
-		} else {
-			p.Toggle()
-		}
+		p.toggleOrStart()
 	case keybindings.OpPrevious:
 		p.PreviousSong(true)
 	case keybindings.OpNext:
@@ -273,6 +288,15 @@ func (n *Netease) PlaybackPageProgramOption() tea.ProgramOption {
 }
 
 func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
+	if _, ok := msg.(showChangelogMsg); ok {
+		// Never push another popup over a live match from a timer goroutine.
+		if n.match == nil {
+			showChangelogPopup(n.App)
+		} else {
+			n.match.afterClose = func() { showChangelogPopup(n.App) }
+		}
+		return nil
+	}
 	if size, ok := msg.(uv.CellSizeEvent); ok && size.Width > 0 && size.Height > 0 {
 		n.terminalCellWidth, n.terminalCellHeight = size.Width, size.Height
 	}
@@ -281,8 +305,14 @@ func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
 	}
 	playing := n.player.State() == types.Playing
 	main := n.Main()
-	eligible := main != nil && n.CurPage() == main && !n.HasPopup() &&
-		!main.IgnoreQuitKeyMsg(tea.KeyPressMsg{})
+	current := n.CurPage()
+	room, inRoom := current.(*TogetherRoomPage)
+	eligible := main != nil && current == main && !main.IgnoreQuitKeyMsg(tea.KeyPressMsg{})
+	if inRoom {
+		// Start a fresh interval on entry, including returns from playback.
+		eligible = room.started && !room.leaveConfirmed && !room.leaving && !room.chatOpen
+	}
+	eligible = eligible && !n.HasPopup()
 	input := false
 	switch msg.(type) {
 	case tea.KeyMsg, tea.MouseMsg, tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg:
@@ -293,15 +323,25 @@ func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
 		idle.lastActivity = now
 	}
 	idle.wasPlaying = playing
-	if !input && playing && eligible && configs.AppConfig.Main.PlaybackPage.IdleTimeout() > 0 && now.Sub(idle.lastActivity) >= configs.AppConfig.Main.PlaybackPage.IdleTimeout() &&
-		reflect.TypeOf(msg) == reflect.TypeOf(main.Msg()) {
-		return enterPlaybackPageMsg{tick: msg}
+	delay := configs.AppConfig.Main.PlaybackPage.IdleTimeout()
+	if !input && playing && eligible && delay > 0 && now.Sub(idle.lastActivity) >= delay {
+		if inRoom {
+			if tick, ok := msg.(roomTickMsg); ok && tick.page == room {
+				tick.idle = true
+				return tick
+			}
+		} else if reflect.TypeOf(msg) == reflect.TypeOf(main.Msg()) {
+			return enterPlaybackPageMsg{tick: msg}
+		}
 	}
 	return msg
 }
 
 // PlaybackPageMsgHandle preserves pending menu actions before entering the idle page.
 func (n *Netease) PlaybackPageMsgHandle(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
+	if match, ok := msg.(*togetherMatch); ok {
+		return n.updateTogetherMatch(match)
+	}
 	if refresh, ok := msg.(rssSubscriptionRefreshMsg); ok {
 		return n.handleRSSSubscriptionRefresh(refresh, a)
 	}

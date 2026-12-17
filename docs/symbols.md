@@ -29,7 +29,7 @@ primary = "#EA403F"
 primary = "#EA403F"
 ```
 
-musicfox 为 nerd-font 预设内置了更大的实心锐角 Font Awesome / Material Design 图标：`play`、`pause`、`previous`、`next`、`seekBackward`、`seekForward` 由应用目录注册，`close` 在主题解析阶段套用；快退 / 快进使用 5 秒图标，按住 Shift 时按 `seekBackwardLong` / `seekForwardLong` 显示 10 秒图标。这些仍属于内置默认，可被下方主题覆写覆盖。
+musicfox 为 nerd-font 预设内置了更大的实心锐角 Font Awesome / Material Design 图标：`play`、`pause`、`previous`、`next`、`seekBackward`、`seekForward` 由应用目录注册，`close` 在主题解析阶段套用；快退 / 快进使用 5 秒图标，按住 Ctrl 时按 `seekBackwardLong` / `seekForwardLong` 显示 10 秒图标。这些仍属于内置默认，可被下方主题覆写覆盖。
 
 优先级：**内置预设 → `[symbols]` → `[symbols.<当前预设>]`**。已有主配置中的进度条、频谱字符，以及主题明暗变体中的显式菜单/状态栏分隔符，保留更高优先级。
 
@@ -73,7 +73,7 @@ ASCII 模式的最终有效符号必须全部为可打印 ASCII。公共表若�
 
 `qrDark` / `qrLight` 用于 ASCII 全高二维码，`qrFull` / `qrBlank`、`qrUpper` / `qrLower` 用于 Unicode/Nerd Font 压缩二维码。改变这些字符会影响实际扫码对比度，建议保留默认值。频谱字符与二维码字符独立。
 
-一起听状态栏按房间类型使用 `togetherDouble` / `togetherMulti`，后接在线人数。Nerd Font 预设分别使用 `md-account_multiple` / `fa-users`；两项均支持主题覆写与隐藏，不影响分享操作的 `share` 图标。
+一起听状态栏和播放页「房间详情」按房型使用 `togetherDouble` / `togetherMulti`（Nerd Font：`md-account_multiple` / `fa-users`）。多人房「想切歌」使用 `togetherSkip`（`md-skip_next_circle`），与本地下一曲 `next` 分开配置。多人房聊天入口使用 `roomChat`（`md-chat_outline`）。这些图标均支持主题覆写与隐藏。
 
 ## 完整语义目录
 
@@ -203,3 +203,5 @@ ASCII 模式的最终有效符号必须全部为可打印 ASCII。公共表若�
 | `tabNotchRight` | 单显示列 |
 | `togetherDouble` | 多字符文本，可隐藏 |
 | `togetherMulti` | 多字符文本，可隐藏 |
+| `togetherSkip` | 多字符文本，可隐藏 |
+| `roomChat` | 多字符文本，可隐藏 |

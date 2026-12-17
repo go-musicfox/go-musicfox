@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,25 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
+
+func assertMutedPlaybackDots(t *testing.T, view string) {
+	t.Helper()
+	for line := range strings.SplitSeq(view, "\n") {
+		plain := ansi.Strip(line)
+		if strings.Contains(plain, "·") {
+			t.Fatalf("unexpected middle dot: %s", plain)
+		}
+		if !strings.Contains(plain, "•") {
+			continue
+		}
+		screen := formStyledScreen(line)
+		for x := range screen.Bounds().Dx() {
+			if cell := screen.CellAt(x, 0); cell != nil && cell.Content == "•" {
+				assertCellForeground(t, cell, style.CurrentStyleSet().Muted.GetForeground())
+			}
+		}
+	}
+}
 
 func TestPlaybackStatusUsesSeparateColorRoles(t *testing.T) {
 	_, p, state := newPlaybackPageTest(t)
@@ -27,9 +47,10 @@ func TestPlaybackStatusUsesSeparateColorRoles(t *testing.T) {
 	for _, status := range []types.State{types.Playing, types.Paused} {
 		state.status = status
 		text := p.statusLine()
-		if ansi.Strip(text) == "" {
-			t.Fatal("playback status absent")
+		if !strings.Contains(ansi.Strip(text), "列表循环 • 音量 65%") {
+			t.Fatalf("unexpected playback status: %s", text)
 		}
+		assertMutedPlaybackDots(t, text)
 		screen := formStyledScreen(text)
 		colors := configs.GetCurrentAppColors()
 		stateColor := colors.PlaybarPlaying.GetForeground()

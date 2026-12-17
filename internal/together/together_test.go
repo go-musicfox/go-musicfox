@@ -143,12 +143,12 @@ func TestPlaylistHelpers(t *testing.T) {
 func TestParseMultiSnapshot(t *testing.T) {
 	body := []byte(`{"code":200,"data":{"multiLtRoomSnapshot":{
 		"roomId":"room_m",
-		"multiRoomInfoDTO":{"creatorId":7,"chatRoomId":"chat_1"},
+		"multiRoomInfoDTO":{"creatorId":7,"chatRoomId":"chat_1","roomBizType":2},
 		"multiLtRoomUserAgg":{"onlineNums":2,"onlineUserInfos":[
 			{"uid":7,"nickname":"host"},{"uid":8,"nickname":"guest"}
 		]},
-		"roomPlaySongInfo":{"playSong":{"songId":123,"songBizId":"98765432101234567890"},"playedTime":4500,
-			"songDuration":200000,"nextSongs":[{"songId":456},{"songId":789}]}
+		"roomPlaySongInfo":{"playSong":{"songId":123,"songBizId":"98765432101234567890","songRcmdUid":8},"playedTime":4500,
+			"songDuration":200000,"waitSongCount":9,"nextSongs":[{"songId":456},{"songId":789}]}
 	}}}`)
 	room, snapshot, err := parseMultiSnapshot(body)
 	if err != nil {
@@ -160,8 +160,55 @@ func TestParseMultiSnapshot(t *testing.T) {
 	if snapshot.SongID != 123 || snapshot.SongBizID != "98765432101234567890" || snapshot.Progress != 4500*time.Millisecond || snapshot.OnlineCount != 2 {
 		t.Fatalf("unexpected snapshot: %+v", snapshot)
 	}
+	if snapshot.CreatorID != 7 || snapshot.RoomBizType != 2 || snapshot.RecommenderID != 8 || snapshot.WaitSongCount != 9 || snapshot.Duration != 200*time.Second || !snapshot.Playing {
+		t.Fatalf("missing multi room details: %+v", snapshot)
+	}
 	if !sameIDs(snapshot.NextSongIDs, []int64{456, 789}) {
 		t.Fatalf("next songs = %+v", snapshot.NextSongIDs)
+	}
+}
+
+func TestMultiRoomOptionalNumbers(t *testing.T) {
+	body := []byte(`{"data":{"multiLtRoomSnapshot":{
+		"roomId":"abc","multiRoomInfoDTO":{"creatorId":"7","roomBizType":"3"},
+		"multiLtRoomUserAgg":{"onlineNums":"12","onlineUserInfos":[{"uid":"7"}]},
+		"roomPlaySongInfo":{"playSong":{"songId":"10","songBizId":null,"songRcmdUid":"9007199254740993",
+			"songDuration":"4000","waitSongCount":"0"},"playedTime":"5000"}
+	}}}`)
+	room, snapshot, err := parseMultiSnapshot(body)
+	if err != nil || room.CreatorID != 7 || len(room.Users) != 1 || room.Users[0].UserID != 7 || snapshot.OnlineCount != 12 {
+		t.Fatalf("string member data: %+v %+v %v", room, snapshot, err)
+	}
+	if snapshot.SongID != 10 || snapshot.RecommenderID != 9007199254740993 || snapshot.WaitSongCount != 0 || snapshot.RoomBizType != 3 || snapshot.Duration != 4*time.Second || snapshot.Progress != snapshot.Duration {
+		t.Fatalf("string playback data: %+v", snapshot)
+	}
+	for _, fields := range []string{
+		``,
+		`,"waitSongCount":null,"songDuration":null`,
+		`,"waitSongCount":-1,"songDuration":"-100"`,
+		`,"waitSongCount":"many","songDuration":9223372036854775807`,
+	} {
+		body := []byte(`{"data":{"multiLtRoomSnapshot":{"roomId":"abc","multiRoomInfoDTO":{"creatorId":null,"roomBizType":{}},"roomPlaySongInfo":{"playSong":{"songId":10,"songBizId":"","songRcmdUid":"unknown"},"playedTime":3000` + fields + `}}}}`)
+		_, snapshot, err := parseMultiSnapshot(body)
+		if err != nil || snapshot.WaitSongCount != -1 || snapshot.Duration != 0 || snapshot.RecommenderID != 0 || snapshot.Progress != 3*time.Second || !snapshot.Playing {
+			t.Fatalf("invalid optional metadata %q disrupted playback: %+v %v", fields, snapshot, err)
+		}
+	}
+}
+
+func TestMultiRoomProgressBounds(t *testing.T) {
+	for _, tc := range []struct {
+		info    string
+		playing bool
+	}{
+		{`{"songDuration":60000,"playedTime":1000}`, false},
+		{`{"playSong":{"songId":1},"startTime":9223372036854775807}`, true},
+		{`{"playSong":{"songId":1},"playedTime":-1}`, true},
+	} {
+		_, snapshot, err := parseMultiSnapshot([]byte(`{"data":{"multiLtRoomSnapshot":{"roomId":"room","roomPlaySongInfo":` + tc.info + `}}}`))
+		if err != nil || snapshot.Playing != tc.playing || snapshot.Progress != 0 || snapshot.Duration != 0 {
+			t.Fatalf("invalid timing for %s: %+v %v", tc.info, snapshot, err)
+		}
 	}
 }
 
@@ -174,14 +221,41 @@ func TestMultiShareLinkRoundTrip(t *testing.T) {
 }
 
 func TestSnapshotFallsBackToPlayer(t *testing.T) {
-	player := &fakePlayer{songs: []structs.Song{{Id: 1, Name: "song", Album: structs.Album{Name: "album"}}}, state: types.Playing, passed: 3 * time.Second}
+	player := &fakePlayer{songs: []structs.Song{{Id: 1, Name: "song", Artists: []structs.Artist{{Name: "artist"}}, Duration: time.Minute}}, state: types.Playing, passed: 3 * time.Second}
 	m := New(player)
-	m.mu.Lock()
-	m.room = Room{RoomID: "double", Kind: KindDouble, Users: []RoomUser{{UserID: 1, Nickname: "a"}}}
-	m.mu.Unlock()
+	room, err := parseRoom([]byte(`{"data":{"roomInfo":{"roomId":"double","creatorId":"1","roomUsers":[{"userId":"1","nickname":"a"}]}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.room = room
 	snapshot, ok := m.Snapshot()
-	if !ok || snapshot.RoomID != "double" || snapshot.SongID != 1 || snapshot.Progress != 3*time.Second {
-		t.Fatalf("unexpected snapshot: %+v, ok=%v", snapshot, ok)
+	if !ok || snapshot.RoomID != "double" || snapshot.CreatorID != 1 || snapshot.OnlineCount != 1 || len(snapshot.Members) != 1 || snapshot.Members[0].UserID != 1 || snapshot.WaitSongCount != -1 {
+		t.Fatalf("unexpected room: %+v, ok=%v", snapshot, ok)
+	}
+	if snapshot.SongID != 1 || snapshot.SongName != "song" || snapshot.Artists != "artist" || !snapshot.Playing || snapshot.Progress != 3*time.Second || snapshot.Duration != time.Minute {
+		t.Fatalf("unexpected playback: %+v", snapshot)
+	}
+	player.state, player.passed = types.Paused, 4*time.Second
+	if snapshot, _ = m.Snapshot(); snapshot.Playing || snapshot.Progress != 4*time.Second {
+		t.Fatalf("stale local playback: %+v", snapshot)
+	}
+}
+
+func TestRoomSummaryWithoutPlayer(t *testing.T) {
+	m := New(nil)
+	if _, ok := m.RoomSummary(); ok || m.RefreshSnapshot() {
+		t.Fatal("reported a room outside a session")
+	}
+	m.room = Room{RoomID: "double", CreatorID: 5, Users: []RoomUser{{UserID: 5}}}
+	summary, ok := m.RoomSummary()
+	if !ok || summary.Kind != KindDouble || summary.RoomID != "double" || summary.CreatorID != 5 || summary.OnlineCount != 1 || len(summary.Members) != 1 || &summary.Members[0] != &m.room.Users[0] {
+		t.Fatalf("missing or copied double room members: %+v", summary)
+	}
+	m.room = Room{RoomID: "multi", Kind: KindMulti, CreatorID: 7}
+	m.snapshot = RoomSnapshot{OnlineCount: 9, Members: []RoomUser{{UserID: 7}}}
+	summary, ok = m.RoomSummary()
+	if !ok || summary.Kind != KindMulti || summary.RoomID != "multi" || summary.CreatorID != 7 || summary.OnlineCount != 9 || len(summary.Members) != 1 || &summary.Members[0] != &m.snapshot.Members[0] {
+		t.Fatalf("missing or copied multi room members: %+v", summary)
 	}
 }
 

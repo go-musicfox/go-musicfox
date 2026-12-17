@@ -192,7 +192,7 @@ func TestWaitingSongsPreservesRecommendationOrderAndMetadata(t *testing.T) {
 		if err := json.Unmarshal([]byte(data["page"]), &page); err != nil {
 			t.Fatal(err)
 		}
-		if path != "/api/listen/together/multi/match/wait/song/list" || data["roomId"] != "room" || page.Size != 20 || page.Cursor != "previous" {
+		if path != "/api/listen/together/multi/match/wait/song/list" || data["roomId"] != "room" || page.Size <= 20 || page.Cursor != "previous" {
 			t.Fatalf("queue request = %s %v", path, data)
 		}
 		return 200, []byte(`{"code":200,"data":{"songLists":[

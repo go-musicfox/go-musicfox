@@ -45,6 +45,7 @@ func tickSearch(duration time.Duration) tea.Cmd {
 type SearchPage struct {
 	netease   *Netease
 	menuTitle *model.MenuItem
+	room      *TogetherRoomPage
 
 	backBtnHovered bool
 	backBtnRowY    int // 0-based 屏幕行
@@ -130,8 +131,7 @@ func (s *SearchPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 				return newPage, s.netease.RerenderCmd(true)
 			}
 			if mouse.Y == s.backBtnRowY && pageBackButtonHit(a.WindowWidth(), s.backBtnStartX, mouse.X) {
-				s.Reset()
-				return s.netease.MustMain(), s.netease.RerenderCmd(true)
+				return s.back()
 			}
 
 			// 点击输入框：聚焦并将光标移动到点击位置
@@ -159,8 +159,7 @@ func (s *SearchPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 
 	switch key.String() {
 	case "esc":
-		s.Reset()
-		return s.netease.MustMain(), s.netease.RerenderCmd(true)
+		return s.back()
 
 	// Cycle between inputs
 	case "tab", "shift+tab", "enter", "up", "down":
@@ -209,6 +208,16 @@ func (s *SearchPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 
 	// Handle character input and blinks
 	return s.updateSearchInputs(msg)
+}
+
+func (s *SearchPage) back() (model.Page, tea.Cmd) {
+	s.Reset()
+	if s.room != nil {
+		if page := s.room.returnPage(); page != nil {
+			return page, page.Msg
+		}
+	}
+	return s.netease.MustMain(), s.netease.RerenderCmd(true)
 }
 
 func (s *SearchPage) enterHandler() (model.Page, tea.Cmd) {
@@ -278,7 +287,17 @@ func (s *SearchPage) enterHandler() (model.Page, tea.Cmd) {
 		case StRadio:
 			s.result = _struct.GetDjRadiosOfSearchResult(response)
 		}
-		s.netease.MustMain().EnterMenu(nil, nil)
+		if s.room != nil {
+			if !s.room.active() {
+				return s.back()
+			}
+			menu := NewSearchResultMenu(newBaseMenu(s.netease), StSingleSong)
+			menu.room = s.room
+			menu.keyword, menu.result = s.wordsInput.Value(), s.result
+			s.netease.MustMain().EnterMenu(menu, &model.MenuItem{Title: model.T(MsgTogetherRecommend), Subtitle: menu.keyword})
+		} else {
+			s.netease.MustMain().EnterMenu(nil, nil)
+		}
 	}
 
 	s.Reset()
@@ -309,7 +328,9 @@ func (s *SearchPage) View(a *model.App) string {
 
 	// menu title
 	menuViews := main.CurMenu().MenuViews()
-	if main.SelectedIndex() < len(menuViews) {
+	if s.room != nil {
+		s.menuTitle.Subtitle = model.T(MsgTogetherRecommend)
+	} else if main.SelectedIndex() >= 0 && main.SelectedIndex() < len(menuViews) {
 		typeMenu := menuViews[main.SelectedIndex()]
 		s.menuTitle.Subtitle = typeMenu.Title
 	}

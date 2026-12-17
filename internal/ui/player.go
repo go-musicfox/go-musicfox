@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
@@ -303,7 +304,7 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	// Pause the engine directly. Player.Pause also records a toggle highlight,
 	// which a track change should not show.
 	p.Player.Pause()
-	url, musicType, err := p.getPlayInfo(song)
+	rawURL, musicType, err := p.getPlayInfo(song)
 	if song.RSS != nil && err != nil {
 		go notify.Notify(notify.NotifyContent{
 			Title: model.T(MsgRSSLoadFailed),
@@ -314,17 +315,21 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	}
 
 	var skip bool
-	logger := slog.With(slog.String("url", url), slog.String("type", musicType), slog.Any("song", song))
+	var host string
+	if source, parseErr := url.Parse(rawURL); parseErr == nil {
+		host = source.Hostname()
+	}
+	logger := slog.With("song_id", song.Id, "type", musicType, "host", host)
 	if configs.AppConfig.UNM.SkipInvalidTracks {
-		skip, _ = netease.HasBannedPathSuffix(url)
+		skip, _ = netease.HasBannedPathSuffix(rawURL)
 	}
 
-	if url == "" || err != nil || skip {
+	if rawURL == "" || err != nil || skip {
 		p.playErrCount++
 		if skip {
 			logger.Info("已拦截无效播放")
 		} else {
-			logger.Error("Play song error", slog.Any("err", err))
+			logger.Error("Play song error", "error_type", fmt.Sprintf("%T", err))
 		}
 		if p.playErrCount >= configs.AppConfig.Player.MaxPlayErrCount {
 			return
@@ -344,11 +349,27 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		return
 	}
 
-	p.Play(player.URLMusic{
-		URL:  url,
-		Song: song,
-		Type: player.SongTypeMapping[musicType],
-	})
+	music := player.URLMusic{URL: rawURL, Song: song, Type: player.SongTypeMapping[musicType]}
+	if engine, ok := p.Player.(player.SourceRetryPlayer); ok && host != "" && song.Id > 0 && song.DirectURL == "" {
+		var done <-chan struct{}
+		if p.netease.together != nil {
+			done = p.netease.together.Done()
+		}
+		engine.PlayWithRetry(music, done, func() (string, player.SongType) {
+			fresh, format, err := p.getPlayInfo(song)
+			if err != nil || fresh == "" || p.CurSong().Id != song.Id {
+				return "", 0
+			}
+			if configs.AppConfig.UNM.SkipInvalidTracks {
+				if banned, _ := netease.HasBannedPathSuffix(fresh); banned {
+					return "", 0
+				}
+			}
+			return fresh, player.SongTypeMapping[format]
+		})
+	} else {
+		p.Play(music)
+	}
 	if direction == DurationPrev {
 		p.recordPlaybackControl(keybindings.OpPrevious)
 	} else {
@@ -360,7 +381,7 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	if song.Id > 0 && p.lyricService != nil {
 		p.loadLyrics(song, lyricLoadID)
 	}
-	slog.Info("Start play song", slog.String("url", url), slog.String("type", musicType), slog.Any("song", song))
+	logger.Info("Start play song")
 
 	// 上报开始播放（直播流使用合成负数 ID，不上报）
 	if song.Id > 0 {
@@ -883,7 +904,7 @@ func (p *Player) SetVolume(volume int) {
 // resumeOrStart resumes when audio is already loaded; otherwise it starts the
 // current song from the beginning, which covers startup with a restored track.
 func (p *Player) resumeOrStart() {
-	if state := p.State(); state == types.Stopped || state == types.Unknown {
+	if state := p.State(); state == types.Stopped || state == types.Unknown || state == types.Interrupted {
 		p.StartPlay()
 		return
 	}
@@ -893,7 +914,7 @@ func (p *Player) resumeOrStart() {
 // toggleOrStart toggles play/pause when audio is loaded; otherwise it starts
 // the current song.
 func (p *Player) toggleOrStart() {
-	if state := p.State(); state == types.Stopped || state == types.Unknown {
+	if state := p.State(); state == types.Stopped || state == types.Unknown || state == types.Interrupted {
 		p.StartPlay()
 		return
 	}

@@ -4,13 +4,14 @@ import (
 	"crypto/aes"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
@@ -99,32 +100,29 @@ func withTogetherOperationFixture(t *testing.T, n *Netease) (*int, *bool) {
 func TestTogetherRoomRequestAndWaitingQueueEntrypoints(t *testing.T) {
 	app, n, engine := newMultiroomControlTestApp(t)
 	writes, fail := withTogetherOperationFixture(t, n)
-	room := NewTogetherRoomMenu(newBaseMenu(n))
-	room.buildMenus()
-	for _, title := range []string{"想切歌", "房间待播歌曲", "推歌到房间"} {
-		found := false
-		for _, item := range room.MenuViews() {
-			if item.Title == title {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("room entry missing %q", title)
-		}
+	room := n.newTogetherRoomPage(false)
+	view := room.View(app)
+	click := func(title string) (model.Page, tea.Cmd) {
+		x, y := frameworkTextPosition(t, view, title)
+		return room.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, app)
 	}
 	var messages []string
 	notify.SetToastHook(func(c notify.NotifyContent, _ notify.ToastLevel) { messages = append(messages, c.Title) })
 	t.Cleanup(func() { notify.SetToastHook(nil) })
-	room.Action(app, 6)
+	if _, cmd := click("想切歌"); cmd != nil {
+		cmd()
+	}
 	if *writes != 1 || len(messages) != 1 || messages[0] != "已提交想切歌请求" {
 		t.Fatalf("skip writes=%d messages=%v", *writes, messages)
 	}
-	room.Action(app, 6)
+	if _, cmd := click("想切歌"); cmd != nil {
+		cmd()
+	}
 	if *writes != 1 {
 		t.Fatalf("duplicate skip was submitted again: %d", *writes)
 	}
 	assertMultiroomQueueUnchanged(t, n, engine)
-	page, _ := room.Action(app, 8)
+	page, _ := click("推歌到房间")
 	search, ok := page.(*SearchPage)
 	if !ok || search.searchType != StSingleSong {
 		t.Fatalf("recommend entry = %T", page)
@@ -134,20 +132,18 @@ func TestTogetherRoomRequestAndWaitingQueueEntrypoints(t *testing.T) {
 	if got := messages[len(messages)-1]; got != "暂时不能操作" {
 		t.Fatalf("failure lost server reason or leaked ANSI: %q", got)
 	}
-	page, _ = room.Action(app, 7)
-	if page != app.MustMain() {
-		t.Fatalf("queue transition returned %T", page)
+	if strings.Contains(ansi.Strip(view), "房间待播歌曲") {
+		t.Fatal("unexpected separate waiting queue button")
 	}
-	if _, ok := app.MustMain().CurMenu().(*TogetherQueueMenu); !ok {
-		t.Fatalf("queue opened %T", app.MustMain().CurMenu())
-	}
-	text := fmt.Sprint(app.MustMain().MenuList())
+	menu := app.MustMain().CurMenu()
+	load := room.load(false)
+	room.Update(load(), app)
+	text := ansi.Strip(room.View(app))
 	for _, want := range []string{"Waiting song", "Queue artist", "Recommender"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("queue missing %q: %s", want, text)
+			t.Errorf("room missing %q: %s", want, text)
 		}
 	}
-	queue := app.MustMain().CurMenu().(*TogetherQueueMenu)
 	transport := http.DefaultTransport
 	http.DefaultTransport = togetherUITransport(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/multi/match/wait/song/list") {
@@ -156,15 +152,16 @@ func TestTogetherRoomRequestAndWaitingQueueEntrypoints(t *testing.T) {
 		}
 		return transport.RoundTrip(r)
 	})
-	queue.Action(app, 0)
-	if got := fmt.Sprint(app.MustMain().MenuList()); !strings.Contains(got, "暂无待播歌曲") || strings.Contains(got, "Waiting song") {
+	_, refresh := room.Update(tea.KeyPressMsg{Code: 'r', Text: "r"}, app)
+	room.Update(refresh(), app)
+	if got := ansi.Strip(room.View(app)); !strings.Contains(got, "暂无待播歌曲") || strings.Contains(got, "Waiting song") {
 		t.Fatalf("refresh kept stale rendered queue: %s", got)
 	}
 	http.DefaultTransport = transport
 	h := &EventHandler{netease: n}
-	h.handle(keybindings.OpCurPlaylist)
-	if _, ok := app.MustMain().CurMenu().(*TogetherQueueMenu); !ok {
-		t.Fatal("playlist key did not open room queue")
+	_, page, cmd := h.handle(keybindings.OpCurPlaylist)
+	if details, ok := page.(*TogetherRoomPage); !ok || details.focus != roomEntry || cmd == nil || app.MustMain().CurMenu() != menu {
+		t.Fatal("playlist key did not focus the room's inline queue")
 	}
 	assertMultiroomQueueUnchanged(t, n, engine)
 }
@@ -209,15 +206,14 @@ func TestTogetherRecommendActionUsesSelectedSong(t *testing.T) {
 }
 
 func TestDoubleRoomDoesNotShowMultiroomActions(t *testing.T) {
-	_, n := newTogetherUITestApp(t)
+	app, n := newTogetherUITestApp(t)
 	if _, ok := n.together.Resume(2); !ok {
 		t.Fatal("double room fixture failed")
 	}
-	room := NewTogetherRoomMenu(newBaseMenu(n))
-	room.buildMenus()
-	for _, item := range room.MenuViews() {
-		if item.Title == "想切歌" || item.Title == "房间待播歌曲" || item.Title == "推歌到房间" {
-			t.Fatalf("multiroom action shown in double room: %s", item.Title)
+	view := ansi.Strip(n.newTogetherRoomPage(false).View(app))
+	for _, title := range []string{"想切歌", "房间待播歌曲", "推歌到房间"} {
+		if strings.Contains(view, title) {
+			t.Fatalf("multiroom action shown in double room: %s", title)
 		}
 	}
 }

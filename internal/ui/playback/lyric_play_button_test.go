@@ -70,8 +70,8 @@ func TestPlaybackLyricPlayButtonFollowsTextHover(t *testing.T) {
 			if !strings.Contains(view, idle) {
 				t.Fatalf("idle button style missing: %q", ansi.Strip(view))
 			}
-			if strings.Contains(view, hover) {
-				t.Fatal("idle button used the hover style")
+			if strings.Contains(view, hover) || strings.Contains(view, "从这句播放") {
+				t.Fatal("idle lyric button showed a hover style or hint")
 			}
 
 			// Hovering the button itself switches only the button style.
@@ -80,8 +80,11 @@ func TestPlaybackLyricPlayButtonFollowsTextHover(t *testing.T) {
 				t.Fatalf("button hover lost its row: row=%d button=%v", p.lyricHoverRow, p.lyricButtonHovered)
 			}
 			view = p.View(a)
-			if !strings.Contains(view, hover) || strings.Contains(view, idle) {
-				t.Fatal("button hover style was not applied")
+			if !strings.Contains(view, hover) || strings.Contains(view, idle) || !strings.Contains(view, "从这句播放") {
+				t.Fatal("lyric hover style or hint was not applied")
+			}
+			if after := lyricRowAtTarget(t, p, lyricButtonTarget); after != row {
+				t.Fatal("lyric hint displaced the play button")
 			}
 
 			// A blank row below the single lyric line must stay inert.
@@ -90,8 +93,8 @@ func TestPlaybackLyricPlayButtonFollowsTextHover(t *testing.T) {
 			if p.lyricHoverRow != -1 {
 				t.Fatalf("blank row hovered: %+v", p.lyricRows)
 			}
-			if view := p.View(a); strings.Contains(view, idle) || strings.Contains(view, hover) {
-				t.Fatal("button survived on a blank row")
+			if view := p.View(a); strings.Contains(view, idle) || strings.Contains(view, hover) || strings.Contains(view, "从这句播放") {
+				t.Fatal("button or hint survived on a blank row")
 			}
 		})
 	}

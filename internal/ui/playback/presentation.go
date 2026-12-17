@@ -38,17 +38,12 @@ func themeButtonHoverView(text string, navigate bool) string {
 }
 
 // lyricPlayButtonView keeps the lyric affordance in its idle state until the
-// pointer reaches the button itself; a locked playback session disables it.
+// pointer reaches the button itself.
 func (p *Page) lyricPlayButtonView(icon string) string {
-	ss := style.CurrentStyleSet()
-	switch {
-	case p.playbackLocked():
-		return ss.Muted.Render(icon)
-	case p.lyricButtonHovered:
+	if p.lyricButtonHovered {
 		return themeButtonHoverView(icon, false)
-	default:
-		return pageButton(icon, false)
 	}
+	return pageButton(icon, false)
 }
 
 // likeButton shares the transport's idle and active styles; only a liked heart

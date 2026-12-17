@@ -81,4 +81,6 @@ var (
 	QRBlank            = register("qrBlank", KindCell, Defaults{Unicode: " ", NerdFont: " ", ASCII: " "})
 	TogetherDouble     = register("togetherDouble", KindText, Defaults{Unicode: "♬♬", NerdFont: "\U000f000e", ASCII: "oo"})
 	TogetherMulti      = register("togetherMulti", KindText, Defaults{Unicode: "♬+", NerdFont: "\uf0c0", ASCII: "ooo"})
+	TogetherSkip       = register("togetherSkip", KindText, Defaults{Unicode: "▷|", NerdFont: "\U000f0661", ASCII: ">|"})
+	RoomChat           = register("roomChat", KindText, Defaults{Unicode: "…", NerdFont: "\U000f0ede", ASCII: "..."})
 )

@@ -405,7 +405,7 @@ func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (Pla
 		if err != nil {
 			return nil, fmt.Errorf("failed to fetch playable info: %w", err)
 		}
-		slog.Debug("Resolved source: Remote", "songId", song.Id, slog.Any("info", info))
+		slog.Debug("Resolved source: Remote", "songId", song.Id)
 		return PlayableSource{
 			Song: song,
 			Type: SourceRemote,

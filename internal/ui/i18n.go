@@ -231,6 +231,13 @@ const (
 	MsgLyricMarkUnsupported model.MessageID = "lyric.mark.unsupported"
 
 	MsgTogetherTitle            model.MessageID = "together.title"
+	MsgTogetherMatchDouble      model.MessageID = "together.match.double"
+	MsgTogetherMatchMulti       model.MessageID = "together.match.multi"
+	MsgTogetherMatchSong        model.MessageID = "together.match.song"
+	MsgTogetherMatchWaiting     model.MessageID = "together.match.waiting"
+	MsgTogetherMatchCancel      model.MessageID = "together.match.cancel"
+	MsgTogetherMatchNoSong      model.MessageID = "together.match.no_song"
+	MsgTogetherMatchTimeout     model.MessageID = "together.match.timeout"
 	MsgTogetherCreate           model.MessageID = "together.create"
 	MsgTogetherJoin             model.MessageID = "together.join"
 	MsgTogetherLeave            model.MessageID = "together.leave"
@@ -242,6 +249,10 @@ const (
 	MsgTogetherLeaveFailed      model.MessageID = "together.leave.failed"
 	MsgTogetherNeedLogin        model.MessageID = "together.need_login"
 	MsgTogetherRoom             model.MessageID = "together.room"
+	MsgTogetherHistory          model.MessageID = "together.history"
+	MsgTogetherHistoryEmpty     model.MessageID = "together.history.empty"
+	MsgTogetherHistoryFailed    model.MessageID = "together.history.failed"
+	MsgTogetherHistoryLimited   model.MessageID = "together.history.limited"
 	MsgTogetherMembers          model.MessageID = "together.members"
 	MsgTogetherNoRoom           model.MessageID = "together.no_room"
 	MsgTogetherJoinPage         model.MessageID = "together.join.page"
@@ -258,19 +269,14 @@ const (
 	MsgTogetherRefresh          model.MessageID = "together.refresh"
 	MsgTogetherKindDouble       model.MessageID = "together.kind.double"
 	MsgTogetherKindMulti        model.MessageID = "together.kind.multi"
-	MsgTogetherPlaying          model.MessageID = "together.playing"
-	MsgTogetherPaused           model.MessageID = "together.paused"
 	MsgTogetherOnline           model.MessageID = "together.online"
 	MsgTogetherRoomUnavailable  model.MessageID = "together.room.unavailable"
 	MsgTogetherPlaybackLocked   model.MessageID = "together.playback.locked"
 	MsgTogetherPlaybackReadOnly model.MessageID = "together.playback.read_only"
 	MsgTogetherSkip             model.MessageID = "together.skip"
-	MsgTogetherSkipHint         model.MessageID = "together.skip.hint"
 	MsgTogetherSkipOK           model.MessageID = "together.skip.success"
 	MsgTogetherSkipFailed       model.MessageID = "together.skip.failed"
-	MsgTogetherQueue            model.MessageID = "together.queue"
 	MsgTogetherRecommend        model.MessageID = "together.recommend"
-	MsgTogetherRecommendHint    model.MessageID = "together.recommend.hint"
 	MsgTogetherRecommendOK      model.MessageID = "together.recommend.success"
 	MsgTogetherRecommendFailed  model.MessageID = "together.recommend.failed"
 )
@@ -504,6 +510,13 @@ var zhMessages = map[model.MessageID]string{
 	MsgLyricMarkUnsupported: "当前歌曲不支持歌词摘录",
 
 	MsgTogetherTitle:            "一起听",
+	MsgTogetherMatchDouble:      "匹配双人一起听",
+	MsgTogetherMatchMulti:       "匹配多人一起听",
+	MsgTogetherMatchSong:        "用这首歌%s",
+	MsgTogetherMatchWaiting:     "正在匹配，已等待 %d 秒",
+	MsgTogetherMatchCancel:      "取消匹配",
+	MsgTogetherMatchNoSong:      "请先播放一首网易云歌曲，或在歌曲菜单中发起匹配",
+	MsgTogetherMatchTimeout:     "匹配超时，请稍后重试或换一首歌",
 	MsgTogetherCreate:           "创建房间",
 	MsgTogetherJoin:             "加入房间",
 	MsgTogetherLeave:            "退出房间",
@@ -515,6 +528,10 @@ var zhMessages = map[model.MessageID]string{
 	MsgTogetherLeaveFailed:      "退出一起听房间失败",
 	MsgTogetherNeedLogin:        "请先登录后再使用一起听",
 	MsgTogetherRoom:             "房间：%s",
+	MsgTogetherHistory:          "历史房间",
+	MsgTogetherHistoryEmpty:     "暂无一起听记录",
+	MsgTogetherHistoryFailed:    "历史房间加载失败，请重试",
+	MsgTogetherHistoryLimited:   "更多一起听记录仅会员可见",
 	MsgTogetherMembers:          "成员：%s",
 	MsgTogetherNoRoom:           "当前未加入一起听",
 	MsgTogetherJoinPage:         "加入一起听",
@@ -531,19 +548,14 @@ var zhMessages = map[model.MessageID]string{
 	MsgTogetherRefresh:          "刷新房间信息",
 	MsgTogetherKindDouble:       "双人房",
 	MsgTogetherKindMulti:        "多人房",
-	MsgTogetherPlaying:          "播放中",
-	MsgTogetherPaused:           "已暂停",
 	MsgTogetherOnline:           "%d 人在线",
 	MsgTogetherRoomUnavailable:  "一起听已失效或房间已满，请让好友重新邀请",
 	MsgTogetherPlaybackLocked:   "多人房间正在同步播放，退出房间后可控制播放",
 	MsgTogetherPlaybackReadOnly: "房间同步·只读",
 	MsgTogetherSkip:             "想切歌",
-	MsgTogetherSkipHint:         "向房间请求切歌，不直接切换本地播放",
 	MsgTogetherSkipOK:           "已提交想切歌请求",
 	MsgTogetherSkipFailed:       "想切歌请求失败",
-	MsgTogetherQueue:            "房间待播歌曲",
 	MsgTogetherRecommend:        "推歌到房间",
-	MsgTogetherRecommendHint:    "搜索歌曲后，从歌曲操作菜单推歌",
 	MsgTogetherRecommendOK:      "已推歌到房间",
 	MsgTogetherRecommendFailed:  "推歌失败",
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -21,62 +22,91 @@ var multiCheckTokenPattern = regexp.MustCompile(`null\(\[(\d+),\d+,"([^"]+)"\]\)
 type multiSnapshotJSON struct {
 	RoomID             string `json:"roomId"`
 	MultiLtRoomUserAgg struct {
-		OnlineNums      int `json:"onlineNums"`
+		OnlineNums      roomNumber `json:"onlineNums"`
 		OnlineUserInfos []struct {
-			UID      int64  `json:"uid"`
-			Nickname string `json:"nickname"`
-			Avatar   string `json:"avatar"`
+			UID      roomNumber `json:"uid"`
+			Nickname string     `json:"nickname"`
+			Avatar   string     `json:"avatar"`
 		} `json:"onlineUserInfos"`
 	} `json:"multiLtRoomUserAgg"`
 	MultiRoomInfoDTO struct {
-		CreatorID   int64  `json:"creatorId"`
-		ChatRoomID  string `json:"chatRoomId"`
-		RoomBizType int    `json:"roomBizType"`
+		CreatorID   roomNumber `json:"creatorId"`
+		ChatRoomID  chatRoomID `json:"chatRoomId"`
+		RoomBizType roomNumber `json:"roomBizType"`
 	} `json:"multiRoomInfoDTO"`
 	RoomPlaySongInfo struct {
 		PlaySong struct {
-			SongID    int64      `json:"songId"`
-			SongBizID roomIDJSON `json:"songBizId"`
+			SongID        roomNumber      `json:"songId"`
+			SongBizID     json.RawMessage `json:"songBizId"`
+			RecommenderID roomNumber      `json:"songRcmdUid"`
+			SongDuration  roomNumber      `json:"songDuration"`
+			WaitSongCount roomNumber      `json:"waitSongCount"`
 		} `json:"playSong"`
-		PlayedTime   int64 `json:"playedTime"`
-		StartTime    int64 `json:"startTime"`
-		SongDuration int64 `json:"songDuration"`
-		NextSongs    []struct {
-			SongID int64 `json:"songId"`
+		PlayedTime    roomNumber `json:"playedTime"`
+		StartTime     roomNumber `json:"startTime"`
+		SongDuration  roomNumber `json:"songDuration"`
+		WaitSongCount roomNumber `json:"waitSongCount"`
+		NextSongs     []struct {
+			SongID roomNumber `json:"songId"`
 		} `json:"nextSongs"`
-		Version int64 `json:"version"`
 	} `json:"roomPlaySongInfo"`
 }
 
-func (raw multiSnapshotJSON) snapshot() RoomSnapshot {
-	progress := time.Duration(raw.RoomPlaySongInfo.PlayedTime) * time.Millisecond
-	if raw.RoomPlaySongInfo.StartTime > 0 {
-		progress = time.Duration(time.Now().UnixMilli()-raw.RoomPlaySongInfo.StartTime) * time.Millisecond
+func (raw *multiSnapshotJSON) room() (Room, RoomSnapshot, error) {
+	if raw.RoomID == "" {
+		return Room{}, RoomSnapshot{}, fmt.Errorf("missing multi room snapshot")
 	}
-	if duration := time.Duration(raw.RoomPlaySongInfo.SongDuration) * time.Millisecond; duration > 0 && progress > duration {
-		progress = duration
-	}
+	info := &raw.RoomPlaySongInfo
 	snapshot := RoomSnapshot{
-		RoomID:      raw.RoomID,
-		Kind:        KindMulti,
-		OnlineCount: raw.MultiLtRoomUserAgg.OnlineNums,
-		SongID:      raw.RoomPlaySongInfo.PlaySong.SongID,
-		SongBizID:   string(raw.RoomPlaySongInfo.PlaySong.SongBizID),
-		Progress:    progress,
-		Playing:     true,
+		RoomID:        raw.RoomID,
+		Kind:          KindMulti,
+		CreatorID:     raw.MultiRoomInfoDTO.CreatorID.value,
+		RoomBizType:   raw.MultiRoomInfoDTO.RoomBizType.count(0),
+		OnlineCount:   raw.MultiLtRoomUserAgg.OnlineNums.count(0),
+		SongID:        info.PlaySong.SongID.value,
+		RecommenderID: info.PlaySong.RecommenderID.value,
+		WaitSongCount: info.WaitSongCount.count(info.PlaySong.WaitSongCount.count(-1)),
+		Playing:       info.PlaySong.SongID.value > 0,
+	}
+	var bizID roomIDJSON
+	if data := info.PlaySong.SongBizID; len(data) > 0 && bizID.UnmarshalJSON(data) == nil {
+		snapshot.SongBizID = string(bizID)
+	}
+	if snapshot.Playing {
+		duration := info.SongDuration.value
+		if duration == 0 {
+			duration = info.PlaySong.SongDuration.value
+		}
+		if duration <= math.MaxInt64/int64(time.Millisecond) {
+			snapshot.Duration = time.Duration(duration) * time.Millisecond
+		}
+		if info.StartTime.value > 0 {
+			snapshot.Progress = time.Duration(max(0, time.Now().UnixMilli()-info.StartTime.value)) * time.Millisecond
+			snapshot.progressKnown = true
+		} else if info.PlayedTime.valid && info.PlayedTime.value <= math.MaxInt64/int64(time.Millisecond) {
+			snapshot.Progress = time.Duration(info.PlayedTime.value) * time.Millisecond
+			snapshot.progressKnown = true
+		}
+		snapshot.clampProgress()
 	}
 	if snapshot.OnlineCount == 0 {
 		snapshot.OnlineCount = len(raw.MultiLtRoomUserAgg.OnlineUserInfos)
 	}
 	for _, user := range raw.MultiLtRoomUserAgg.OnlineUserInfos {
-		snapshot.Members = append(snapshot.Members, RoomUser{UserID: user.UID, Nickname: user.Nickname, AvatarURL: user.Avatar})
+		snapshot.Members = append(snapshot.Members, RoomUser{UserID: user.UID.value, Nickname: user.Nickname, AvatarURL: user.Avatar})
 	}
-	for _, song := range raw.RoomPlaySongInfo.NextSongs {
-		if song.SongID > 0 && song.SongID != snapshot.SongID {
-			snapshot.NextSongIDs = append(snapshot.NextSongIDs, song.SongID)
+	for _, song := range info.NextSongs {
+		if id := song.SongID.value; id > 0 && id != snapshot.SongID {
+			snapshot.NextSongIDs = append(snapshot.NextSongIDs, id)
 		}
 	}
-	return snapshot
+	return Room{
+		RoomID:     raw.RoomID,
+		CreatorID:  snapshot.CreatorID,
+		ChatRoomID: string(raw.MultiRoomInfoDTO.ChatRoomID),
+		Kind:       KindMulti,
+		Users:      snapshot.Members,
+	}, snapshot, nil
 }
 
 func parseMultiSnapshot(body []byte) (Room, RoomSnapshot, error) {
@@ -88,19 +118,7 @@ func parseMultiSnapshot(body []byte) (Room, RoomSnapshot, error) {
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return Room{}, RoomSnapshot{}, err
 	}
-	raw := resp.Data.MultiLtRoomSnapshot
-	if raw.RoomID == "" {
-		return Room{}, RoomSnapshot{}, fmt.Errorf("missing multi room snapshot")
-	}
-	snapshot := raw.snapshot()
-	room := Room{
-		RoomID:     raw.RoomID,
-		CreatorID:  raw.MultiRoomInfoDTO.CreatorID,
-		ChatRoomID: raw.MultiRoomInfoDTO.ChatRoomID,
-		Kind:       KindMulti,
-		Users:      snapshot.Members,
-	}
-	return room, snapshot, nil
+	return resp.Data.MultiLtRoomSnapshot.room()
 }
 
 func fetchMultiCheckToken() string {
@@ -136,23 +154,29 @@ func multiRequest(path string, data map[string]string) (float64, []byte) {
 	return code, body
 }
 
-// CreateMultiRoom creates a multi-person Listen Together room.
-func CreateMultiRoom(songID int64) (Room, RoomSnapshot, _struct.ResCode) {
-	checkToken := fetchMultiCheckToken()
+func createMultiRoom(songID int64, invitees []int64) (Room, RoomSnapshot, _struct.ResCode) {
 	if songID <= 0 {
+		return Room{}, RoomSnapshot{}, _struct.UnknownError
+	}
+	checkToken := fetchMultiCheckToken()
+	users := "[" + joinIDs(invitees) + "]"
+	if len(invitees) > 0 && checkToken == "" {
 		return Room{}, RoomSnapshot{}, _struct.UnknownError
 	}
 	code, body := multiRequest("/api/listen/together/multi/room/create", map[string]string{
 		"type":       "1",
 		"songId":     strconv.FormatInt(songID, 10),
 		"groupIds":   "[]",
-		"inviteUids": "[]",
+		"inviteUids": users,
 		"checkToken": checkToken,
 	})
 	if codeType := responseCode(code, body); codeType != _struct.Success {
 		return Room{}, RoomSnapshot{}, codeType
 	}
 	room, snapshot, err := parseMultiSnapshot(body)
+	if len(invitees) > 0 && (err != nil || !multiRoomSuccess(body)) {
+		return Room{}, RoomSnapshot{}, _struct.UnknownError
+	}
 	if err != nil {
 		if multiRoom, multiSnapshot, code := FetchMultiStatus(); code == _struct.Success {
 			return multiRoom, multiSnapshot, _struct.Success
