@@ -96,7 +96,7 @@ func (h *matchHTTP) request(ctx context.Context, path string, params map[string]
 		}
 		capHint := len(params)
 		maxInt := int(^uint(0) >> 1)
-		if capHint < 0 || capHint >= maxInt {
+		if capHint > maxInt-1 {
 			return 0, nil, errMatchResponse
 		}
 		data := make(map[string]any, capHint+1)
