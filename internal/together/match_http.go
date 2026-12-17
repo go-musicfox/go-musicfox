@@ -94,7 +94,12 @@ func (h *matchHTTP) request(ctx context.Context, path string, params map[string]
 		if a := value("MUSIC_A", ""); a != "" {
 			header["MUSIC_A"] = a
 		}
-		data := make(map[string]any, len(params)+1)
+		capHint := len(params)
+		maxInt := int(^uint(0) >> 1)
+		if capHint < 0 || capHint >= maxInt {
+			return 0, nil, errMatchResponse
+		}
+		data := make(map[string]any, capHint+1)
 		for key, v := range params {
 			data[key] = v
 		}
