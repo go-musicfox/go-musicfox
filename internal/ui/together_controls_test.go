@@ -3,6 +3,8 @@ package ui
 import (
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -10,10 +12,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 
+	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	audio "github.com/go-musicfox/go-musicfox/internal/player"
+	"github.com/go-musicfox/go-musicfox/internal/reporter"
+	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/track"
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	apputils "github.com/go-musicfox/go-musicfox/utils/app"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
@@ -23,14 +30,15 @@ type multiroomControlAudio struct {
 	volume int
 }
 
-func (p *multiroomControlAudio) Pause()             { p.calls = append(p.calls, "pause") }
-func (p *multiroomControlAudio) Resume()            { p.calls = append(p.calls, "resume") }
-func (p *multiroomControlAudio) Toggle()            { p.calls = append(p.calls, "toggle") }
-func (p *multiroomControlAudio) Stop()              { p.calls = append(p.calls, "stop") }
-func (p *multiroomControlAudio) Seek(time.Duration) { p.calls = append(p.calls, "seek") }
-func (p *multiroomControlAudio) Volume() int        { return p.volume }
-func (p *multiroomControlAudio) SetVolume(v int)    { p.volume = v }
-func (p *multiroomControlAudio) State() types.State { return types.Playing }
+func (p *multiroomControlAudio) PlayedTime() time.Duration { return 0 }
+func (p *multiroomControlAudio) Pause()                    { p.calls = append(p.calls, "pause") }
+func (p *multiroomControlAudio) Resume()                   { p.calls = append(p.calls, "resume") }
+func (p *multiroomControlAudio) Toggle()                   { p.calls = append(p.calls, "toggle") }
+func (p *multiroomControlAudio) Stop()                     { p.calls = append(p.calls, "stop") }
+func (p *multiroomControlAudio) Seek(time.Duration)        { p.calls = append(p.calls, "seek") }
+func (p *multiroomControlAudio) Volume() int               { return p.volume }
+func (p *multiroomControlAudio) SetVolume(v int)           { p.volume = v }
+func (p *multiroomControlAudio) State() types.State        { return types.Playing }
 
 type multiroomSongsMenu struct {
 	baseMenu
@@ -223,4 +231,78 @@ func TestMultiroomBrowsingDoesNotReplaceRoomQueue(t *testing.T) {
 		t.Fatal("browsed recommendations are missing")
 	}
 	assertMultiroomQueueUnchanged(t, n, engine)
+}
+
+func TestMultiroomAutoNextDoesNotReplayCurrentSong(t *testing.T) {
+	root := os.Getenv("MUSICFOX_MULTIROOM_NEXT_TEST_ROOT")
+	if root == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMultiroomAutoNextDoesNotReplayCurrentSong$", "-test.v")
+		cmd.Env = append(os.Environ(), "MUSICFOX_MULTIROOM_NEXT_TEST_ROOT="+t.TempDir())
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("multiroom auto-next tests failed: %v\n%s", err, output)
+		}
+		t.Log(string(output))
+		return
+	}
+	apputils.SetupPureRoot(root)
+	storage.DBManager = &storage.LocalDBManager{}
+	if _, err := storage.DBManager.GetDBFromCache(storage.PlayerSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+
+	modes := []types.Mode{
+		types.PmOrdered,
+		types.PmListLoop,
+		types.PmSingleLoop,
+		types.PmListRandom,
+		types.PmInfRandom,
+		types.PmIntelligent,
+	}
+	for _, mode := range modes {
+		t.Run(mode.Name(), func(t *testing.T) {
+			_, n, engine := newMultiroomControlTestApp(t)
+			configs.AppConfig.Player.MaxPlayErrCount = 1
+			dir := t.TempDir()
+			n.trackManager = track.NewManager(track.WithFetcher(rankPlaybackFetcher{}), track.WithDownloadDir(dir), track.WithDownloadLyricDir(dir))
+			n.player.reporter = reporter.NewService()
+			if err := n.player.playlistManager.SetPlayMode(mode); err != nil {
+				t.Fatalf("set mode %v: %v", mode, err)
+			}
+
+			// Single-song room queue (empty nextSongs): must stop and wait for
+			// server instead of replaying the current track or preloading it.
+			n.player.InitSongManager(0, []structs.Song{{Id: 1, Name: "Room song", Duration: time.Minute}})
+			if _, ok := n.player.peekGaplessSong(); ok {
+				t.Fatalf("mode %v preloaded gapless track in multiroom", mode)
+			}
+			n.player.NextSong(false)
+			if len(engine.calls) != 0 || n.player.CurSong().Id != 1 {
+				t.Fatalf("mode %v replayed single room song on auto-next: calls=%v cur=%d", mode, engine.calls, n.player.CurSong().Id)
+			}
+
+			// Queue with nextSongs: must advance strictly to index 1 (even in
+			// SingleLoop/Random), and must not wrap back to index 0 at the end.
+			n.player.InitSongManager(0, []structs.Song{
+				{Id: 1, Name: "Room song", Duration: time.Minute},
+				{Id: 2, Name: "Next song", Duration: time.Minute},
+			})
+			if _, ok := n.player.peekGaplessSong(); ok {
+				t.Fatalf("mode %v preloaded gapless track with nextSongs in multiroom", mode)
+			}
+			n.player.NextSong(false)
+			if n.player.CurSongIndex() != 1 || n.player.CurSong().Id != 2 || len(engine.calls) == 0 {
+				t.Fatalf("mode %v did not advance strictly to next song: idx=%d cur=%d calls=%v", mode, n.player.CurSongIndex(), n.player.CurSong().Id, engine.calls)
+			}
+			engine.calls = nil
+			n.player.NextSong(false)
+			if len(engine.calls) != 0 || n.player.CurSongIndex() != 1 || n.player.CurSong().Id != 2 {
+				t.Fatalf("mode %v wrapped or replayed at end of room queue: calls=%v idx=%d cur=%d", mode, engine.calls, n.player.CurSongIndex(), n.player.CurSong().Id)
+			}
+			n.player.PreviousSong(false)
+			if len(engine.calls) != 0 || n.player.CurSongIndex() != 1 || n.player.CurSong().Id != 2 {
+				t.Fatalf("mode %v moved backwards on auto-prev: calls=%v idx=%d cur=%d", mode, engine.calls, n.player.CurSongIndex(), n.player.CurSong().Id)
+			}
+		})
+	}
 }

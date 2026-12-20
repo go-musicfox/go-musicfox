@@ -67,6 +67,9 @@ func (p *Player) maybePreloadGapless(position time.Duration) {
 }
 
 func (p *Player) peekGaplessSong() (structs.Song, bool) {
+	if p.netease != nil && p.netease.localPlaybackLocked() {
+		return structs.Song{}, false
+	}
 	song, err := p.playlistManager.PeekNextSong()
 	if err != nil {
 		return structs.Song{}, false

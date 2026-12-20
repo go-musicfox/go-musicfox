@@ -7,9 +7,10 @@ import (
 	"strings"
 
 	"github.com/buger/jsonparser"
+	"github.com/go-musicfox/netease-music/service"
+
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/utils/mathx"
-	"github.com/go-musicfox/netease-music/service"
 )
 
 // PlayableInfo 歌曲的 URL 等信息

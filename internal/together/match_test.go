@@ -143,9 +143,10 @@ func TestMatchAbortedBeforeAck(t *testing.T) {
 		})
 		cancel()
 		want := reason
-		if reason == mini.ErrMatchFailed {
+		switch reason {
+		case mini.ErrMatchFailed:
 			want = ErrMatchRejected
-		} else if reason == nil {
+		case nil:
 			want = context.Canceled
 		}
 		if !errors.Is(err, want) || !cancelled {

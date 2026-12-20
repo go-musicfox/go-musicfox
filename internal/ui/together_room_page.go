@@ -489,9 +489,10 @@ func (p *TogetherRoomPage) activate(action roomAction, a *model.App) (model.Page
 	case roomPrevious, roomToggle, roomNext:
 		if !multi && p.snapshot.SongID > 0 {
 			op := keybindings.OpToggle
-			if action == roomPrevious {
+			switch action {
+			case roomPrevious:
 				op = keybindings.OpPrevious
-			} else if action == roomNext {
+			case roomNext:
 				op = keybindings.OpNext
 			}
 			p.n.controlPlaybackPage(op)

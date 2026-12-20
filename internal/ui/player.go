@@ -166,7 +166,7 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 			case s := <-p.StateChan():
 				p.updatePlayingInfo()
 				p.updateDesktopLyrics()
-				if s != types.Stopped {
+				if s != types.Stopped || p.State() != types.Stopped {
 					p.netease.Rerender(false)
 					break
 				}
@@ -469,6 +469,17 @@ func (p *Player) NextSong(manual bool) {
 	if manual && p.netease.blockLocalPlayback() {
 		return
 	}
+	if p.netease.localPlaybackLocked() {
+		playlist := p.Playlist()
+		curSong := p.CurSong()
+		nextIndex := p.CurSongIndex() + 1
+		if nextIndex <= 0 || nextIndex >= len(playlist) || playlist[nextIndex].Id == curSong.Id {
+			return
+		}
+		p.InitSongManager(nextIndex, playlist)
+		p.PlaySong(playlist[nextIndex], DurationNext)
+		return
+	}
 	index := p.CurSongIndex()
 	playlistLen := len(p.Playlist())
 
@@ -505,6 +516,9 @@ func (p *Player) NextSong(manual bool) {
 // PreviousSong 上一曲
 func (p *Player) PreviousSong(manual bool) {
 	if manual && p.netease.blockLocalPlayback() {
+		return
+	}
+	if p.netease.localPlaybackLocked() {
 		return
 	}
 	index := p.CurSongIndex()

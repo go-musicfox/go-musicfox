@@ -61,6 +61,7 @@ type Manager struct {
 	lastProgress  time.Duration
 	lastPlaylist  string
 	multiSongID   int64
+	multiBizID    string
 	suppressUntil time.Time
 	session       uint64
 	skippedBizID  string
@@ -239,6 +240,9 @@ func (m *Manager) attachMultiLocked(room Room, snapshot RoomSnapshot, userID int
 	m.kind = KindMulti
 	m.userID = userID
 	m.host = room.CreatorID == userID
+	m.multiSongID = 0
+	m.multiBizID = ""
+	m.pending = nil
 	m.chatAPI = api
 	m.resetChatLocked()
 }
@@ -288,6 +292,7 @@ func (m *Manager) Leave() _struct.ResCode {
 	m.commandSeen = false
 	m.pending = nil
 	m.multiSongID = 0
+	m.multiBizID = ""
 	m.suppressUntil = time.Time{}
 	m.active = false
 	m.mu.Unlock()
@@ -606,7 +611,10 @@ func (m *Manager) monitorLocal() {
 
 	song := m.player.CurSong()
 	state := m.player.State()
-	if state == types.Buffering || state == types.Interrupted {
+	if state == types.Buffering || state == types.Interrupted || state == types.Stopped {
+		return
+	}
+	if song.Id > 0 && m.player.PlayingSongID() != song.Id {
 		return
 	}
 	progress := m.player.PassedTime()
@@ -892,11 +900,13 @@ func (m *Manager) refreshMulti(roomID string, session uint64, matched bool) bool
 
 func (m *Manager) applyMulti(room Room, snapshot RoomSnapshot) {
 	var currentID int64
+	var curID int64
 	var passed time.Duration
 	hasProgress := snapshot.progressKnown || snapshot.Progress > 0
 	if snapshot.SongID > 0 {
 		currentID = m.player.PlayingSongID()
-		if currentID == snapshot.SongID {
+		curID = m.player.CurSong().Id
+		if currentID == snapshot.SongID && (curID == 0 || curID == snapshot.SongID) {
 			passed = m.player.PassedTime()
 			if !hasProgress {
 				snapshot.Progress = passed
@@ -924,9 +934,11 @@ func (m *Manager) applyMulti(room Room, snapshot RoomSnapshot) {
 		m.skippedBizID = ""
 	}
 	previousSongID := m.multiSongID
+	previousBizID := m.multiBizID
 	session := m.session
 	if snapshot.SongID <= 0 {
 		m.multiSongID = 0
+		m.multiBizID = ""
 		m.pending = nil
 	} else if m.pending != nil {
 		if m.pending.TargetSongID != strconv.FormatInt(snapshot.SongID, 10) {
@@ -941,10 +953,12 @@ func (m *Manager) applyMulti(room Room, snapshot RoomSnapshot) {
 	if snapshot.SongID <= 0 {
 		return
 	}
-	if snapshot.SongID != currentID {
+	sameTrack := currentID == snapshot.SongID && (curID == 0 || curID == snapshot.SongID)
+	restarted := snapshot.SongID == previousSongID && snapshot.SongBizID != "" && previousBizID != "" && snapshot.SongBizID != previousBizID
+	if !sameTrack {
 		// The player already advanced past an unchanged snapshot; wait for
 		// the room status to catch up instead of restarting the old song.
-		if snapshot.SongID == previousSongID {
+		if snapshot.SongID == previousSongID && !restarted {
 			return
 		}
 		ids := append([]int64{snapshot.SongID}, snapshot.NextSongIDs...)
@@ -962,11 +976,15 @@ func (m *Manager) applyMulti(room Room, snapshot RoomSnapshot) {
 		m.mu.Unlock()
 		m.player.InitSongManager(0, songs)
 		m.applyRemote(PlayCommand{
-			CommandType: "PLAY", PlayStatus: "PLAY",
-			TargetSongID: strconv.FormatInt(snapshot.SongID, 10), Progress: snapshot.Progress.Milliseconds(),
+			CommandType:     "PLAY",
+			PlayStatus:      "PLAY",
+			TargetSongID:    strconv.FormatInt(snapshot.SongID, 10),
+			Progress:        snapshot.Progress.Milliseconds(),
+			progressMissing: !hasProgress,
 		})
 		m.mu.Lock()
 		m.multiSongID = snapshot.SongID
+		m.multiBizID = snapshot.SongBizID
 		m.mu.Unlock()
 		return
 	}
@@ -981,15 +999,48 @@ func (m *Manager) applyMulti(room Room, snapshot RoomSnapshot) {
 	}
 	m.snapshot = snapshot
 	m.multiSongID = snapshot.SongID
+	m.multiBizID = snapshot.SongBizID
 	m.mu.Unlock()
 	if pending {
 		m.applyPending()
 		return
 	}
-	if m.player.State() != types.Playing {
+	switch m.player.State() {
+	case types.Buffering:
+		if hasProgress || restarted {
+			cmd := PlayCommand{
+				CommandType:     "PLAY",
+				PlayStatus:      "PLAY",
+				TargetSongID:    strconv.FormatInt(snapshot.SongID, 10),
+				Progress:        snapshot.Progress.Milliseconds(),
+				progressMissing: !hasProgress,
+			}
+			m.mu.Lock()
+			m.pending = &cmd
+			m.mu.Unlock()
+		}
+		return
+	case types.Stopped, types.Unknown, types.Interrupted:
+		// The current room song already finished playing locally; wait for
+		// the room status to advance instead of reviving or seeking it.
+		if snapshot.SongID == previousSongID && !restarted {
+			return
+		}
+		m.applyRemote(PlayCommand{
+			CommandType:     "PLAY",
+			PlayStatus:      "PLAY",
+			TargetSongID:    strconv.FormatInt(snapshot.SongID, 10),
+			Progress:        snapshot.Progress.Milliseconds(),
+			progressMissing: !hasProgress,
+		})
+		return
+	case types.Paused:
 		m.player.Resume()
 	}
 	if hasProgress && absDuration(passed-snapshot.Progress) > 3*time.Second {
+		if snapshot.Duration > 0 && snapshot.Progress >= snapshot.Duration && passed >= snapshot.Duration {
+			return
+		}
 		m.player.Seek(snapshot.Progress)
 	}
 }

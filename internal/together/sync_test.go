@@ -329,3 +329,96 @@ func TestRemotePendingCancelledByLocalSelection(t *testing.T) {
 		t.Fatalf("cancelled remote load affected local selection: %+v", player)
 	}
 }
+
+func TestMultiFinishedSongDoesNotResumeOrSeekBeforeSwitch(t *testing.T) {
+	player := &fakePlayer{
+		songs:  []structs.Song{{Id: 1, Name: "one", Duration: time.Minute}},
+		loaded: 1, state: types.Playing, passed: 58 * time.Second,
+	}
+	m := syncManager(player)
+	room := Room{RoomID: "multi", Kind: KindMulti}
+	m.applyMulti(room, RoomSnapshot{SongID: 1, SongBizID: "21", Duration: time.Minute, Progress: 58 * time.Second, Playing: true, progressKnown: true})
+
+	// Local audio finishes before the server transitions to the next track.
+	player.state, player.passed = types.Stopped, time.Minute
+	m.applyMulti(room, RoomSnapshot{SongID: 1, SongBizID: "21", Duration: time.Minute, Progress: 55 * time.Second, Playing: true, progressKnown: true})
+	if player.state != types.Stopped || player.starts != 0 || len(player.seeks) != 0 {
+		t.Fatalf("finished room song was revived or sought: %+v", player)
+	}
+
+	// Once the server advances to the next track, playback starts normally.
+	m.applyMulti(room, RoomSnapshot{SongID: 2, SongBizID: "22", Duration: time.Minute, Progress: 0, Playing: true, progressKnown: true})
+	if player.loaded != 2 || player.state != types.Playing || player.starts != 1 {
+		t.Fatalf("next room song did not start after waiting: %+v", player)
+	}
+}
+
+func TestMultiFinishedSongRestartsOnNewBizID(t *testing.T) {
+	player := &fakePlayer{
+		songs:  []structs.Song{{Id: 1, Name: "one", Duration: time.Minute}},
+		loaded: 1, state: types.Playing, passed: 58 * time.Second,
+	}
+	m := syncManager(player)
+	room := Room{RoomID: "multi", Kind: KindMulti}
+	m.applyMulti(room, RoomSnapshot{SongID: 1, SongBizID: "21", Duration: time.Minute, Progress: 58 * time.Second, Playing: true, progressKnown: true})
+
+	player.state, player.passed = types.Stopped, time.Minute
+	m.applyMulti(room, RoomSnapshot{SongID: 1, SongBizID: "22", Duration: time.Minute, Progress: 0, Playing: true, progressKnown: true})
+	if player.state != types.Playing || player.starts != 1 || player.passed != 0 {
+		t.Fatalf("new recommendation of same song did not restart after stop: %+v", player)
+	}
+}
+
+func TestMultiDoesNotResumeOldSongWhileNextSongLoads(t *testing.T) {
+	player := &fakePlayer{
+		songs:  []structs.Song{{Id: 1, Duration: time.Minute}, {Id: 2, Duration: time.Minute}},
+		loaded: 1, state: types.Playing, passed: 59 * time.Second,
+	}
+	m := syncManager(player)
+	room := Room{RoomID: "multi", Kind: KindMulti}
+	m.applyMulti(room, RoomSnapshot{SongID: 1, SongBizID: "21", Duration: time.Minute, Progress: 59 * time.Second, Playing: true, progressKnown: true})
+
+	// NextSong(false) selected song 2 and paused song 1 while resolving song 2's URL.
+	player.index = 1
+	player.state = types.Paused
+	m.applyMulti(room, RoomSnapshot{SongID: 1, SongBizID: "21", Duration: time.Minute, Progress: 54 * time.Second, Playing: true, progressKnown: true})
+	if player.state != types.Paused || player.index != 1 || len(player.seeks) != 0 || player.starts != 0 {
+		t.Fatalf("stale snapshot touched old track while next track loaded: %+v", player)
+	}
+}
+
+func TestMultiDoesNotSeekBackAtClampedEnd(t *testing.T) {
+	player := &fakePlayer{
+		songs:  []structs.Song{{Id: 1, Duration: time.Minute}},
+		loaded: 1, state: types.Playing, passed: 64 * time.Second,
+	}
+	m := syncManager(player)
+	room := Room{RoomID: "multi", Kind: KindMulti}
+	m.applyMulti(room, RoomSnapshot{SongID: 1, SongBizID: "21", Duration: time.Minute, Progress: time.Minute, Playing: true, progressKnown: true})
+	if len(player.seeks) != 0 || player.passed != 64*time.Second {
+		t.Fatalf("clamped end-of-track snapshot sought backwards: %+v", player)
+	}
+}
+
+func TestMonitorLocalIgnoresStoppedAndUnloadedTransition(t *testing.T) {
+	player := &fakePlayer{
+		songs:  []structs.Song{{Id: 1}, {Id: 2}},
+		index:  1,
+		loaded: 1,
+		state:  types.Playing,
+		passed: time.Minute,
+	}
+	m := syncManager(player)
+	m.active, m.room.RoomID = true, "room"
+	m.lastSongID, m.lastState, m.lastProgress = 1, types.Playing, 59*time.Second
+	m.monitorLocal()
+	if m.clientSeq != 0 {
+		t.Fatalf("reported command before newly selected track loaded: clientSeq=%d", m.clientSeq)
+	}
+	player.index = 0
+	player.state = types.Stopped
+	m.monitorLocal()
+	if m.clientSeq != 0 {
+		t.Fatalf("reported command on natural track stop: clientSeq=%d", m.clientSeq)
+	}
+}

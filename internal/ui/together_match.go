@@ -151,7 +151,7 @@ func (n *Netease) notifyMatchError(kind togetherpkg.RoomKind, err error) {
 		message, level = model.T(MsgTogetherNeedLogin), notify.ToastWarning
 	}
 	// Foxful clips the title to one line. Keep the reason in the body.
-	width := n.Options().NotificationOptions.MaxWidth
+	width := n.Options().MaxWidth
 	if width == 0 {
 		width = min(n.WindowWidth()/3, 60)
 	}

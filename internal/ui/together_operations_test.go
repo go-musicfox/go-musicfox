@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
@@ -70,15 +71,16 @@ func withTogetherOperationFixture(t *testing.T, n *Netease) (*int, *bool) {
 			if payload["roomId"] != "multi_room" || payload["checkToken"] != "test-token" {
 				t.Fatalf("incorrect room write: %+v", payload)
 			}
-			if payload["operate"] == "4" {
+			switch payload["operate"] {
+			case "4":
 				if payload["songId"] != "1" || payload["bizId"] != "101" {
 					t.Fatalf("skip targeted wrong occurrence: %+v", payload)
 				}
-			} else if payload["operate"] == "1" {
+			case "1":
 				if payload["songId"] != "2" || payload["bizId"] != "0" {
 					t.Fatalf("recommend targeted wrong song: %+v", payload)
 				}
-			} else {
+			default:
 				t.Fatalf("unexpected room operation: %+v", payload)
 			}
 			if *fail {

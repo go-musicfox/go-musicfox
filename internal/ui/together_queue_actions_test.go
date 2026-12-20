@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 )
@@ -41,11 +42,12 @@ func newQueueMutationTestApp(t *testing.T) (*model.App, *TogetherRoomPage, *[]ma
 			if *fail {
 				body = `{"code":200,"data":{"failedCode":1,"result":false,"message":"操作被拒绝"}}`
 			} else {
-				if payload["operate"] == "2" {
+				switch payload["operate"] {
+				case "2":
 					uped = true
-				} else if payload["operate"] == "7" {
+				case "7":
 					removed = true
-				} else {
+				default:
 					t.Fatalf("unexpected operation: %+v", payload)
 				}
 				body = `{"code":200,"data":{"failedCode":0,"result":true}}`
