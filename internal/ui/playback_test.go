@@ -193,11 +193,11 @@ func TestPlaybackIdleEntersOnlyAfterFullDelay(t *testing.T) {
 	start := time.Unix(100, 0)
 	tick := a.MustMain().Msg()
 	n.filterPlaybackIdle(tick, start)
-	before := n.filterPlaybackIdle(tick, start.Add(time.Minute-time.Nanosecond))
+	before := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute-time.Nanosecond))
 	if _, entered := before.(enterPlaybackPageMsg); entered {
 		t.Fatal("entered before idle delay")
 	}
-	request := n.filterPlaybackIdle(tick, start.Add(time.Minute))
+	request := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute))
 	if _, entered := request.(enterPlaybackPageMsg); !entered {
 		t.Fatalf("idle tick = %T", request)
 	}
@@ -216,7 +216,7 @@ func TestPlaybackPageSuppressesPlayerTimeRerender(t *testing.T) {
 	start := time.Unix(100, 0)
 	tick := a.MustMain().Msg()
 	n.filterPlaybackIdle(tick, start)
-	a.Update(n.filterPlaybackIdle(tick, start.Add(time.Minute)))
+	a.Update(n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute)))
 	if !n.player.onPlaybackPage() {
 		t.Fatal("playback page was not detected")
 	}
@@ -236,10 +236,10 @@ func TestPlaybackIdleInputRestartsDelay(t *testing.T) {
 			if got := n.filterPlaybackIdle(msg, start.Add(59*time.Second)); got != msg {
 				t.Fatalf("input was intercepted: %T", got)
 			}
-			if _, entered := n.filterPlaybackIdle(tick, start.Add(time.Minute)).(enterPlaybackPageMsg); entered {
+			if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute)).(enterPlaybackPageMsg); entered {
 				t.Fatal("input did not reset idle delay")
 			}
-			if _, entered := n.filterPlaybackIdle(tick, start.Add(119*time.Second)).(enterPlaybackPageMsg); !entered {
+			if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(119*time.Second)).(enterPlaybackPageMsg); !entered {
 				t.Fatal("did not enter after a new idle interval")
 			}
 		})
@@ -267,16 +267,16 @@ func TestPlaybackIdlePauseAndDisable(t *testing.T) {
 	tick := a.MustMain().Msg()
 	n.filterPlaybackIdle(tick, start)
 	engine.state = types.Paused
-	if _, entered := n.filterPlaybackIdle(tick, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("paused playback entered")
 	}
 	engine.state = types.Playing
-	n.filterPlaybackIdle(tick, start.Add(2*time.Hour))
-	if _, entered := n.filterPlaybackIdle(tick, start.Add(2*time.Hour+time.Second)).(enterPlaybackPageMsg); entered {
+	n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(2*time.Hour))
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(2*time.Hour+time.Second)).(enterPlaybackPageMsg); entered {
 		t.Fatal("resume reused old delay")
 	}
 	configs.AppConfig.Main.PlaybackPage.Enable = false
-	if _, entered := n.filterPlaybackIdle(tick, start.Add(3*time.Hour)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(3*time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("disabled playback page entered")
 	}
 }
@@ -291,11 +291,11 @@ func TestPlaybackIdleDoesNotInterruptModalOrCustomPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.ShowPopup(popup)
-	if _, entered := n.filterPlaybackIdle(tick, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("modal was interrupted")
 	}
 	a.DismissPopup()
-	if _, entered := n.filterPlaybackIdle(tick, start.Add(time.Hour+time.Second)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Hour+time.Second)).(enterPlaybackPageMsg); entered {
 		t.Fatal("modal time counted as idle")
 	}
 	search := NewSearchPage(n)
@@ -304,7 +304,7 @@ func TestPlaybackIdleDoesNotInterruptModalOrCustomPage(t *testing.T) {
 	if a.CurPage() != search {
 		t.Fatal("search page did not activate")
 	}
-	if _, entered := n.filterPlaybackIdle(tick, start.Add(2*time.Hour)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(2*time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("custom page was interrupted")
 	}
 }
@@ -316,7 +316,7 @@ func TestPlaybackIdlePreservesDeferredNavigation(t *testing.T) {
 	n.filterPlaybackIdle(tick, start)
 	search := NewSearchPage(n)
 	a.MustMain().DeferWithLoading(func(*model.Main) (bool, model.Page) { return false, search })
-	a.Update(n.filterPlaybackIdle(tick, start.Add(time.Minute)))
+	a.Update(n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute)))
 	if a.CurPage() != search {
 		t.Fatalf("pending navigation replaced by %T", a.CurPage())
 	}
@@ -327,7 +327,7 @@ func TestPlaybackIdleKeepsInputOnPlaybackPage(t *testing.T) {
 	start := time.Unix(100, 0)
 	tick := a.MustMain().Msg()
 	n.filterPlaybackIdle(tick, start)
-	a.Update(n.filterPlaybackIdle(tick, start.Add(time.Minute)))
+	a.Update(n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute)))
 	p := a.CurPage().(*playbackpage.Page)
 	for _, msg := range []tea.Msg{tea.KeyPressMsg{Code: 'j'}, tea.MouseMotionMsg{X: 1, Y: 1}, tea.MouseClickMsg{Button: tea.MouseLeft}, tea.PasteMsg{Content: "keep open"}} {
 		filtered := n.filterPlaybackIdle(msg, start.Add(61*time.Second))
@@ -346,10 +346,10 @@ func TestPlaybackIdleKeepsInputOnPlaybackPage(t *testing.T) {
 		t.Fatal("collapse did not restore menu")
 	}
 	closedAt := n.playbackIdle.lastActivity
-	if _, entered := n.filterPlaybackIdle(tick, closedAt.Add(time.Second)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, closedAt.Add(time.Second)).(enterPlaybackPageMsg); entered {
 		t.Fatal("collapse immediately reentered")
 	}
-	if _, entered := n.filterPlaybackIdle(tick, closedAt.Add(time.Minute)).(enterPlaybackPageMsg); !entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, closedAt.Add(time.Minute)).(enterPlaybackPageMsg); !entered {
 		t.Fatal("collapse did not restart full idle interval")
 	}
 }
@@ -362,7 +362,7 @@ func TestPlaybackIdleDoesNotInterruptLocalSearch(t *testing.T) {
 	if !a.MustMain().IgnoreQuitKeyMsg(tea.KeyPressMsg{}) {
 		t.Fatal("local search did not activate")
 	}
-	if _, entered := n.filterPlaybackIdle(tick, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("local search was interrupted")
 	}
 }
@@ -1300,7 +1300,7 @@ func TestPlaybackPageQuitKeysQuitApp(t *testing.T) {
 			start := time.Unix(100, 0)
 			tick := a.MustMain().Msg()
 			n.filterPlaybackIdle(tick, start)
-			a.Update(n.filterPlaybackIdle(tick, start.Add(time.Minute)))
+			a.Update(n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute)))
 			_, cmd := a.Update(key)
 			if cmd == nil {
 				t.Fatal("q did not quit")
@@ -1317,7 +1317,7 @@ func TestPlaybackEscapeRestoresMenuAndIdleDelay(t *testing.T) {
 	start := time.Unix(100, 0)
 	tick := a.MustMain().Msg()
 	n.filterPlaybackIdle(tick, start)
-	a.Update(n.filterPlaybackIdle(tick, start.Add(time.Minute)))
+	a.Update(n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute)))
 	before := time.Now()
 	a.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if a.CurPage() != a.MustMain() {
@@ -1326,7 +1326,7 @@ func TestPlaybackEscapeRestoresMenuAndIdleDelay(t *testing.T) {
 	if n.playbackIdle.lastActivity.Before(before) {
 		t.Fatal("Esc did not reset idle delay")
 	}
-	if _, entered := n.filterPlaybackIdle(tick, n.playbackIdle.lastActivity.Add(time.Second)).(enterPlaybackPageMsg); entered {
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, n.playbackIdle.lastActivity.Add(time.Second)).(enterPlaybackPageMsg); entered {
 		t.Fatal("Esc immediately reopened playback")
 	}
 }
