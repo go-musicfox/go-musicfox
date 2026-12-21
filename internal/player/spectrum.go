@@ -88,6 +88,76 @@ func HasSpectrum(engine any) (SpectrumProvider, bool) {
 	return sp, true
 }
 
+const maxSpectrumCompensationGain float32 = 10.0
+
+// SpectrumVolumeCompensationGain returns a linear gain factor (+20 dB cap)
+// that compensates for post-volume PCM taps given a 0..100 volume percentage.
+func SpectrumVolumeCompensationGain(volumePercent int) float32 {
+	if volumePercent <= 0 {
+		return 0
+	}
+	if volumePercent >= 100 {
+		return 1
+	}
+	gain := 100.0 / float32(volumePercent)
+	if gain > maxSpectrumCompensationGain {
+		return maxSpectrumCompensationGain
+	}
+	return gain
+}
+
+// WrapVolumeCompensatedPCM wraps a stereo float32 PCM consumer to apply
+// post-volume gain compensation without mutating the caller's slices.
+func WrapVolumeCompensatedPCM(volumeFn func() int, consumer func(float64, []float32, []float32)) func(float64, []float32, []float32) {
+	if consumer == nil || volumeFn == nil {
+		return consumer
+	}
+	var compL, compR []float32
+	return func(sampleRate float64, samplesL, samplesR []float32) {
+		gain := SpectrumVolumeCompensationGain(volumeFn())
+		if gain == 1 {
+			consumer(sampleRate, samplesL, samplesR)
+			return
+		}
+		n := min(len(samplesL), len(samplesR))
+		if n == 0 {
+			return
+		}
+		if cap(compL) < n {
+			compL = make([]float32, n)
+		} else {
+			compL = compL[:n]
+		}
+		if cap(compR) < n {
+			compR = make([]float32, n)
+		} else {
+			compR = compR[:n]
+		}
+		if gain <= 0 {
+			clear(compL)
+			clear(compR)
+		} else {
+			for i := range n {
+				vl := samplesL[i] * gain
+				if vl > 1 {
+					vl = 1
+				} else if vl < -1 {
+					vl = -1
+				}
+				vr := samplesR[i] * gain
+				if vr > 1 {
+					vr = 1
+				} else if vr < -1 {
+					vr = -1
+				}
+				compL[i] = vl
+				compR[i] = vr
+			}
+		}
+		consumer(sampleRate, compL, compR)
+	}
+}
+
 type spectrumSlot struct {
 	state      atomic.Uint32
 	generation uint64

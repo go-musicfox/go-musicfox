@@ -159,7 +159,7 @@ func Supports(engine, format string) bool {
 			return true
 		}
 		return false
-	case types.MpvPlayer:
+	case types.MpvPlayer, types.GstPlayer:
 		return true
 	case types.MpdPlayer, types.DlnaPlayer:
 		// The MPD server and DLNA renderer own decoding; the app only passes

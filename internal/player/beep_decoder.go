@@ -36,14 +36,14 @@ func decodeSong(t SongType, r io.ReadSeekCloser, duration time.Duration, finaliz
 			streamer, format, err = minimp3.Decode(r)
 		default:
 			streamer, format, err = mp3.Decode(r)
-			if err == nil && configs.AppConfig.Player.Beep.Gapless {
+			if err == nil && configs.AppConfig.Player.GaplessEnabled() {
 				if finalized && !hasGaplessPadding && duration > 0 && format.SampleRate > 0 {
 					target := int(math.Round(duration.Seconds() * float64(format.SampleRate)))
 					decoded := streamer.Len() - gaplessDelay
 					gaplessPadding = estimateMP3Padding(decoded, target, format.SampleRate)
 				}
 			}
-			if err == nil && configs.AppConfig.Player.Beep.Gapless && (gaplessDelay > 0 || gaplessPadding > 0) {
+			if err == nil && configs.AppConfig.Player.GaplessEnabled() && (gaplessDelay > 0 || gaplessPadding > 0) {
 				streamer = &trimmedMP3{StreamSeekCloser: streamer, start: gaplessDelay, end: gaplessPadding, trimEnd: finalized}
 			}
 		}

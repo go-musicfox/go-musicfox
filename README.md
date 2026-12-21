@@ -571,7 +571,7 @@ rippleTrail = true
 
 主界面和播放页的当前歌词超过可用宽度时，会按本句持续时间与超出宽度自动横向滚动，句首和句尾短暂停留；普通歌词以下一句时间为界，最后一句使用歌曲总时长，逐字歌词使用本句结束时间，缺少时间信息时按 5 秒计算。滚动保留逐字高亮与翻译，暂停时静止，快进快退后随进度重新定位；前后文只截断，不自动滚动。主界面歌词悬停歌词文字时行尾显示播放按钮，默认使用非选中样式，仅指针悬停按钮本身时高亮；空白区域与空白行不显示，点击定位到该行并继续播放，直播流或未知时长不显示。
 
-歌词沿用逐字高亮、翻译与主题设置；频谱复用 `[main.visualizer]` 的渲染样式，支持提供 PCM 的 `osx` / `beep` / `win_media` 引擎（`win_media` 需 Windows 10 2004+ / Windows 11）。刷新频率沿用 `main.frameRate`，能量呼吸也按该帧率更新（默认 5 FPS）；需要更顺滑的涟漪可调高 `main.frameRate`（如 30），代价是更高的 CPU。暂停时能量呼吸静止，页面也停止自行刷新（内容不变），恢复播放后继续。小窗口优先保留「收起」按钮，再按空间展示已开启的歌曲与进度。
+歌词沿用逐字高亮、翻译与主题设置；频谱复用 `[main.visualizer]` 的渲染样式，支持提供 PCM 的 `osx` / `beep` / `win_media` / `gstreamer` 引擎（`win_media` 需 Windows 10 2004+ / Windows 11）。刷新频率沿用 `main.frameRate`，能量呼吸也按该帧率更新（默认 5 FPS）；需要更顺滑的涟漪可调高 `main.frameRate`（如 30），代价是更高的 CPU。暂停时能量呼吸静止，页面也停止自行刷新（内容不变），恢复播放后继续。小窗口优先保留「收起」按钮，再按空间展示已开启的歌曲与进度。
 
 支持 Kitty 图形协议的终端可同时显示封面，按图片原始比例显示为正方形，不强制拉伸行高；环绕框根据终端报告的单元格像素比例适配封面高度，终端未报告时按常见 2:1 单元格比例估算。复用 `[main.lyric.cover]` 的圆角、旋转等样式设置，是否显示由 `main.playbackPage.showCover` 独立控制。
 
@@ -581,10 +581,10 @@ rippleTrail = true
 <details>
 <summary>
 
-终端内实时显示音频频谱（支持 `osx`、`beep`、`win_media` 播放引擎）。
+终端内实时显示音频频谱（支持 `osx`、`beep`、`win_media`、`gstreamer` 播放引擎）。
 </summary>
 
-终端 TUI 中的实时音频频谱可视化（支持 macOS `osx`、跨平台 `beep` 以及 Windows 10 2004+/Windows 11 默认 `win_media` 播放引擎）。
+终端 TUI 中的实时音频频谱可视化（支持 macOS `osx`、Windows 10 2004+/Windows 11 `win_media`、Linux `gstreamer` 以及跨平台 `beep` 播放引擎）。
 
 #### 配置
 

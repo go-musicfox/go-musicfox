@@ -78,7 +78,7 @@ func NewBeepPlayer() *beepPlayer {
 		httpClient: &http.Client{},
 		close:      make(chan struct{}),
 	}
-	if configs.AppConfig.Player.Beep.Gapless {
+	if configs.AppConfig.Player.GaplessEnabled() {
 		p.gapless = newGaplessState()
 	}
 

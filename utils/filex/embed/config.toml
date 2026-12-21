@@ -81,7 +81,7 @@ energyStereo = true
 # 时间拖尾：仅 ripple 样式在低帧率下叠加子帧残影
 rippleTrail = true
 
-# 实时频谱显示（支持 osx, beep, win_media 播放引擎；win_media 需 Windows 10 2004+ / Windows 11）
+# 实时频谱显示（支持 osx, beep, win_media, gstreamer 播放引擎；win_media 需 Windows 10 2004+ / Windows 11）
 # 调高 main.frameRate 更丝滑
 [main.visualizer]
 # 是否显示实时频谱
@@ -357,8 +357,8 @@ limit = 0
 
 # 播放器引擎与行为配置
 [player]
-# 播放引擎，可选: "beep", "dlna", "mpd", "mpv", "osx", "win_media", "auto"（根据系统自动选择）
-# Mac 默认 "osx", Windows 默认 "win_media", 其他系统默认 "beep"
+# 播放引擎，可选: "beep", "dlna", "gstreamer", "mpd", "mpv", "osx", "win_media", "auto"（根据系统自动选择）
+# Mac 默认 "osx", Windows 默认 "win_media", Linux 优先 "gstreamer"（运行时探测不可用时自动回退 "beep"）, 其他系统默认 "beep"
 engine = "auto"
 # 允许的最大连续失败重试次数
 maxPlayErrCount = 3
@@ -371,6 +371,19 @@ songLevel = "higher"
 showAllSongsOfPlaylist = false
 # Ctrl + 鼠标滚轮单次滚动调节的音量值 (取值范围 1-20)
 mouseVolumeStep = 1
+# 通用无缝播放开关（对支持无缝播放的引擎生效，如 beep、gstreamer、libmpv；兼容旧的 player.beep.gapless）
+gapless = false
+# 开始预加载下一首时，当前歌曲的剩余秒数（0 表示回退到 player.beep.gaplessPreloadSeconds，默认 15 秒）
+gaplessPreloadSeconds = 0
+
+# `gstreamer` 引擎专属配置 (Linux，运行时通过 purego 动态加载系统 GStreamer 1.x)
+[player.gstreamer]
+# 音频输出 sink，可选: "auto"（自动选择 pipewiresink/pulsesink/alsasink）、"pipewiresink"、"pulsesink"、"alsasink"
+audioSink = "auto"
+# 音源拉流方式，可选: "auto"（优先 URI，缺 souphttpsrc 时自动切换 Go appsrc）、"uri"、"appsrc"
+sourceMode = "auto"
+# 网络流缓冲时长（毫秒），0 表示使用 GStreamer 默认值
+bufferDurationMs = 0
 
 # `beep` 引擎专属配置 (跨平台)
 [player.beep]
@@ -402,9 +415,9 @@ addr = ""
 # 是否在需要时自动启动 mpd 服务
 autoStart = true
 
-# `mpv` 引擎专属配置，需要安装 mpv
+# `mpv` 引擎专属配置（64 位 Linux 默认优先尝试进程内 libmpv.so.2/so.1，不可用时回退外部 mpv 可执行文件）
 [player.mpv]
-# mpv 可执行文件的路径，如果为空，则在系统 PATH 中查找
+# mpv 可执行文件的路径，如果为空，则在系统 PATH 中查找（Linux 上指定非默认路径可强制使用外部二进制）
 bin = "mpv"
 
 # `dlna` 引擎专属配置

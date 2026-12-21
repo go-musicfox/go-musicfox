@@ -2,17 +2,17 @@ package configs
 
 import (
 	"os"
-	"runtime"
 
-	"github.com/go-musicfox/go-musicfox/internal/keybindings"
-	"github.com/go-musicfox/go-musicfox/internal/types"
-	"github.com/go-musicfox/go-musicfox/utils/filex"
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/knadh/koanf/parsers/toml"
 	"github.com/knadh/koanf/providers/file"
 	"github.com/knadh/koanf/providers/rawbytes"
 	"github.com/knadh/koanf/v2"
 	"github.com/pkg/errors"
+
+	"github.com/go-musicfox/go-musicfox/internal/keybindings"
+	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/utils/filex"
 )
 
 // AppConfig 全局配置
@@ -40,9 +40,6 @@ func NewConfigFromTomlFile(tomlPath string) (*Config, error) {
 		}
 	}
 
-	// 处理动态默认值
-	applyDynamicDefaults(k)
-
 	finalConfig := &Config{}
 	unmarshalConf := koanf.UnmarshalConf{
 		DecoderConfig: &mapstructure.DecoderConfig{
@@ -61,20 +58,4 @@ func NewConfigFromTomlFile(tomlPath string) (*Config, error) {
 	)
 
 	return finalConfig, nil
-}
-
-// applyDynamicDefaults 处理无法在静态TOML中定义的默认值
-func applyDynamicDefaults(k *koanf.Koanf) {
-	if k.String("player.engine") == "auto" {
-		var defaultEngine string
-		switch runtime.GOOS {
-		case "darwin":
-			defaultEngine = types.OsxPlayer
-		case "windows":
-			defaultEngine = types.WinMediaPlayer
-		default:
-			defaultEngine = types.BeepPlayer
-		}
-		k.Set("player.engine", defaultEngine)
-	}
 }
