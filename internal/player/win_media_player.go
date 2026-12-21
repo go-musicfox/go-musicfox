@@ -69,5 +69,17 @@ func (p *winMediaPlayer) Volume() int {
 func (p *winMediaPlayer) SetVolume(volume int) {
 }
 
+func (p *winMediaPlayer) Spectrum() SpectrumFrame {
+	return SpectrumFrame{}
+}
+
+func (p *winMediaPlayer) RawSamples(_ RawSampleFrame) RawSampleFrame {
+	return RawSampleFrame{}
+}
+
+func (p *winMediaPlayer) SpectrumAvailable() bool {
+	return false
+}
+
 func (p *winMediaPlayer) Close() {
 }

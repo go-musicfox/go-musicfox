@@ -134,7 +134,7 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 
 	p.Player = player.NewPlayerFromConfig(n.trackManager)
 	if dl := n.DesktopLyrics(); dl != nil {
-		provider, _ := p.Player.(player.SpectrumProvider)
+		provider, _ := player.HasSpectrum(p.Player)
 		dl.SetSpectrumProvider(provider)
 	}
 	var gaplessTransitions <-chan player.GaplessTransition

@@ -1053,3 +1053,34 @@ func TestSpectrumBrailleUsesResolvedASCIIDensityOnly(t *testing.T) {
 		}
 	}
 }
+
+type toggleableSpectrumProvider struct {
+	spectrumTestProvider
+	available bool
+}
+
+func (p *toggleableSpectrumProvider) SpectrumAvailable() bool { return p.available }
+
+func TestSpectrumRendererRespectsAvailabilityProvider(t *testing.T) {
+	previousConfig := configs.AppConfig
+	configs.AppConfig = &configs.Config{}
+	configs.AppConfig.Main.Visualizer.Enable = true
+	t.Cleanup(func() { configs.AppConfig = previousConfig })
+
+	provider := &toggleableSpectrumProvider{available: false}
+	renderer := &SpectrumRenderer{provider: provider}
+	if renderer.IsEnabled() {
+		t.Fatal("IsEnabled() = true when SpectrumAvailable() is false, want false")
+	}
+	if got := renderer.LineCount(40, 20); got != 0 {
+		t.Fatalf("LineCount() = %d when unavailable, want 0 (no blank rows reserved)", got)
+	}
+
+	provider.available = true
+	if !renderer.IsEnabled() {
+		t.Fatal("IsEnabled() = false when SpectrumAvailable() is true, want true")
+	}
+	if got := renderer.LineCount(40, 20); got == 0 {
+		t.Fatal("LineCount() = 0 when available, want > 0")
+	}
+}

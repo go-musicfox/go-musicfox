@@ -45,9 +45,12 @@ func NewSpectrogramRenderer(state *Player) *SpectrogramRenderer {
 }
 
 func (r *SpectrogramRenderer) IsEnabled() bool {
-	return configs.AppConfig.Main.Visualizer.Enable &&
-		configs.AppConfig.Main.Visualizer.Style == "spectrogram" &&
-		r.provider != nil
+	if !configs.AppConfig.Main.Visualizer.Enable ||
+		configs.AppConfig.Main.Visualizer.Style != "spectrogram" {
+		return false
+	}
+	_, ok := player.HasSpectrum(r.provider)
+	return ok
 }
 
 // LineCount returns the number of terminal rows consumed by the spectrogram.

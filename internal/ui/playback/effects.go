@@ -33,7 +33,11 @@ func (p *Page) spectrumFrame() player.SpectrumFrame {
 		return p.frame
 	}
 	if !p.frameValid {
-		p.frame = p.deps.Spectrum.Spectrum()
+		if sp, ok := player.HasSpectrum(p.deps.Spectrum); ok {
+			p.frame = sp.Spectrum()
+		} else {
+			p.frame = player.SpectrumFrame{}
+		}
 		p.frameValid = true
 	}
 	return p.frame

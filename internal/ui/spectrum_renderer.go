@@ -226,7 +226,11 @@ func NewSpectrumRenderer(state *Player) *SpectrumRenderer {
 
 func (r *SpectrumRenderer) IsEnabled() bool {
 	cfg := configs.AppConfig.Main.Visualizer
-	return cfg.Enable && !cfg.IsSpectrogram() && r.provider != nil
+	if !cfg.Enable || cfg.IsSpectrogram() {
+		return false
+	}
+	_, ok := player.HasSpectrum(r.provider)
+	return ok
 }
 
 func (r *SpectrumRenderer) LineCount(windowHeight, menuBottomRow int) int {

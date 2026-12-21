@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/symbol"
 )
@@ -152,5 +153,30 @@ func TestSpectrogramResolvedRampsUpdateWithinPreset(t *testing.T) {
 		if rows[0] != test.want {
 			t.Fatalf("%s ramp %q rendered %q, want %q", test.preset, test.ramp, rows[0], test.want)
 		}
+	}
+}
+
+func TestSpectrogramRendererRespectsAvailabilityProvider(t *testing.T) {
+	previousConfig := configs.AppConfig
+	configs.AppConfig = &configs.Config{}
+	configs.AppConfig.Main.Visualizer.Enable = true
+	configs.AppConfig.Main.Visualizer.Style = "spectrogram"
+	t.Cleanup(func() { configs.AppConfig = previousConfig })
+
+	provider := &toggleableSpectrumProvider{available: false}
+	renderer := &SpectrogramRenderer{provider: provider, nowFn: time.Now}
+	if renderer.IsEnabled() {
+		t.Fatal("IsEnabled() = true when SpectrumAvailable() is false, want false")
+	}
+	if got := renderer.LineCount(40, 20); got != 0 {
+		t.Fatalf("LineCount() = %d when unavailable, want 0", got)
+	}
+
+	provider.available = true
+	if !renderer.IsEnabled() {
+		t.Fatal("IsEnabled() = false when SpectrumAvailable() is true, want true")
+	}
+	if got := renderer.LineCount(40, 20); got == 0 {
+		t.Fatal("LineCount() = 0 when available, want > 0")
 	}
 }

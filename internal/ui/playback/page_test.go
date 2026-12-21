@@ -396,3 +396,31 @@ func TestPlaybackPageFillsExplicitAppBackground(t *testing.T) {
 		}
 	}
 }
+
+type toggleablePlaybackSpectrumProvider struct {
+	playbackPageSpectrumProvider
+	available bool
+}
+
+func (p *toggleablePlaybackSpectrumProvider) SpectrumAvailable() bool { return p.available }
+
+func TestPlaybackPageRespectsSpectrumAvailabilityProvider(t *testing.T) {
+	app, p, _ := newPlaybackPageTest(t)
+	provider := &toggleablePlaybackSpectrumProvider{available: false}
+	p.deps.Spectrum = provider
+
+	if p.hasSpectrum() {
+		t.Fatal("hasSpectrum() = true when SpectrumAvailable() is false, want false")
+	}
+	if view := ansi.Strip(p.View(app)); !strings.Contains(view, "当前播放源不支持频谱") {
+		t.Fatalf("unavailable spectrum view missing fallback hint: %q", view)
+	}
+
+	provider.available = true
+	if !p.hasSpectrum() {
+		t.Fatal("hasSpectrum() = false when SpectrumAvailable() is true, want true")
+	}
+	if view := ansi.Strip(p.View(app)); strings.Contains(view, "当前播放源不支持频谱") {
+		t.Fatalf("available spectrum view unexpectedly showed fallback hint: %q", view)
+	}
+}

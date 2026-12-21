@@ -67,6 +67,27 @@ type SpectrumProvider interface {
 	RawSamples(dst RawSampleFrame) RawSampleFrame
 }
 
+// SpectrumAvailabilityProvider is an optional interface implemented by
+// SpectrumProvider engines whose audio capture backend is probed at runtime
+// (for example, Windows WASAPI process loopback). Engines that implement
+// SpectrumProvider without this interface are treated as always available.
+type SpectrumAvailabilityProvider interface {
+	SpectrumAvailable() bool
+}
+
+// HasSpectrum reports whether engine implements SpectrumProvider and its
+// runtime capture backend is currently available.
+func HasSpectrum(engine any) (SpectrumProvider, bool) {
+	sp, ok := engine.(SpectrumProvider)
+	if !ok || sp == nil {
+		return nil, false
+	}
+	if ap, ok := engine.(SpectrumAvailabilityProvider); ok && !ap.SpectrumAvailable() {
+		return nil, false
+	}
+	return sp, true
+}
+
 type spectrumSlot struct {
 	state      atomic.Uint32
 	generation uint64

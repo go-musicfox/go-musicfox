@@ -422,10 +422,15 @@ func (p *Page) nextTick() tea.Cmd {
 	})
 }
 
+func (p *Page) hasSpectrum() bool {
+	_, ok := player.HasSpectrum(p.deps.Spectrum)
+	return ok
+}
+
 func (p *Page) breathingVisible() bool {
 	cfg := configs.AppConfig.Main.PlaybackPage
 	width, height := p.deps.WindowSize()
-	return cfg.ShowCover && cfg.EnergyBreathing && p.deps.Spectrum != nil &&
+	return cfg.ShowCover && cfg.EnergyBreathing && p.hasSpectrum() &&
 		p.cover != nil && p.cover.Available() && p.state != nil &&
 		width >= 76 && height >= 16 &&
 		p.state.CurSong().PicUrl != ""
@@ -660,7 +665,7 @@ func (p *Page) View(a *model.App) string {
 			remaining--
 		}
 		spectrumHeight := 0
-		if cfg.ShowSpectrum && p.deps.Spectrum != nil && remaining >= 3 {
+		if cfg.ShowSpectrum && p.hasSpectrum() && remaining >= 3 {
 			lyricReserve := 0
 			if showLyrics {
 				lyricReserve = 3
@@ -696,7 +701,7 @@ func (p *Page) View(a *model.App) string {
 			}
 			lines = append(lines, p.spectrumLines(contentWidth, spectrumHeight)...)
 			remaining -= spectrumHeight
-		} else if cfg.ShowSpectrum && p.deps.Spectrum == nil && remaining > 0 {
+		} else if cfg.ShowSpectrum && !p.hasSpectrum() && remaining > 0 {
 			lines = append(lines, ss.Muted.Render("当前播放源不支持频谱"))
 			remaining--
 		}

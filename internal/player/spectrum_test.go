@@ -244,3 +244,33 @@ func TestPCMAnalyzerStateResetConcurrentNoRace(t *testing.T) {
 	}
 	<-done
 }
+
+type staticSpectrumStub struct{}
+
+func (staticSpectrumStub) Spectrum() SpectrumFrame                  { return SpectrumFrame{} }
+func (staticSpectrumStub) RawSamples(RawSampleFrame) RawSampleFrame { return RawSampleFrame{} }
+
+type dynamicSpectrumStub struct {
+	staticSpectrumStub
+	available bool
+}
+
+func (d dynamicSpectrumStub) SpectrumAvailable() bool { return d.available }
+
+func TestHasSpectrum(t *testing.T) {
+	if sp, ok := HasSpectrum(nil); ok || sp != nil {
+		t.Fatalf("HasSpectrum(nil) = (%v, %v), want (nil, false)", sp, ok)
+	}
+	if sp, ok := HasSpectrum("not-a-provider"); ok || sp != nil {
+		t.Fatalf("HasSpectrum(string) = (%v, %v), want (nil, false)", sp, ok)
+	}
+	if sp, ok := HasSpectrum(staticSpectrumStub{}); !ok || sp == nil {
+		t.Fatalf("HasSpectrum(staticSpectrumStub) = (%v, %v), want (non-nil, true)", sp, ok)
+	}
+	if sp, ok := HasSpectrum(dynamicSpectrumStub{available: false}); ok || sp != nil {
+		t.Fatalf("HasSpectrum(unavailable) = (%v, %v), want (nil, false)", sp, ok)
+	}
+	if sp, ok := HasSpectrum(dynamicSpectrumStub{available: true}); !ok || sp == nil {
+		t.Fatalf("HasSpectrum(available) = (%v, %v), want (non-nil, true)", sp, ok)
+	}
+}

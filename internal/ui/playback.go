@@ -35,7 +35,7 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 	spectrogram := &SpectrogramRenderer{nowFn: time.Now}
 	var provider player.SpectrumProvider
 	if n.player != nil {
-		provider, _ = n.player.Player.(player.SpectrumProvider)
+		provider, _ = player.HasSpectrum(n.player.Player)
 		spectrum.provider, spectrogram.provider = provider, provider
 	}
 	lyrics := NewLyricRenderer(n, n.lyricService, true)

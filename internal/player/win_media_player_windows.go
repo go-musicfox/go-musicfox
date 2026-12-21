@@ -21,6 +21,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	control "github.com/go-musicfox/go-musicfox/internal/remote_control"
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/internal/windriver/wasapi"
 )
 
 const (
@@ -57,12 +58,17 @@ type winMediaPlayer struct {
 	curMusic URLMusic
 	timer    *Timer
 
-	volume    int
-	state     types.State
-	failed    atomic.Bool
-	timeChan  chan time.Duration
-	stateChan chan types.State
-	musicChan chan URLMusic
+	volume       int
+	volumeAtomic atomic.Int32
+	state        types.State
+	failed       atomic.Bool
+	timeChan     chan time.Duration
+	stateChan    chan types.State
+	musicChan    chan URLMusic
+
+	spectrum          *PCMAnalyzer
+	loopback          *wasapi.ProcessLoopback
+	spectrumAvailable atomic.Bool
 
 	close chan struct{}
 }
@@ -77,11 +83,41 @@ func NewWinMediaPlayer() *winMediaPlayer {
 		volume:    100,
 	}
 
+	p.volumeAtomic.Store(int32(p.volume))
+	p.initSpectrum()
 	p.buildWinPlayer()
 
 	WaitGoStart(p.listen)
 
 	return p
+}
+
+func (p *winMediaPlayer) initSpectrum() {
+	if configs.AppConfig == nil {
+		return
+	}
+	mainCfg := configs.AppConfig.Main
+	needSpectrum := mainCfg.Visualizer.Enable ||
+		(mainCfg.PlaybackPage.Enable && (mainCfg.PlaybackPage.ShowSpectrum || (mainCfg.PlaybackPage.ShowCover && mainCfg.PlaybackPage.EnergyBreathing))) ||
+		(mainCfg.Lyric.DesktopLyrics.Enable && mainCfg.Lyric.DesktopLyrics.SpectrumEnabled && desktopLyricsAvailable)
+	if !needSpectrum {
+		return
+	}
+	analyzer := NewPCMAnalyzer(spectrumAnalysisInterval(mainCfg))
+	lb, err := wasapi.StartProcessLoopback(wasapi.Options{
+		Handler: analyzer.NewConsumer(),
+		GainFn: func() float32 {
+			return wasapi.VolumeCompensationGain(int(p.volumeAtomic.Load()))
+		},
+	})
+	if err != nil {
+		slog.Warn("windows process loopback unavailable; disabling spectrum", slogx.Error(err))
+		analyzer.Close()
+		return
+	}
+	p.spectrum = analyzer
+	p.loopback = lb
+	p.spectrumAvailable.Store(true)
 }
 
 func (p *winMediaPlayer) buildWinPlayer() {
@@ -213,6 +249,10 @@ func (p *winMediaPlayer) listen() {
 			p.Pause()
 			reset()
 			p.failed.Store(false)
+
+			if p.spectrum != nil && p.loopback != nil {
+				p.loopback.SetHandler(p.spectrum.NewConsumer())
+			}
 
 			uri = Must1(foundation.UriCreateUri(p.curMusic.URL))
 			mediaSource = Must1(core.MediaSourceCreateFromUri(uri))
@@ -365,6 +405,24 @@ func (p *winMediaPlayer) StateChan() <-chan types.State {
 	return p.stateChan
 }
 
+func (p *winMediaPlayer) Spectrum() SpectrumFrame {
+	if p.spectrum == nil {
+		return SpectrumFrame{}
+	}
+	return p.spectrum.Spectrum()
+}
+
+func (p *winMediaPlayer) RawSamples(dst RawSampleFrame) RawSampleFrame {
+	if p.spectrum == nil {
+		return RawSampleFrame{}
+	}
+	return p.spectrum.RawSamples(dst)
+}
+
+func (p *winMediaPlayer) SpectrumAvailable() bool {
+	return p.spectrumAvailable.Load()
+}
+
 func (p *winMediaPlayer) UpVolume() {
 	p.l.Lock()
 	defer p.l.Unlock()
@@ -373,6 +431,7 @@ func (p *winMediaPlayer) UpVolume() {
 	} else {
 		p.volume += 5
 	}
+	p.volumeAtomic.Store(int32(p.volume))
 	if p.player != nil {
 		Must(p.player.SetVolume(float64(p.volume) / 100.0))
 	}
@@ -386,6 +445,7 @@ func (p *winMediaPlayer) DownVolume() {
 	} else {
 		p.volume -= 5
 	}
+	p.volumeAtomic.Store(int32(p.volume))
 	if p.player != nil {
 		Must(p.player.SetVolume(float64(p.volume) / 100.0))
 	}
@@ -405,6 +465,7 @@ func (p *winMediaPlayer) SetVolume(volume int) {
 	p.l.Lock()
 	defer p.l.Unlock()
 	p.volume = volume
+	p.volumeAtomic.Store(int32(p.volume))
 	if p.player != nil {
 		Must(p.player.SetVolume(float64(p.volume) / 100.0))
 	}
@@ -421,6 +482,13 @@ func (p *winMediaPlayer) Close() {
 	if p.close != nil {
 		close(p.close)
 		p.close = nil
+	}
+	if p.loopback != nil {
+		_ = p.loopback.Close()
+	}
+	p.spectrumAvailable.Store(false)
+	if p.spectrum != nil {
+		p.spectrum.Close()
 	}
 	if p.player != nil {
 		p.player.Release()
