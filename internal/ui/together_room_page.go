@@ -31,6 +31,7 @@ const (
 	roomRefresh
 	roomLeave
 	roomOverview
+	roomHeardTab
 	roomChatTab
 	roomChatInput
 	roomChatSend
@@ -49,6 +50,20 @@ type roomHit struct {
 	x, y, width int
 }
 
+type roomQueueBuffer struct {
+	queue              together.RoomQueuePage
+	seen, queueCursors map[string]bool
+}
+
+// Keep selection and scroll position with the list they refer to. Only the
+// visible list can issue requests; switching invalidates outstanding responses.
+type roomListState struct {
+	roomQueueBuffer
+	queueLoaded, queueFailed bool
+	focus                    roomAction
+	offset, queueColumns     int
+}
+
 // TogetherRoomPage is a view of an existing session. It never owns the room
 // heartbeat, and closing it does not leave the room.
 type TogetherRoomPage struct {
@@ -61,20 +76,21 @@ type TogetherRoomPage struct {
 	progress                               playback.ProgressLine
 	buttons                                []roomButton
 	hits                                   []roomHit
-	focus, hover                           roomAction
-	offset, maxOffset                      int
+	hover                                  roomAction
+	maxOffset                              int
 	showBar                                bool
 	started, busy, leaveConfirmed, leaving bool
 	tips                                   string
-	queue                                  together.RoomQueuePage
-	queueLoaded, queueFailed               bool
-	seen                                   map[string]bool
-	queueCursors                           map[string]bool
-	queueVersion                           uint64
-	detailHeight, queueColumns             int
-	queueCmd                               tea.Cmd
-	chat                                   *roomChat
-	chatOpen                               bool
+	roomListState
+	otherList                roomListState
+	heardOpen, changingQueue bool
+	multiSession             uint64
+	queueVersion             uint64
+	pendingQueue             *roomQueueBuffer
+	detailHeight             int
+	queueCmd                 tea.Cmd
+	chat                     *roomChat
+	chatOpen                 bool
 }
 
 type roomStartMsg struct{ page *TogetherRoomPage }
@@ -105,6 +121,7 @@ func (n *Netease) newTogetherRoomPage(fromPlayback bool) *TogetherRoomPage {
 	snapshot, _ := n.together.Snapshot()
 	page := &TogetherRoomPage{n: n, roomID: snapshot.RoomID, userID: n.userID(), snapshot: snapshot,
 		fromPlayback: fromPlayback, keys: keybindings.BuildKeyToOperateTypeMap(configs.EffectiveKeybindings)}
+	page.multiSession = n.together.MultiSessionID()
 	if session := n.together.Chat(); session != nil {
 		page.chat = newRoomChat(session)
 	}
@@ -130,6 +147,7 @@ func (p *TogetherRoomPage) Msg() tea.Msg { return roomStartMsg{p} }
 func (p *TogetherRoomPage) active() bool {
 	room, ok := p.n.together.RoomInfo()
 	return ok && room.RoomID == p.roomID && p.userID == p.n.userID() &&
+		p.multiSession == p.n.together.MultiSessionID() &&
 		(p.chat == nil || p.chat.session == p.n.together.Chat())
 }
 
@@ -140,6 +158,10 @@ func (p *TogetherRoomPage) returnPage() model.Page {
 	}
 	next := p.n.newTogetherRoomPage(false)
 	next.fromPlayback = p.fromPlayback
+	if p.heardOpen {
+		next.heardOpen = true
+		next.roomListState, next.otherList = p.roomListState, p.otherList
+	}
 	return next
 }
 
@@ -169,6 +191,23 @@ func (p *TogetherRoomPage) tick() tea.Cmd {
 	return tea.Tick(time.Second, func(time.Time) tea.Msg { return roomTickMsg{page: p} })
 }
 
+func (p *TogetherRoomPage) switchList(heard bool) tea.Cmd {
+	if p.snapshot.Kind != together.KindMulti || p.changingQueue || (p.chat != nil && p.chat.sending) {
+		return nil
+	}
+	if p.chatOpen {
+		p.switchChat(false)
+	}
+	if p.heardOpen == heard {
+		return nil
+	}
+	p.roomListState, p.otherList = p.otherList, p.roomListState
+	p.heardOpen, p.busy = heard, false
+	p.hover, p.hits, p.tips = 0, p.hits[:0], ""
+	p.n.playbackIdle.lastActivity = time.Now()
+	return p.load(false)
+}
+
 func (p *TogetherRoomPage) load(refresh bool) tea.Cmd {
 	return p.loadQueue(refresh, "")
 }
@@ -177,23 +216,27 @@ func (p *TogetherRoomPage) loadQueue(refresh bool, cursor string) tea.Cmd {
 	if p.busy || (!refresh && p.snapshot.Kind != together.KindMulti) {
 		return nil
 	}
-	// Only the initial read blocks queue actions. Refreshes and mutations
-	// supersede any pending continuation without discarding visible songs.
+	// A new read supersedes unfinished pages, never the visible list.
+	if cursor == "" {
+		p.pendingQueue = nil
+	}
 	p.busy = cursor == ""
 	p.queueVersion++
 	version := p.queueVersion
-	snapshot := p.snapshot
+	snapshot, heard := p.snapshot, p.heardOpen
 	return func() tea.Msg {
 		msg := roomDataMsg{page: p, refresh: refresh, cursor: cursor, version: version, bizID: snapshot.SongBizID, songID: snapshot.SongID}
 		manager := p.n.together
-		if room, ok := manager.RoomInfo(); !ok || room.RoomID != p.roomID {
+		if room, ok := manager.RoomInfo(); !ok || room.RoomID != p.roomID || manager.MultiSessionID() != p.multiSession {
 			msg.code = _struct.UnknownError
 			return msg
 		}
-		if refresh {
+		if refresh && !heard {
 			msg.refreshed = manager.RefreshSnapshot()
 		}
-		if snapshot.Kind == together.KindMulti {
+		if heard {
+			msg.queue, msg.code = manager.PlayedSongs()
+		} else if snapshot.Kind == together.KindMulti {
 			msg.queue, msg.code = manager.WaitingSongs(cursor)
 		}
 		return msg
@@ -205,18 +248,9 @@ func (p *TogetherRoomPage) updateSnapshot() bool {
 	if !ok || s.RoomID != p.roomID {
 		return false
 	}
-	changed := s.SongBizID != p.snapshot.SongBizID || s.SongID != p.snapshot.SongID || s.WaitSongCount != p.snapshot.WaitSongCount
+	changed := s.SongBizID != p.snapshot.SongBizID || s.SongID != p.snapshot.SongID || (!p.heardOpen && s.WaitSongCount != p.snapshot.WaitSongCount)
 	p.snapshot = s
 	return changed
-}
-
-func (p *TogetherRoomPage) refreshDetails() bool {
-	if !p.updateSnapshot() {
-		return false
-	}
-	p.queue, p.queueLoaded, p.queueFailed = together.RoomQueuePage{}, false, false
-	p.hover, p.offset = 0, 0
-	return true
 }
 
 func (p *TogetherRoomPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
@@ -243,12 +277,28 @@ func (p *TogetherRoomPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 			p.chat = newRoomChat(session)
 		}
 	}
+	if p.snapshot.Kind == together.KindMulti {
+		switch input := msg.(type) {
+		case tea.MouseClickMsg:
+			if action := p.at(input.X, input.Y); input.Button == tea.MouseLeft && (action == roomOverview || action == roomHeardTab) {
+				return p, p.switchList(action == roomHeardTab)
+			}
+		case tea.KeyPressMsg:
+			if input.String() == "w" && (!p.chatOpen || !p.chat.input.Focused()) {
+				return p, p.switchList(!p.heardOpen || p.chatOpen)
+			}
+		}
+	}
 	if p.chat != nil {
 		if handled, page, cmd := p.handleChat(msg, a); handled {
 			return page, cmd
 		}
 	}
 	switch msg := msg.(type) {
+	case roomHeardActionMsg:
+		if msg.page == p {
+			return p.runHeardAction(a, msg)
+		}
 	case roomQueueResult:
 		if msg.page == p {
 			return p, p.finishQueueChange(msg)
@@ -261,20 +311,20 @@ func (p *TogetherRoomPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 		}
 		if msg.page == p && !p.started {
 			p.started = true
-			p.refreshDetails()
+			p.updateSnapshot()
 			return p, tea.Batch(p.tick(), p.load(false))
 		}
 	case roomTickMsg:
 		if msg.page == p && p.started {
 			p.tips = ""
 			cfg := configs.AppConfig.Main.PlaybackPage
-			if msg.idle && !p.busy && !p.chatOpen && !a.HasPopup() && cfg.Enable && cfg.IdleTimeout() > 0 && p.n.player.State() == types.Playing {
+			if msg.idle && !p.busy && !p.chatOpen && !p.heardOpen && !a.HasPopup() && cfg.Enable && cfg.IdleTimeout() > 0 && p.n.player.State() == types.Playing {
 				// Consume this tick. Playback sends the room's start message on collapse.
 				p.started, p.hover = false, 0
 				page := p.n.playbackPage(p)
 				return page, tea.Batch(page.Init(a), a.SetMousePointer("default"))
 			}
-			if p.refreshDetails() {
+			if p.updateSnapshot() {
 				return p, tea.Batch(p.tick(), p.load(false))
 			}
 			return p, p.tick()
@@ -285,26 +335,33 @@ func (p *TogetherRoomPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 		}
 		p.busy = false
 		p.updateSnapshot()
-		if msg.refresh {
+		if msg.refresh && !p.heardOpen {
 			p.tips = "房间信息已刷新"
 			if !msg.refreshed {
 				p.tips = "未能刷新房间信息，请稍后重试"
 			}
 		}
 		if p.snapshot.Kind == together.KindMulti {
-			if msg.bizID != p.snapshot.SongBizID || msg.songID != p.snapshot.SongID || (msg.cursor != "" && msg.cursor != p.queue.Cursor) {
-				p.queue, p.queueLoaded, p.queueFailed = together.RoomQueuePage{}, false, false
-				return p, p.load(false)
+			buffer := &p.roomQueueBuffer
+			if p.pendingQueue != nil {
+				buffer = p.pendingQueue
 			}
-			if msg.code != _struct.Success || (msg.cursor != "" && msg.queue.HasMore && p.queueCursors[msg.queue.Cursor]) {
+			if msg.bizID != p.snapshot.SongBizID || msg.songID != p.snapshot.SongID || (msg.cursor != "" && msg.cursor != buffer.queue.Cursor) {
+				return p, p.load(msg.refresh && p.heardOpen)
+			}
+			if msg.code != _struct.Success || (msg.cursor != "" && msg.queue.HasMore && buffer.queueCursors[msg.queue.Cursor]) {
+				p.pendingQueue = nil
 				p.queueFailed = true
 				p.tips = "待播列表加载失败，请刷新或重试"
+				if p.heardOpen {
+					p.tips = "我听过加载失败，按 r 重试"
+				}
 				return p, nil
 			}
-			p.applyQueue(msg.queue, msg.cursor != "")
-			if p.queue.HasMore {
-				return p, p.loadQueue(false, p.queue.Cursor)
+			if p.heardOpen && msg.refresh {
+				p.tips = "已播记录已刷新"
 			}
+			return p, p.applyQueue(msg.queue, msg.cursor != "")
 		}
 	case tea.WindowSizeMsg:
 		p.hits, p.hover = nil, 0
@@ -360,6 +417,9 @@ func (p *TogetherRoomPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "esc", "b":
+			if p.heardOpen {
+				return p, p.switchList(false)
+			}
 			return p.back(a)
 		case "tab":
 			p.move(1)
@@ -406,7 +466,9 @@ func (p *TogetherRoomPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cm
 				return p.activate(roomPlayer, a)
 			case keybindings.OpVolumeUp, keybindings.OpVolumeDown, keybindings.OpToggle, keybindings.OpPlayOrToggle, keybindings.OpNext, keybindings.OpPrevious, keybindings.OpSeekBackward1s, keybindings.OpSeekBackward5s, keybindings.OpSeekBackward10s, keybindings.OpSeekForward5s, keybindings.OpSeekForward10s:
 				p.n.controlPlaybackPage(op)
-				p.updateSnapshot()
+				if p.updateSnapshot() {
+					return p, p.load(false)
+				}
 			}
 		}
 	}

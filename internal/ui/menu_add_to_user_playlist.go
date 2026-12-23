@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/buger/jsonparser"
 	"github.com/go-musicfox/netease-music/service"
@@ -22,6 +23,7 @@ type AddToUserPlaylistMenu struct {
 	limit     int
 	hasMore   bool
 	action    bool // true for add, false for del
+	room      *TogetherRoomPage
 }
 
 func NewAddToUserPlaylistMenu(base baseMenu, userId int64, song structs.Song, action bool) *AddToUserPlaylistMenu {
@@ -32,6 +34,44 @@ func NewAddToUserPlaylistMenu(base baseMenu, userId int64, song structs.Song, ac
 		limit:    100,
 		action:   action,
 		song:     song,
+	}
+}
+
+func (m *AddToUserPlaylistMenu) enter(main *model.Main) model.Page {
+	subtitle := "将「" + m.song.Name + "」加入歌单"
+	if !m.action {
+		subtitle = "将「" + m.song.Name + "」从歌单中删除"
+	}
+	return main.EnterMenu(m, &model.MenuItem{Title: model.T(MsgMenuMyPlaylists), Subtitle: subtitle})
+}
+
+func (m *AddToUserPlaylistMenu) Action(a *model.App, index int) (model.Page, tea.Cmd) {
+	if m.room == nil {
+		return m.baseMenu.Action(a, index)
+	}
+	main := a.MustMain()
+	if search, ok := main.CurMenu().(*LocalSearchMenu); ok && search.Menu == m {
+		main.BackMenu() // Return from filtered results to the original picker.
+	}
+	if main.CurMenu() != m || index < 0 || index >= len(m.playlists) {
+		return nil, nil
+	}
+	main.SetSelectedIndex(index)
+	if page := addSongToUserPlaylist(m.netease, true); page != nil {
+		return page, page.Msg
+	}
+	return main, main.Msg
+}
+
+func (m *AddToUserPlaylistMenu) BeforeBackMenuHook() model.Hook {
+	if m.room == nil {
+		return nil
+	}
+	return func(main *model.Main) (bool, model.Page) {
+		if main.CurMenu() != m {
+			return true, nil
+		}
+		return true, m.room.returnPage()
 	}
 }
 
@@ -77,7 +117,11 @@ func (m *AddToUserPlaylistMenu) BeforeEnterMenuHook() model.Hook {
 		code, response := userPlaylists.UserPlaylist()
 		codeType := _struct.CheckCode(code)
 		if codeType == _struct.NeedLogin {
-			page, _ := m.netease.ToLoginPage(EnterMenuCallback(main))
+			callback := EnterMenuCallback(main)
+			if m.room != nil {
+				callback = m.room.returnPage
+			}
+			page, _ := m.netease.ToLoginPage(callback)
 			return false, page
 		} else if codeType != _struct.Success {
 			return false, nil

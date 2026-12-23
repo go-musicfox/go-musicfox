@@ -73,9 +73,13 @@ type RoomQueueEntry struct {
 	Uped            bool
 	UpCount         int64
 	SelfRecommended bool
+	PlayEnd         time.Time
+	LikeCount       int64
+	Liked           bool
+	Playing         bool
 }
 
-// RoomQueuePage is one server-ordered page of waiting recommendations.
+// RoomQueuePage is one server-ordered page of waiting or played recommendations.
 type RoomQueuePage struct {
 	Entries []RoomQueueEntry
 	Cursor  string

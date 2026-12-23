@@ -83,4 +83,6 @@ var (
 	TogetherMulti      = register("togetherMulti", KindText, Defaults{Unicode: "♬+", NerdFont: "\uf0c0", ASCII: "ooo"})
 	TogetherSkip       = register("togetherSkip", KindText, Defaults{Unicode: "▷|", NerdFont: "\U000f0661", ASCII: ">|"})
 	RoomChat           = register("roomChat", KindText, Defaults{Unicode: "…", NerdFont: "\U000f0ede", ASCII: "..."})
+	RoomThumb          = register("roomThumb", KindText, Defaults{Unicode: "\U0001f44d", NerdFont: "\U000f0514", ASCII: "+"})
+	RoomThumbActive    = register("roomThumbActive", KindText, Defaults{Unicode: "\U0001f44d", NerdFont: "\U000f0513", ASCII: "++"})
 )

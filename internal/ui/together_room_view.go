@@ -67,10 +67,23 @@ func (p *TogetherRoomPage) playbackLines(width, height int) []string {
 	}
 	s := p.snapshot
 	ss := style.CurrentStyleSet()
-	if s.SongID <= 0 {
-		return []string{ss.Muted.Render("等待播放歌曲")}
+	rows := 1
+	if height >= 2 {
+		rows++
 	}
-	lines := make([]string, 0, 3)
+	if height >= 10 {
+		rows++
+	}
+	if s.SongID <= 0 {
+		// Reserve the progress area between songs so a visible grid stays put.
+		if s.Kind != together.KindMulti || !p.queueLoaded {
+			rows = 1
+		}
+		lines := make([]string, rows)
+		lines[0] = ss.Muted.Render("等待播放歌曲")
+		return lines
+	}
+	lines := make([]string, rows)
 	title := roomText(s.SongName)
 	if title == "" {
 		title = fmt.Sprintf("歌曲 %d", s.SongID)
@@ -92,11 +105,8 @@ func (p *TogetherRoomPage) playbackLines(width, height int) []string {
 			metadata = roomLine(metadata, ss.Muted.Render(from), width)
 		}
 	}
-	lines = append(lines, metadata)
-	if height >= 2 {
-		if height >= 10 {
-			lines = append(lines, "")
-		}
+	lines[0] = metadata
+	if rows > 1 {
 		var progress string
 		if s.Duration > 0 {
 			progress, _ = p.progress.Render(min(width, 72), s.SongID, s.Progress, s.Duration, themePrimaryStyle(), p.n.spectrumRenderer.ramp)
@@ -104,7 +114,7 @@ func (p *TogetherRoomPage) playbackLines(width, height int) []string {
 			// Missing duration in a room snapshot does not imply a live stream.
 			progress = themePrimaryStyle().Render(podcastChapterTimeText(max(0, s.Progress)))
 		}
-		lines = append(lines, progress)
+		lines[rows-1] = progress
 	}
 	return lines
 }
@@ -139,11 +149,80 @@ func (p *TogetherRoomPage) memberLine(width int) string {
 	return heading + style.CurrentStyleSet().Muted.Render(truncateDisplay(names.String(), available))
 }
 
+func (p *TogetherRoomPage) roomTabs(x, y, width int) string {
+	ss := style.CurrentStyleSet()
+	var line strings.Builder
+	used := 0
+	gap := "   "
+	overview := pageSymbolPrefix(symbol.TogetherMulti) + "房间概览"
+	heard := pageSymbolPrefix(symbol.Clock) + "我听过"
+	chat := pageSymbolPrefix(symbol.RoomChat) + "聊天"
+	if width < 16 {
+		overview, heard, chat, gap = "播", "听过", "聊", " "
+	} else if width < 36 {
+		overview, heard, chat, gap = "概览", "我听过", "聊天", " "
+	}
+	add := func(action roomAction, label string, selected bool) {
+		if used > 0 {
+			line.WriteString(gap)
+			used += len(gap)
+		}
+		label = truncateDisplay(label, width-used)
+		cells := ansi.StringWidth(label)
+		if cells == 0 {
+			return
+		}
+		p.hits = append(p.hits, roomHit{action, x + used, y, cells})
+		used += cells
+		switch {
+		case p.hover == action:
+			line.WriteString(ss.MenuItemHover.Underline(!selected).Render(label))
+		case selected:
+			line.WriteString(themePrimaryStyle().Bold(true).Underline(true).Render(label))
+		default:
+			line.WriteString(ss.Muted.Render(label))
+		}
+	}
+	add(roomOverview, overview, !p.chatOpen && !p.heardOpen)
+	add(roomHeardTab, heard, !p.chatOpen && p.heardOpen)
+	if p.chat != nil {
+		if unread := p.chat.session.Snapshot().Unread; unread > 0 && (!p.chatOpen || p.chat.browsing) {
+			badge := fmt.Sprintf(" (%d)", unread)
+			if used+len(gap)+ansi.StringWidth(chat)+len(badge) <= width {
+				chat += badge
+			}
+		}
+		add(roomChatTab, chat, p.chatOpen)
+	}
+	return line.String()
+}
+
+func (p *TogetherRoomPage) queueRecommender(entry together.RoomQueueEntry) string {
+	if entry.SelfRecommended || (entry.UserID != 0 && entry.UserID == p.userID) {
+		return "我"
+	}
+	if name := roomText(entry.Recommender); name != "" {
+		return name
+	}
+	if !p.heardOpen {
+		return ""
+	}
+	if entry.UserID == 0 {
+		return "系统推荐"
+	}
+	return "听友"
+}
+
 func (p *TogetherRoomPage) queueLine(index, width int) string {
 	ss := style.CurrentStyleSet()
 	if index == 0 {
 		title := "接下来"
-		if p.snapshot.Kind == together.KindMulti {
+		if p.heardOpen {
+			title = "最近已播"
+			if p.queueLoaded {
+				title += fmt.Sprintf("  %d 首", len(p.queue.Entries))
+			}
+		} else if p.snapshot.Kind == together.KindMulti {
 			title = "待播歌曲"
 			loaded := len(p.queue.Entries)
 			switch count := p.snapshot.WaitSongCount; {
@@ -171,7 +250,7 @@ func (p *TogetherRoomPage) queueLine(index, width int) string {
 	action := roomEntry + roomAction(index-1)
 	rowStyle := ss.MenuItem
 	if p.focus == action {
-		rowStyle = ss.SelectedItem
+		rowStyle = ss.SelectedItem.UnsetBackground().UnsetReverse()
 	} else if p.hover == action {
 		rowStyle = ss.MenuItemHover
 	}
@@ -179,6 +258,16 @@ func (p *TogetherRoomPage) queueLine(index, width int) string {
 		return rowStyle.Render("加载失败，点击重试")
 	}
 	if len(p.queue.Entries) == 0 {
+		if p.heardOpen {
+			switch {
+			case p.queueFailed:
+				return ss.Muted.Render("已播记录加载失败，按 r 重试")
+			case !p.queueLoaded:
+				return ss.Muted.Render("正在读取已播记录" + symbol.Get(symbol.Ellipsis))
+			default:
+				return ss.Muted.Render("暂无已播歌曲")
+			}
+		}
 		label := "暂无待播歌曲"
 		if p.queueFailed {
 			label = "待播歌曲加载失败"
@@ -189,23 +278,45 @@ func (p *TogetherRoomPage) queueLine(index, width int) string {
 	}
 	entry := p.queue.Entries[index-1]
 	name := roomText(entry.Song.Name)
+	if name == "" {
+		name = fmt.Sprintf("歌曲 %d", entry.Song.Id)
+	}
 	if artist := roomText(entry.Song.ArtistName()); artist != "" {
 		name += " - " + artist
 	}
-	who := roomText(entry.Recommender)
-	if entry.SelfRecommended || (entry.UserID != 0 && entry.UserID == p.userID) {
-		who = "我"
-	}
-	if entry.UpCount > 0 {
-		if who != "" {
-			who += "  "
+	var prefix string
+	count, active := entry.UpCount, entry.Uped
+	if p.heardOpen {
+		count, active = entry.LikeCount, entry.Liked
+		if width >= 22 {
+			prefix = "--:--  "
+			if !entry.PlayEnd.IsZero() {
+				prefix = entry.PlayEnd.Local().Format("15:04") + "  "
+			}
 		}
-		who += fmt.Sprintf("顶 %d", entry.UpCount)
+	} else if width >= 8 {
+		prefix = fmt.Sprintf("%02d  ", index)
 	}
-	if entry.Uped {
-		who = strings.TrimSpace(who + "  已顶")
+	available := width - len(prefix)
+	icon, iconStyle := symbol.RoomThumb, ss.Muted
+	if active {
+		icon, iconStyle = symbol.RoomThumbActive, themePrimaryStyle().Bold(true)
 	}
-	return roomLine(ss.Muted.Render(fmt.Sprintf("%02d  ", index))+rowStyle.Render(name), ss.Muted.Render(truncateDisplay(who, width/2)), width)
+	votes := pageSymbolPrefix(icon) + strconv.FormatInt(count, 10)
+	voteWidth := 1 + ansi.StringWidth(votes)
+	// Keep the title legible before allocating space to the recommender.
+	if available-voteWidth < 8 {
+		return ss.Muted.Render(prefix) + rowStyle.Render(truncateDisplay(name, available))
+	}
+	available -= voteWidth
+	var who string
+	if available >= 12 {
+		if label := p.queueRecommender(entry); label != "" {
+			who = " " + truncateDisplay(label, min(18, width/3, available-9))
+			available -= ansi.StringWidth(who)
+		}
+	}
+	return ss.Muted.Render(prefix) + rowStyle.Render(truncateDisplay(name, available)) + " " + iconStyle.Render(votes) + ss.Muted.Render(who)
 }
 
 // Each column needs room for the index, title and recommender.
@@ -260,7 +371,16 @@ func (p *TogetherRoomPage) writeDetails(x, y, width, height int, write func(stri
 		p.detailHeight -= headerRows
 		y += headerRows
 	}
-	p.queueColumns = max(1, min(len(p.queue.Entries), (width+roomColumnGap)/(30+roomColumnGap)))
+	columns := (width + roomColumnGap) / (30 + roomColumnGap)
+	if p.heardOpen {
+		// Leave at least one wide character per title on tiny terminals.
+		columns = min(2, (width+roomColumnGap)/(2+roomColumnGap))
+	}
+	columns = max(1, min(len(p.queue.Entries), columns))
+	if columns != p.columns() {
+		p.offset = p.offset * p.columns() / columns
+	}
+	p.queueColumns = columns
 	rows := max(1, p.gridRows())
 	p.maxOffset = max(0, rows-p.detailHeight)
 	if p.focus >= roomEntry && int(p.focus-roomEntry) < p.queueItems() {
@@ -303,7 +423,11 @@ func (p *TogetherRoomPage) buildButtons() {
 		add(roomPlayer, symbol.Playing, "播放页", true)
 	}
 	add(roomCopy, symbol.Copy, model.T(MsgTogetherCopyLink), false)
-	add(roomRefresh, symbol.Refresh, model.T(MsgTogetherRefresh), false)
+	if p.heardOpen {
+		add(roomRefresh, symbol.Refresh, "刷新已播记录", false)
+	} else {
+		add(roomRefresh, symbol.Refresh, model.T(MsgTogetherRefresh), false)
+	}
 	add(roomLeave, symbol.Close, model.T(MsgTogetherLeave), false)
 	if p.focus >= roomEntry && (int(p.focus-roomEntry) < p.queueItems() || !p.queueLoaded) {
 		return
@@ -431,12 +555,12 @@ func (p *TogetherRoomPage) View(a *model.App) string {
 		write(ss.Muted.Render(model.T(MsgTogetherNoRoom)))
 		return finishCustomPageView(&out, a)
 	}
-	if p.chat != nil {
+	if s.Kind == together.KindMulti {
 		if h-top >= 18 {
 			write("")
 		}
 		if h-top >= 4 {
-			tabs := p.chatTabs(x, top+1, width)
+			tabs := p.roomTabs(x, top+1, width)
 			if p.chatOpen && s.SongID > 0 && width-ansi.StringWidth(tabs) >= 28 {
 				state := types.Paused
 				if s.Playing {

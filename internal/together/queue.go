@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -158,6 +159,12 @@ func (api multiAPI) waiting(roomID, cursor string) (RoomQueuePage, string, _stru
 	code, body := api.call("/api/listen/together/multi/match/wait/song/list", map[string]string{
 		"roomId": roomID, "page": string(pagination),
 	})
+	return decodeQueuePage(code, body, &cursor)
+}
+
+// Only waiting pages have a usable cursor. A nil cursor requests a single
+// played page and deliberately discards all pagination hints.
+func decodeQueuePage(code float64, body []byte, waitingCursor *string) (RoomQueuePage, string, _struct.ResCode) {
 	data, message, codeType := multiResponse(code, body)
 	if codeType != _struct.Success {
 		return RoomQueuePage{}, message, codeType
@@ -172,11 +179,15 @@ func (api multiAPI) waiting(roomID, cursor string) (RoomQueuePage, string, _stru
 				CoverURL   string          `json:"coverUrl"`
 				Uped       json.RawMessage `json:"uped"`
 				UpCount    json.RawMessage `json:"upCnt"`
+				LikeCount  roomNumber      `json:"zanCnt"`
 			} `json:"songInfo"`
-			UserID          roomIDJSON `json:"rcmdUid"`
-			Nickname        string     `json:"nickname"`
-			Uped            bool       `json:"uped"`
-			SelfRecommended bool       `json:"selfRcmd"`
+			UserID          roomIDJSON  `json:"rcmdUid"`
+			Nickname        string      `json:"nickname"`
+			Uped            bool        `json:"uped"`
+			SelfRecommended bool        `json:"selfRcmd"`
+			PlayEnd         *roomNumber `json:"playEnd"`
+			Playing         bool        `json:"playing"`
+			Liked           bool        `json:"liked"`
 		} `json:"songLists"`
 		Page struct {
 			More   *bool  `json:"more"`
@@ -186,12 +197,21 @@ func (api multiAPI) waiting(roomID, cursor string) (RoomQueuePage, string, _stru
 	if err := json.Unmarshal(data, &result); err != nil || result.SongLists == nil || result.Page.More == nil {
 		return RoomQueuePage{}, message, _struct.UnknownError
 	}
-	page := RoomQueuePage{Cursor: result.Page.Cursor, HasMore: *result.Page.More}
-	if page.HasMore && (page.Cursor == "" || page.Cursor == cursor) {
-		return page, message, _struct.UnknownError
+	var page RoomQueuePage
+	if waitingCursor != nil {
+		page.Cursor, page.HasMore = result.Page.Cursor, *result.Page.More
+		if page.HasMore && (page.Cursor == "" || page.Cursor == *waitingCursor) {
+			return page, message, _struct.UnknownError
+		}
 	}
-	page.Entries = make([]RoomQueueEntry, 0, len(*result.SongLists))
-	for _, item := range *result.SongLists {
+	items := *result.SongLists
+	page.Entries = make([]RoomQueueEntry, 0, len(items))
+	var seen map[string]bool
+	if waitingCursor == nil {
+		seen = make(map[string]bool, len(items))
+	}
+	for i := range items {
+		item := &items[i]
 		id, err := strconv.ParseInt(string(item.SongInfo.ResourceID), 10, 64)
 		if err != nil || id <= 0 || item.SongInfo.BizID == "" {
 			return RoomQueuePage{}, message, _struct.UnknownError
@@ -202,6 +222,16 @@ func (api multiAPI) waiting(roomID, cursor string) (RoomQueuePage, string, _stru
 			if err != nil {
 				return RoomQueuePage{}, message, _struct.UnknownError
 			}
+		}
+		if waitingCursor == nil {
+			bizID := string(item.SongInfo.BizID)
+			if item.Playing || seen[bizID] {
+				continue
+			}
+			if item.PlayEnd != nil && !item.PlayEnd.valid {
+				return RoomQueuePage{}, message, _struct.UnknownError
+			}
+			seen[bizID] = true
 		}
 		song := structs.Song{Id: id, Name: item.SongInfo.Title, Album: structs.Album{PicUrl: item.SongInfo.CoverURL}}
 		for _, name := range item.SongInfo.ArtistName {
@@ -219,9 +249,14 @@ func (api multiAPI) waiting(roomID, cursor string) (RoomQueuePage, string, _stru
 				upCount = value
 			}
 		}
+		var playEnd time.Time
+		if item.PlayEnd != nil && item.PlayEnd.value > 0 {
+			playEnd = time.UnixMilli(item.PlayEnd.value)
+		}
 		page.Entries = append(page.Entries, RoomQueueEntry{
 			BizID: string(item.SongInfo.BizID), Song: song, UserID: userID, Recommender: item.Nickname,
 			Uped: uped, UpCount: upCount, SelfRecommended: item.SelfRecommended,
+			PlayEnd: playEnd, LikeCount: item.SongInfo.LikeCount.value, Liked: item.Liked, Playing: item.Playing,
 		})
 	}
 	return page, "", _struct.Success
@@ -233,6 +268,16 @@ func (m *Manager) multiSession() (RoomSnapshot, uint64, bool) {
 	snapshot := m.snapshot
 	snapshot.RoomID = m.room.RoomID
 	return snapshot, m.session, m.kind == KindMulti && m.room.RoomID != ""
+}
+
+// MultiSessionID identifies the current multi room attachment, or zero outside one.
+func (m *Manager) MultiSessionID() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.kind != KindMulti || m.room.RoomID == "" {
+		return 0
+	}
+	return m.session
 }
 
 func (m *Manager) sameMultiSession(roomID string, session uint64) bool {
@@ -293,6 +338,11 @@ func (m *Manager) RequestSkip() (string, _struct.ResCode) {
 
 // RecommendSong submits a music ID to the room without changing the personal queue.
 func (m *Manager) RecommendSong(songID int64) (string, _struct.ResCode) {
+	return m.RecommendSongInSession(songID, m.MultiSessionID())
+}
+
+// RecommendSongInSession refuses to send an earlier room's selection after a rejoin.
+func (m *Manager) RecommendSongInSession(songID int64, expected uint64) (string, _struct.ResCode) {
 	if songID <= 0 {
 		return "无效的音乐 ID", _struct.UnknownError
 	}
@@ -301,6 +351,9 @@ func (m *Manager) RecommendSong(songID int64) (string, _struct.ResCode) {
 	snapshot, session, ok := m.multiSession()
 	if !ok {
 		return "当前不在多人一起听房间", _struct.UnknownError
+	}
+	if expected == 0 || session != expected {
+		return "房间已变更", _struct.UnknownError
 	}
 	token, err := m.multi.token(context.Background())
 	if err != nil {
@@ -422,6 +475,40 @@ func (m *Manager) operateWaitingSong(songID int64, bizID, operation string) (str
 		cursors[page.Cursor] = struct{}{}
 		cursor = page.Cursor
 	}
+}
+
+// PlayedSongs reads the latest recommendations in server order. The played
+// endpoint repeats the first page when given its own cursor, so never expose it.
+func (m *Manager) PlayedSongs() (RoomQueuePage, _struct.ResCode) {
+	snapshot, session, ok := m.multiSession()
+	if !ok {
+		return RoomQueuePage{}, _struct.UnknownError
+	}
+	m.requestMu.Lock()
+	if session == 0 || m.MultiSessionID() != session {
+		m.requestMu.Unlock()
+		return RoomQueuePage{}, _struct.UnknownError
+	}
+	code, body := m.multi.call(matchPath+"/played/song/list", map[string]string{
+		"roomId": snapshot.RoomID, "sort": "2", "page": `{"size":100,"cursor":""}`,
+	})
+	m.requestMu.Unlock()
+	page, _, result := decodeQueuePage(code, body, nil)
+	if result != _struct.Success {
+		return RoomQueuePage{}, result
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.sameMultiSession(snapshot.RoomID, session) {
+		return RoomQueuePage{}, _struct.UnknownError
+	}
+	for i := range page.Entries {
+		if page.Entries[i].BizID == m.snapshot.SongBizID {
+			page.Entries = slices.Delete(page.Entries, i, i+1)
+			break
+		}
+	}
+	return page, _struct.Success
 }
 
 // WaitingSongs reads one page and excludes only the current recommendation ID.

@@ -39,40 +39,6 @@ func chatBody(m together.ChatMessage) string {
 	}
 }
 
-func (p *TogetherRoomPage) chatTabs(x, y, width int) string {
-	chat := p.chat.session.Snapshot()
-	overview, label := "房间概览", pageSymbolPrefix(symbol.RoomChat)+"聊天"
-	if width < 24 {
-		overview, label = "概览", "聊天"
-	}
-	if chat.Unread > 0 && (!p.chatOpen || p.chat.browsing) {
-		label += fmt.Sprintf(" (%d)", chat.Unread)
-	}
-	if width < 12 {
-		label, action := "聊天", roomChatTab
-		if p.chatOpen {
-			label, action = "概览", roomOverview
-		}
-		p.hits = append(p.hits, roomHit{action, x, y, min(4, width)})
-		return themePrimaryStyle().Render(label)
-	}
-	ss := style.CurrentStyleSet()
-	tab := func(action roomAction, text string, selected bool) string {
-		if p.hover == action {
-			return ss.MenuItemHover.Underline(!selected).Render(text)
-		}
-		if selected {
-			return themePrimaryStyle().Bold(true).Underline(true).Render(text)
-		}
-		return ss.Muted.Render(text)
-	}
-	left := tab(roomOverview, overview, !p.chatOpen)
-	gap := ansi.StringWidth(left) + 3
-	label = truncateDisplay(label, width-gap)
-	p.hits = append(p.hits, roomHit{roomOverview, x, y, gap - 3}, roomHit{roomChatTab, x + gap, y, ansi.StringWidth(label)})
-	return left + "   " + tab(roomChatTab, label, p.chatOpen)
-}
-
 func chatSender(m together.ChatMessage, viewer, owner int64) string {
 	name := roomText(m.Nickname)
 	if name == "" {

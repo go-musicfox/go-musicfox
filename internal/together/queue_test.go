@@ -18,6 +18,7 @@ func roomOperationManager() (*Manager, *fakePlayer) {
 	player := &fakePlayer{songs: []structs.Song{{Id: 12}, {Id: 34}}, loaded: 12, state: types.Playing}
 	m := New(player)
 	m.kind = KindMulti
+	m.session = 1
 	m.room = Room{RoomID: "room", Kind: KindMulti}
 	m.snapshot = RoomSnapshot{RoomID: "room", Kind: KindMulti, SongID: 12, SongBizID: "101"}
 	m.multi.checkToken = func() string { return "test-token" }
@@ -202,6 +203,12 @@ func TestRoomOperationsRejectInvalidContextBeforeNetwork(t *testing.T) {
 				}
 				if _, code := m.WaitingSongs(""); code == _struct.Success {
 					t.Fatal("invalid queue request accepted")
+				}
+				if m.MultiSessionID() != 0 {
+					t.Fatal("multi session exposed outside a multi room")
+				}
+				if _, code := m.PlayedSongs(); code == _struct.Success {
+					t.Fatal("invalid played request accepted")
 				}
 			}
 		})

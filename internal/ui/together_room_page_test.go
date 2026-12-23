@@ -142,7 +142,7 @@ func TestTogetherRoomVerticalSections(t *testing.T) {
 		a.Update(tea.WindowSizeMsg{Width: width, Height: 28})
 		view := p.View(a)
 		_, queueY := frameworkTextPosition(t, view, "待播歌曲")
-		x, songY := frameworkTextPosition(t, view, "深海 - 刘森  系统推荐  顶 2")
+		x, songY := frameworkTextPosition(t, view, "深海 - 刘森 "+symbol.Get(symbol.RoomThumb)+" 2 系统推荐")
 		membersX, membersY := frameworkTextPosition(t, view, "在线成员")
 		userX, userY := frameworkTextPosition(t, view, "成员甲")
 		screen := formStyledScreen(view)
@@ -274,8 +274,17 @@ func TestTogetherRoomButtonSpacingAndHits(t *testing.T) {
 			icons := []symbol.Key{symbol.AddToPlaylist, symbol.TogetherSkip, symbol.Playing, symbol.Copy, symbol.Refresh, symbol.Close}
 			content := min(width-4, 96)
 			left := (width - content) / 2
+			var buttons []roomHit
+			for _, hit := range p.hits {
+				if hit.action >= roomPlayer && hit.action <= roomLeave {
+					buttons = append(buttons, hit)
+				}
+			}
+			if len(buttons) != len(icons) {
+				t.Fatalf("unexpected footer actions: %+v", buttons)
+			}
 			for i, key := range icons {
-				hit := p.hits[i]
+				hit := buttons[i]
 				text := ansi.Cut(lines[hit.y], hit.x, hit.x+hit.width)
 				if !strings.HasPrefix(text, "[ "+symbol.Get(key)+" ") || !strings.HasSuffix(text, " ]") {
 					t.Fatalf("%s width %d: wrong icon or bounds: %q", preset, width, text)
@@ -285,12 +294,12 @@ func TestTogetherRoomButtonSpacingAndHits(t *testing.T) {
 				}
 			}
 			if width == 46 {
-				if p.hits[3].y == p.hits[5].y {
+				if buttons[3].y == buttons[5].y {
 					t.Fatal("narrow management controls did not wrap")
 				}
 				continue
 			}
-			for _, row := range [][]roomHit{p.hits[:3], p.hits[3:6]} {
+			for _, row := range [][]roomHit{buttons[:3], buttons[3:6]} {
 				last := row[len(row)-1]
 				if row[0].x != left || last.x+last.width != left+content || row[0].y != last.y {
 					t.Fatalf("buttons do not span the content: %+v", row)
@@ -396,7 +405,7 @@ func TestTogetherRoomDoubleControlsAndNavigation(t *testing.T) {
 	}
 	p := n.newTogetherRoomPage(false)
 	view := p.View(a)
-	if !strings.Contains(ansi.Strip(view), "第二首") || strings.Contains(ansi.Strip(view), "共享播放") {
+	if !strings.Contains(ansi.Strip(view), "第二首") || strings.Contains(ansi.Strip(view), "共享播放") || strings.Contains(ansi.Strip(view), "我听过") {
 		t.Fatalf("missing shared queue:\n%s", ansi.Strip(view))
 	}
 	x, y := frameworkTextPosition(t, view, symbol.Get(symbol.Pause)+" 暂停")

@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/symbol"
 	"github.com/go-musicfox/go-musicfox/internal/together"
 )
 
@@ -44,9 +45,10 @@ func TestTogetherQueueFirstPageIsReadOnlyAndSanitized(t *testing.T) {
 	a, n, engine := newMultiroomControlTestApp(t)
 	p := n.newTogetherRoomPage(false)
 	entry := queueTestEntry("1", 7, "\x1b[4m歌曲\x1b[0m\n标题", "歌手\x07", "推荐\x1b[31m者\x1b[0m")
+	entry.Uped, entry.UpCount = true, 3
 	p.applyQueue(together.RoomQueuePage{Entries: []together.RoomQueueEntry{entry}}, false)
 	view := p.View(a)
-	if strings.Contains(view, "\x1b[4m歌曲") || strings.Contains(view, "\x1b[31m者") || !strings.Contains(ansi.Strip(view), "歌曲 标题 - 歌手  推荐者") {
+	if strings.Contains(view, "\x1b[4m歌曲") || strings.Contains(view, "\x1b[31m者") || !strings.Contains(ansi.Strip(view), "歌曲 标题 - 歌手 "+symbol.Get(symbol.RoomThumbActive)+" 3 推荐者") {
 		t.Fatal("incorrect queue text or terminal styling")
 	}
 	p.Update(tea.KeyPressMsg{Code: tea.KeyDown}, a)
@@ -192,6 +194,81 @@ func TestTogetherQueueStopsCursorCycleAndResumes(t *testing.T) {
 	p.Update(retry(), a)
 	if view := ansi.Strip(p.View(a)); !strings.Contains(view, "最后一首") || strings.Contains(view, "重试") {
 		t.Fatal(view)
+	}
+}
+
+func TestTogetherQueueRefreshKeepsVisibleRows(t *testing.T) {
+	a, n, engine := newMultiroomControlTestApp(t)
+	p := n.newTogetherRoomPage(false)
+	p.started = true
+	p.applyQueue(together.RoomQueuePage{Entries: []together.RoomQueueEntry{
+		queueTestEntry("21", 1, "原推荐", "甲", ""),
+		queueTestEntry("22", 2, "选中歌曲", "乙", ""),
+	}}, false)
+	p.focusQueue(1)
+	second := `{"code":500}`
+	mockQueuePages(t, func(cursor string) string {
+		if cursor == "next" {
+			return second
+		}
+		return `{"code":200,"data":{"songLists":[{"songInfo":{"resourceId":3,"bizId":"23","title":"新推荐"}},{"songInfo":{"resourceId":4,"bizId":"24","title":"新增歌曲"}}],"page":{"cursor":"next","more":true}}}`
+	})
+	checkOld := func(stage string) {
+		t.Helper()
+		view := ansi.Strip(p.View(a))
+		if !strings.Contains(view, "原推荐") || !strings.Contains(view, "选中歌曲") || strings.Contains(view, "新推荐") || p.focus != roomEntry+1 {
+			t.Fatalf("%s: refresh replaced the visible list too early:\n%s", stage, view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if strings.Contains(line, "原推荐") {
+				t.Logf("%s: %s", stage, strings.TrimSpace(line))
+			}
+		}
+	}
+	p.snapshot.WaitSongCount++
+	p.Update(roomTickMsg{page: p}, a)
+	checkOld("count changed")
+	// A response from the previous song must trigger a new read without
+	// clearing the grid while that request is pending.
+	_, read := p.Update(roomDataMsg{page: p, version: p.queueVersion, bizID: "old-song"}, a)
+	checkOld("stale response")
+	_, next := p.Update(read(), a)
+	checkOld("first page")
+	p.Update(next(), a)
+	checkOld("failed continuation")
+	if !strings.Contains(ansi.Strip(p.View(a)), "加载失败") {
+		t.Fatal("refresh failure was hidden")
+	}
+	second = `{"code":200,"data":{"songLists":[{"songInfo":{"resourceId":2,"bizId":"22","title":"选中歌曲"}}],"page":{"more":false}}}`
+	_, refresh := p.Update(tea.KeyPressMsg{Code: 'r', Text: "r"}, a)
+	checkOld("manual refresh")
+	_, next = p.Update(refresh(), a)
+	checkOld("pending next page")
+	p.Update(next(), a)
+	view := ansi.Strip(p.View(a))
+	if strings.Contains(view, "原推荐") || !strings.Contains(view, "新推荐") || !strings.Contains(view, "选中歌曲") || p.focus != roomEntry+2 {
+		t.Fatalf("completed refresh did not preserve selection:\n%s", view)
+	}
+	assertMultiroomQueueUnchanged(t, n, engine)
+}
+
+func TestTogetherQueueRefreshEmptyPageWithContinuation(t *testing.T) {
+	a, n, _ := newMultiroomControlTestApp(t)
+	p := n.newTogetherRoomPage(false)
+	p.applyQueue(together.RoomQueuePage{Entries: []together.RoomQueueEntry{queueTestEntry("21", 1, "原推荐", "甲", "")}}, false)
+	mockQueuePages(t, func(cursor string) string {
+		if cursor == "" {
+			return `{"code":200,"data":{"songLists":[],"page":{"cursor":"more","more":true}}}`
+		}
+		return `{"code":200,"data":{"songLists":[],"page":{"more":false}}}`
+	})
+	_, next := p.Update(p.load(false)(), a)
+	if next == nil || !strings.Contains(ansi.Strip(p.View(a)), "原推荐") {
+		t.Fatal("an empty intermediate page cleared the grid")
+	}
+	p.Update(next(), a)
+	if view := ansi.Strip(p.View(a)); strings.Contains(view, "原推荐") || !strings.Contains(view, "暂无待播歌曲") {
+		t.Fatalf("completed empty refresh retained old entries:\n%s", view)
 	}
 }
 

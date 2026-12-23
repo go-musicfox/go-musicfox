@@ -134,78 +134,88 @@ func likeSong(n *Netease, isLike bool, isSelected bool) model.Page {
 			return nil
 		}
 
-		// TODO: 提取为函数
-		if n.user.MyLikePlaylistID == 0 {
-			userPlaylists := service.UserPlaylistService{
-				Uid:    strconv.FormatInt(n.user.UserId, 10),
-				Limit:  "1",
-				Offset: "0",
-			}
-			code, response := userPlaylists.UserPlaylist()
-			if _struct.CheckCode(code) != _struct.Success {
-				return nil
-			}
-			var err error
-			n.user.MyLikePlaylistID, err = jsonparser.GetInt(response, "playlist", "[0]", "id")
-			if err != nil {
-				slog.Error("获取歌单ID失败", "error", err)
-				return nil
-			}
-
-			// 写入本地数据库
-			table := storage.NewTable()
-			_ = table.SetByKVModel(storage.User{}, n.user)
-		}
-
-		op := "add"
-		if !isLike {
-			op = "del"
-		}
-		likeService := service.PlaylistTracksService{
-			TrackIds: []string{strconv.FormatInt(song.Id, 10)},
-			Op:       op,
-			Pid:      strconv.FormatInt(n.user.MyLikePlaylistID, 10),
-		}
-
-		if code, resp := likeService.PlaylistTracks(); code != 200 {
-			var msg string
-			if msg, _ = jsonparser.GetString(resp, "message"); msg == "" {
-				msg, _ = jsonparser.GetString(resp, "data", "message")
-			}
-			if msg == "" {
-				msg = model.T(MsgOperationLikeFailed)
-			}
-			notify.Notify(notify.NotifyContent{
-				Title:   msg,
-				Text:    n.player.CurSong().Name,
-				Url:     types.AppGithubUrl,
-				GroupId: types.GroupID,
-			})
-			return nil
-		}
-
-		go func() {
-			likelist.RefreshLikeList(n.user.UserId)
-			if n.player.CurSong().Id == song.Id {
-				n.player.recordPlaybackControl(keybindings.OpLikePlayingSong)
-			}
-			n.Rerender(false)
-		}()
-
-		title := model.T(MsgOperationLikeAdded)
-		if !isLike {
-			title = model.T(MsgOperationLikeRemoved)
-		}
-		notify.Notify(notify.NotifyContent{
-			Title:   title,
-			Text:    song.Name,
-			Url:     netease.WebUrlOfPlaylist(n.user.MyLikePlaylistID),
-			GroupId: types.GroupID,
-		})
+		setSongLiked(n, song, isLike, nil)
 		return nil
 	}
 
 	return NewOperation(n, coreLogic).ShowLoading().NeedsAuth().Execute()
+}
+
+// setSongLiked updates the authenticated user's favorites, not the room's votes.
+func setSongLiked(n *Netease, song structs.Song, isLike bool, room *TogetherRoomPage) {
+	user := n.user
+	if user.MyLikePlaylistID == 0 {
+		userPlaylists := service.UserPlaylistService{
+			Uid:    strconv.FormatInt(user.UserId, 10),
+			Limit:  "1",
+			Offset: "0",
+		}
+		code, response := userPlaylists.UserPlaylist()
+		id, err := jsonparser.GetInt(response, "playlist", "[0]", "id")
+		if _struct.CheckCode(code) != _struct.Success || err != nil || id <= 0 {
+			notify.Notify(notify.NotifyContent{Title: model.T(MsgOperationLikeFailed), Text: song.Name, Level: notify.ToastError})
+			return
+		}
+		user.MyLikePlaylistID = id
+		_ = storage.NewTable().SetByKVModel(storage.User{}, user)
+	}
+	if room != nil && !room.active() {
+		return
+	}
+	msg := changePlaylistTrack(user.MyLikePlaylistID, song.Id, isLike, model.T(MsgOperationLikeFailed))
+	if msg != "" {
+		notify.Notify(notify.NotifyContent{
+			Title:   msg,
+			Text:    song.Name,
+			Url:     types.AppGithubUrl,
+			GroupId: types.GroupID,
+			Level:   notify.ToastError,
+		})
+		return
+	}
+
+	go func() {
+		likelist.RefreshLikeList(user.UserId)
+		if n.player.CurSong().Id == song.Id {
+			n.player.recordPlaybackControl(keybindings.OpLikePlayingSong)
+		}
+		n.Rerender(false)
+	}()
+
+	title := model.T(MsgOperationLikeAdded)
+	if !isLike {
+		title = model.T(MsgOperationLikeRemoved)
+	}
+	notify.Notify(notify.NotifyContent{
+		Title:   title,
+		Text:    song.Name,
+		Url:     netease.WebUrlOfPlaylist(user.MyLikePlaylistID),
+		GroupId: types.GroupID,
+	})
+}
+
+func changePlaylistTrack(playlistID, songID int64, add bool, failure string) string {
+	op := "add"
+	if !add {
+		op = "del"
+	}
+	s := service.PlaylistTracksService{
+		TrackIds: []string{strconv.FormatInt(songID, 10)},
+		Op:       op,
+		Pid:      strconv.FormatInt(playlistID, 10),
+	}
+	code, resp := s.PlaylistTracks()
+	if code == 200 {
+		return ""
+	}
+	msg, _ := jsonparser.GetString(resp, "message")
+	if msg == "" {
+		msg, _ = jsonparser.GetString(resp, "data", "message")
+	}
+	if msg = roomText(msg); msg == "" {
+		return failure
+	}
+	return msg
 }
 
 // trashSong 将歌曲标记为不喜欢
@@ -765,14 +775,7 @@ func openAddSongToUserPlaylistMenu(n *Netease, isSelected, isAdd bool) model.Pag
 			return nil // 避免重复进入
 		}
 
-		subtitle := "将「" + song.Name + "」加入歌单"
-		if !isAdd {
-			subtitle = "将「" + song.Name + "」从歌单中删除"
-		}
-		newMenu := NewAddToUserPlaylistMenu(newBaseMenu(n), n.user.UserId, song, isAdd)
-		newTitle := &model.MenuItem{Title: model.T(MsgMenuMyPlaylists), Subtitle: subtitle}
-		main.EnterMenu(newMenu, newTitle)
-		return nil
+		return NewAddToUserPlaylistMenu(newBaseMenu(n), n.user.UserId, song, isAdd).enter(main)
 	}
 
 	return NewOperation(n, coreLogic).ShowLoading().NeedsAuth().Execute()
@@ -786,34 +789,27 @@ func addSongToUserPlaylist(n *Netease, isAdd bool) model.Page {
 		if !ok {
 			return nil
 		}
-		playlist := menu.playlists[menu.RealDataIndex(main.SelectedIndex())]
-		op := "add"
+		index := menu.RealDataIndex(main.SelectedIndex())
+		if index < 0 || index >= len(menu.playlists) || menu.action != isAdd {
+			return nil
+		}
+		if menu.room != nil && !menu.room.active() {
+			notify.Notify(notify.NotifyContent{Title: "房间已变更，请重新选择歌曲", Level: notify.ToastWarning})
+			return main.BackMenu()
+		}
+		playlist := menu.playlists[index]
+		failure := "加入歌单失败"
 		if !isAdd {
-			op = "del"
+			failure = "从歌单中删除失败"
 		}
-		likeService := service.PlaylistTracksService{
-			TrackIds: []string{strconv.FormatInt(menu.song.Id, 10)},
-			Op:       op,
-			Pid:      strconv.FormatInt(playlist.Id, 10),
-		}
-		if code, resp := likeService.PlaylistTracks(); code != 200 {
-			var msg string
-			if msg, _ = jsonparser.GetString(resp, "message"); msg == "" {
-				msg, _ = jsonparser.GetString(resp, "data", "message")
-			}
-			if msg == "" && isAdd {
-				msg = "加入歌单失败"
-			} else if msg == "" && !isAdd {
-				msg = "从歌单中删除失败"
-			}
+		if msg := changePlaylistTrack(playlist.Id, menu.song.Id, isAdd, failure); msg != "" {
 			notify.Notify(notify.NotifyContent{
 				Title:   msg,
 				Text:    menu.song.Name,
 				Url:     types.AppGithubUrl,
 				GroupId: types.GroupID,
 			})
-			main.BackMenu()
-			return nil
+			return main.BackMenu()
 		}
 		title := "已添加到歌单「" + playlist.Name + "」"
 		if !isAdd {
@@ -825,7 +821,9 @@ func addSongToUserPlaylist(n *Netease, isAdd bool) model.Page {
 			Url:     netease.WebUrlOfPlaylist(playlist.Id),
 			GroupId: types.GroupID,
 		})
-		main.BackMenu()
+		if page := main.BackMenu(); page != nil {
+			return page
+		}
 
 		// 刷新原歌单详情页
 		if !isAdd {

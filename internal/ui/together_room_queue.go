@@ -90,35 +90,83 @@ func (p *TogetherRoomPage) moveQueue(delta int) {
 
 // Deduplicate by recommendation, not by song. An overlapping page can still
 // have a new cursor even when it contains no new recommendations.
-func (p *TogetherRoomPage) applyQueue(page together.RoomQueuePage, appendPage bool) {
-	var focused string
-	if i := int(p.focus - roomEntry); i >= 0 && i < len(p.queue.Entries) {
-		focused = p.queue.Entries[i].BizID
-	}
-	if !appendPage {
-		p.queue.Entries = p.queue.Entries[:0]
-		p.seen = make(map[string]bool, len(page.Entries))
-		clear(p.queueCursors)
+func (b *roomQueueBuffer) appendPage(page together.RoomQueuePage) {
+	if b.seen == nil {
+		b.seen = make(map[string]bool, len(page.Entries))
 	}
 	if page.HasMore {
-		if p.queueCursors == nil {
-			p.queueCursors = make(map[string]bool)
+		if b.queueCursors == nil {
+			b.queueCursors = make(map[string]bool)
 		}
-		p.queueCursors[page.Cursor] = true
+		b.queueCursors[page.Cursor] = true
+	}
+	entries := b.queue.Entries
+	if entries == nil {
+		entries = page.Entries[:0]
 	}
 	for _, entry := range page.Entries {
-		if !p.seen[entry.BizID] {
-			p.seen[entry.BizID] = true
-			p.queue.Entries = append(p.queue.Entries, entry)
+		if !b.seen[entry.BizID] {
+			b.seen[entry.BizID] = true
+			entries = append(entries, entry)
 		}
 	}
-	p.queue.Cursor, p.queue.HasMore = page.Cursor, page.HasMore
+	b.queue = page
+	b.queue.Entries = entries
+}
+
+func (p *TogetherRoomPage) applyQueue(page together.RoomQueuePage, continuation bool) tea.Cmd {
+	// Progressively show the initial load, but never replace a populated
+	// list with just the first page of a refresh.
+	if !continuation && !p.heardOpen && len(p.queue.Entries) > 0 && page.HasMore {
+		p.pendingQueue = &roomQueueBuffer{}
+	}
+	if p.pendingQueue != nil {
+		p.pendingQueue.appendPage(page)
+		if page.HasMore {
+			return p.loadQueue(false, page.Cursor)
+		}
+	}
+	// A played response is already a complete window. When its order is
+	// unchanged, update metadata without resetting focus, hover or scrolling.
+	if p.heardOpen && p.queueLoaded && slices.EqualFunc(p.queue.Entries, page.Entries, func(a, b together.RoomQueueEntry) bool {
+		return a.BizID == b.BizID && a.Song.Id == b.Song.Id
+	}) {
+		p.queue, p.queueFailed = page, false
+		return nil
+	}
+	var focused, anchor string
+	if i := int(p.focus - roomEntry); i >= 0 && i < len(p.queue.Entries) {
+		focused = p.queue.Entries[i].BizID
+	} else if first := p.offset * p.columns(); first > 0 && first < len(p.queue.Entries) {
+		anchor = p.queue.Entries[first].BizID
+	}
+	switch {
+	case p.pendingQueue != nil:
+		p.roomQueueBuffer = *p.pendingQueue
+		p.pendingQueue = nil
+		continuation = false
+	case p.heardOpen:
+		p.queue = page
+	default:
+		if !continuation {
+			p.roomQueueBuffer = roomQueueBuffer{}
+		}
+		p.roomQueueBuffer.appendPage(page)
+	}
 	p.queueLoaded, p.queueFailed = true, false
-	if appendPage && p.focus < roomEntry+roomAction(len(p.queue.Entries)) {
-		return
+	var next tea.Cmd
+	if p.queue.HasMore {
+		next = p.loadQueue(false, p.queue.Cursor)
+	}
+	if continuation && p.focus < roomEntry+roomAction(len(p.queue.Entries)) {
+		return next
 	}
 	p.hover = 0
-	if p.focus >= roomEntry {
+	if anchor != "" {
+		if i := slices.IndexFunc(p.queue.Entries, func(e together.RoomQueueEntry) bool { return e.BizID == anchor }); i >= 0 {
+			p.offset = i / p.columns()
+		}
+	} else if p.focus >= roomEntry {
 		index := slices.IndexFunc(p.queue.Entries, func(e together.RoomQueueEntry) bool { return e.BizID == focused })
 		if index < 0 {
 			index = min(int(p.focus-roomEntry), p.queueItems()-1)
@@ -129,6 +177,7 @@ func (p *TogetherRoomPage) applyQueue(page together.RoomQueuePage, appendPage bo
 			p.focusQueue(index)
 		}
 	}
+	return next
 }
 
 func (p *TogetherRoomPage) queueActions(a *model.App, index int) tea.Cmd {
@@ -141,6 +190,9 @@ func (p *TogetherRoomPage) queueActions(a *model.App, index int) tea.Cmd {
 		return p.loadQueue(false, p.queue.Cursor)
 	}
 	entry := p.queue.Entries[index]
+	if p.heardOpen {
+		return p.heardActions(a, entry)
+	}
 	actions := []model.PopupAction{{ID: "cancel", Label: "取消", IsCancel: true}}
 	if !entry.Uped {
 		actions = append(actions, model.PopupAction{ID: "up", Label: "顶歌"})
@@ -186,7 +238,7 @@ type roomQueueResult struct {
 }
 
 func (p *TogetherRoomPage) scheduleQueueChange(a *model.App, entry together.RoomQueueEntry, remove bool) {
-	if p.busy || !p.active() || p.snapshot.Kind != together.KindMulti {
+	if p.busy || p.heardOpen || !p.active() || p.snapshot.Kind != together.KindMulti {
 		return
 	}
 	i := slices.IndexFunc(p.queue.Entries, func(current together.RoomQueueEntry) bool {
@@ -199,7 +251,8 @@ func (p *TogetherRoomPage) scheduleQueueChange(a *model.App, entry together.Room
 	if remove && (current.UserID <= 0 || current.UserID != p.userID) || !remove && current.Uped {
 		return
 	}
-	p.busy = true
+	p.busy, p.changingQueue = true, true
+	p.pendingQueue = nil
 	p.queueVersion++
 	// Modal callbacks cannot return commands. Dispatch via the next page update.
 	p.queueCmd = func() tea.Msg {
@@ -218,7 +271,7 @@ func (p *TogetherRoomPage) scheduleQueueChange(a *model.App, entry together.Room
 }
 
 func (p *TogetherRoomPage) finishQueueChange(result roomQueueResult) tea.Cmd {
-	p.busy = false
+	p.busy, p.changingQueue = false, false
 	if result.code != _struct.Success {
 		message := roomText(result.message)
 		if message == "" {

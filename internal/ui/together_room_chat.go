@@ -79,8 +79,8 @@ func (p *TogetherRoomPage) handleChat(msg tea.Msg, a *model.App) (bool, model.Pa
 		c.blurred = false
 	case tea.MouseClickMsg:
 		action := p.at(m.X, m.Y)
-		if m.Button == tea.MouseLeft && (action == roomOverview || action == roomChatTab) {
-			p.switchChat(action == roomChatTab)
+		if m.Button == tea.MouseLeft && action == roomChatTab {
+			p.switchChat(true)
 			return true, p, a.SetMousePointer("default")
 		}
 	case tea.KeyPressMsg:
@@ -168,8 +168,9 @@ func (p *TogetherRoomPage) handleChat(msg tea.Msg, a *model.App) (bool, model.Pa
 			c.session.Refresh()
 		case "c":
 			if !c.sending {
-				p.switchChat(false)
+				cmd := p.switchList(false)
 				p.focusQueue(0)
+				return true, p, cmd
 			}
 		case "enter", "m":
 			p.chatActions(a)
@@ -191,7 +192,7 @@ func (p *TogetherRoomPage) handleChat(msg tea.Msg, a *model.App) (bool, model.Pa
 			themeFocusInput(&c.input)
 		}
 		return true, p, c.edit(m)
-	case tea.MouseMotionMsg, tea.WindowSizeMsg, roomStartMsg, roomDataMsg, roomTickMsg, roomQueueResult, roomChatChanged:
+	case tea.MouseMotionMsg, tea.WindowSizeMsg, roomStartMsg, roomDataMsg, roomTickMsg, roomQueueResult, roomHeardActionMsg, roomChatChanged:
 		return false, nil, nil
 	default:
 		// Includes asynchronous clipboard results and cursor blink events.

@@ -310,7 +310,7 @@ func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
 	eligible := main != nil && current == main && !main.IgnoreQuitKeyMsg(tea.KeyPressMsg{})
 	if inRoom {
 		// Start a fresh interval on entry, including returns from playback.
-		eligible = room.started && !room.leaveConfirmed && !room.leaving && !room.chatOpen
+		eligible = room.started && !room.leaveConfirmed && !room.leaving && !room.chatOpen && !room.heardOpen
 	}
 	eligible = eligible && !n.HasPopup()
 	input := false

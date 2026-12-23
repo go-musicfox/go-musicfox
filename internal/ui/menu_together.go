@@ -77,7 +77,10 @@ func (n *Netease) requestTogetherSkip() {
 }
 
 func (n *Netease) recommendTogetherSong(songID int64) {
-	message, code := n.together.RecommendSong(songID)
+	notifyTogetherRecommendation(n.together.RecommendSong(songID))
+}
+
+func notifyTogetherRecommendation(message string, code _struct.ResCode) {
 	if code != _struct.Success {
 		if message == "" {
 			message = model.T(MsgTogetherRecommendFailed)
