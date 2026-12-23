@@ -699,3 +699,48 @@ func TestQRPagesRefreshSymbolsWithoutChangingAuthState(t *testing.T) {
 		}
 	}
 }
+
+func TestQRLoginShortTerminal(t *testing.T) {
+	a, n := newFormPageTestApp(t)
+	from := NewLoginPage(n)
+	p := NewQRLoginPage(n, from, nil)
+	p.qrCodeView = strings.Repeat("CODE\n", 26)
+	p.statusMsg = "waiting"
+	render := func(height int) string {
+		t.Helper()
+		a.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+		view := ansi.Strip(p.View(a))
+		if rows := strings.Count(view, "\n") + 1; rows != height {
+			t.Errorf("height %d: got %d rows", height, rows)
+		}
+		return view
+	}
+	for _, h := range []int{60, 40, 39, 35, 29, 28, 27, 26} {
+		view := render(h)
+		if strings.Count(view, "CODE") != 26 || (h > 26 && !strings.Contains(view, p.statusMsg)) {
+			t.Errorf("height %d: incomplete QR or missing status", h)
+		}
+	}
+	view := render(35)
+	row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), 35)
+	click := func() model.Page {
+		next, _ := p.Update(tea.MouseClickMsg(tea.Mouse{X: 0, Y: row, Button: tea.MouseLeft}), a)
+		return next
+	}
+	if click() != from {
+		t.Error("compact back button did not return to login")
+	}
+	if strings.Contains(render(28), model.T(MsgQRLoginPageTitle)) || click() != p {
+		t.Error("hidden back button still active")
+	}
+	if view := render(24); !strings.Contains(view, model.T(MsgQRLoginResize)) {
+		t.Error("missing resize hint without a PNG")
+	}
+	p.qrCodePath = "qr.png"
+	if view := render(24); strings.Contains(view, "CODE") || !strings.Contains(view, "'v'") {
+		t.Error("expected image hint instead of a clipped QR")
+	}
+	if view := render(60); !strings.Contains(view, "CODE") || !strings.Contains(view, model.T(MsgQRLoginPageTitle)) {
+		t.Error("normal layout not restored")
+	}
+}
