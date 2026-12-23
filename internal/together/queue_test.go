@@ -1,9 +1,12 @@
 package together
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/go-musicfox/go-musicfox/internal/structs"
@@ -46,6 +49,59 @@ func TestRequestSkipChecksLatestRecommendationAndDoesNotPlay(t *testing.T) {
 	}
 	if operations != 1 || player.loaded != 12 || player.index != 0 || player.starts != 0 || len(player.seeks) != 0 || player.state != types.Playing || len(player.songs) != 2 {
 		t.Fatalf("skip changed playback or duplicated vote: operations=%d player=%+v", operations, player)
+	}
+}
+
+func TestRequestSkipDiagnostics(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	for _, test := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"token", "", []string{"stage=token"}},
+		{"status", "", []string{"stage=status"}},
+		{"rejected", `{"code":200,"data":{"failedCode":5,"failedMsg":"暂时不能切歌","result":false,"checkToken":"test-token"}}`,
+			[]string{"stage=operate", "code=200", "failedCode=5", "failedMsg=暂时不能切歌", "result=false"}},
+		{"unexpected result", `{"code":200,"data":{"failedCode":0,"result":{"cookie":"private-value"},"failedMsg":"echo test-token"}}`,
+			[]string{"stage=operate", "failedCode=0", "result=object", "client_success=false"}},
+		{"transport", "private-value", []string{"stage=operate", "valid_json=false"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logs.Reset()
+			m, _ := roomOperationManager()
+			if test.name == "token" {
+				m.multi.checkToken = func() string { return "" }
+			}
+			m.multi.request = func(path string, _ map[string]string) (float64, []byte) {
+				if strings.HasSuffix(path, "/status/get") {
+					if test.name == "status" {
+						return 520, []byte("private-value")
+					}
+					return 200, roomOperationStatus("room", 12, "101")
+				}
+				return 200, []byte(test.body)
+			}
+			wantMessage := ""
+			if test.name == "token" {
+				wantMessage = ErrCheckToken.Error()
+			}
+			if message, code := m.RequestSkip(); code == _struct.Success || message != wantMessage {
+				t.Fatalf("skip failure: got %q %v, want %q", message, code, wantMessage)
+			}
+			got := logs.String()
+			if strings.Contains(got, "test-token") || strings.Contains(got, "private-value") {
+				t.Fatal("skip diagnostics leaked private data")
+			}
+			for _, field := range test.want {
+				if !strings.Contains(got, field) {
+					t.Errorf("missing %q in %q", field, got)
+				}
+			}
+		})
 	}
 }
 

@@ -1,12 +1,10 @@
 package together
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
-	"net/http"
-	"regexp"
 	"strconv"
 	"time"
 
@@ -14,10 +12,6 @@ import (
 
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
-
-const multiCheckTokenURL = "https://ac.dun.163yun.com/v3/b?pn=YD00000558929251"
-
-var multiCheckTokenPattern = regexp.MustCompile(`null\(\[(\d+),\d+,"([^"]+)"\]\)`)
 
 type multiSnapshotJSON struct {
 	RoomID             string `json:"roomId"`
@@ -121,48 +115,21 @@ func parseMultiSnapshot(body []byte) (Room, RoomSnapshot, error) {
 	return resp.Data.MultiLtRoomSnapshot.room()
 }
 
-func fetchMultiCheckToken() string {
-	client := &http.Client{Timeout: 2 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, multiCheckTokenURL, nil)
-	if err != nil {
-		return ""
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0")
-	if jar := util.GetGlobalCookieJar(); jar != nil {
-		for _, cookie := range jar.Cookies(req.URL) {
-			req.AddCookie(cookie)
-		}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return ""
-	}
-	match := multiCheckTokenPattern.FindStringSubmatch(string(body))
-	if len(match) != 3 || match[1] != "200" {
-		return ""
-	}
-	return match[2]
-}
-
 func multiRequest(path string, data map[string]string) (float64, []byte) {
 	code, body, _ := util.CreateRequest("POST", "https://music.163.com"+path, data, &util.Options{Crypto: "eapi", Url: path})
 	return code, body
 }
 
-func createMultiRoom(songID int64, invitees []int64) (Room, RoomSnapshot, _struct.ResCode) {
+func createMultiRoom(ctx context.Context, songID int64, invitees []int64) (Room, RoomSnapshot, _struct.ResCode) {
 	if songID <= 0 {
 		return Room{}, RoomSnapshot{}, _struct.UnknownError
 	}
-	checkToken := fetchMultiCheckToken()
-	users := "[" + joinIDs(invitees) + "]"
-	if len(invitees) > 0 && checkToken == "" {
-		return Room{}, RoomSnapshot{}, _struct.UnknownError
+	checkToken, err := (multiAPI{}).token(ctx)
+	// Creating a room without invitees also works without a token.
+	if err != nil && len(invitees) > 0 {
+		return Room{}, RoomSnapshot{}, CheckTokenUnavailable
 	}
+	users := "[" + joinIDs(invitees) + "]"
 	code, body := multiRequest("/api/listen/together/multi/room/create", map[string]string{
 		"type":       "1",
 		"songId":     strconv.FormatInt(songID, 10),
@@ -188,9 +155,9 @@ func createMultiRoom(songID int64, invitees []int64) (Room, RoomSnapshot, _struc
 
 // JoinMultiRoom accepts an invitation to a multi-person room.
 func JoinMultiRoom(roomID, inviterUID string) (Room, RoomSnapshot, _struct.ResCode) {
-	checkToken := fetchMultiCheckToken()
-	if checkToken == "" {
-		return Room{}, RoomSnapshot{}, _struct.UnknownError
+	checkToken, err := (multiAPI{}).token(context.Background())
+	if err != nil {
+		return Room{}, RoomSnapshot{}, CheckTokenUnavailable
 	}
 	code, body := multiRequest("/api/listen/together/multi/match/ack", map[string]string{
 		"roomId":     roomID,

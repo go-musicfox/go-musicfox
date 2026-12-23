@@ -14,12 +14,15 @@ import (
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
 )
 
-func notifyTogetherJoinFailure(code _struct.ResCode) {
-	if code == togetherpkg.RoomUnavailable {
-		notifyTogether(MsgTogetherRoomUnavailable, notify.ToastWarning)
-		return
+func togetherJoinFailure(code _struct.ResCode) string {
+	switch code {
+	case togetherpkg.CheckTokenUnavailable:
+		return togetherpkg.ErrCheckToken.Error()
+	case togetherpkg.RoomUnavailable:
+		return model.T(MsgTogetherRoomUnavailable)
+	default:
+		return model.T(MsgTogetherJoinFailed)
 	}
-	notifyTogether(MsgTogetherJoinFailed, notify.ToastError)
 }
 
 func notifyTogether(title model.MessageID, level notify.ToastLevel) {
@@ -275,7 +278,11 @@ func (m *TogetherMenu) joinFromClipboard() (model.Page, tea.Cmd) {
 		return nil, nil
 	}
 	if code := m.netease.together.Join(invite, m.netease.userID()); code != _struct.Success {
-		notifyTogetherJoinFailure(code)
+		level := notify.ToastError
+		if code == togetherpkg.RoomUnavailable {
+			level = notify.ToastWarning
+		}
+		notify.Notify(notify.NotifyContent{Title: togetherJoinFailure(code), Level: level})
 		return nil, nil
 	}
 	notifyTogether(MsgTogetherJoinOK, notify.ToastSuccess)

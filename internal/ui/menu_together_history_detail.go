@@ -168,6 +168,8 @@ func historyActionError(err error) string {
 	switch {
 	case errors.Is(err, together.ErrMatchLogin):
 		return model.T(MsgTogetherNeedLogin)
+	case errors.Is(err, together.ErrCheckToken):
+		return together.ErrCheckToken.Error()
 	case errors.Is(err, together.ErrMatchBusy), errors.Is(err, together.ErrHistoryNotify), errors.Is(err, together.ErrHistoryInvite), errors.Is(err, together.ErrHistoryUnavailable):
 		return err.Error()
 	default:

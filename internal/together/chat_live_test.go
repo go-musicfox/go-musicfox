@@ -174,7 +174,7 @@ func createChatProbeRoom(ctx context.Context, api multiAPI, kind RoomKind) (stri
 		err := api.matchRequest(ctx, "/api/listen/together/room/create", map[string]string{"refer": "songplay_more"}, &data)
 		return data.RoomInfo.RoomID, err
 	}
-	token, err := api.matchToken(ctx)
+	token, err := api.token(ctx)
 	if err != nil {
 		return "", err
 	}

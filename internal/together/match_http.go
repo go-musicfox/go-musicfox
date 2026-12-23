@@ -5,7 +5,6 @@ import (
 	"compress/zlib"
 	"context"
 	"encoding/hex"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -155,28 +154,4 @@ func (h *matchHTTP) do(req *http.Request) (int, []byte, error) {
 		return 0, nil, errMatchResponse
 	}
 	return resp.StatusCode, data, nil
-}
-
-func (api multiAPI) matchToken(ctx context.Context) (string, error) {
-	if ctx.Err() != nil {
-		return "", matchContextError{ctx.Err()}
-	}
-	if api.checkToken != nil {
-		if token := api.checkToken(); token != "" {
-			return token, nil
-		}
-	} else if api.matchHTTP != nil {
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, multiCheckTokenURL, nil)
-		req.Header.Set("User-Agent", "Mozilla/5.0")
-		code, body, err := api.matchHTTP.do(req)
-		if err != nil {
-			return "", err
-		}
-		if match := multiCheckTokenPattern.FindSubmatch(body); code == 200 && len(match) == 3 && string(match[1]) == "200" {
-			return string(match[2]), nil
-		}
-	}
-	return "", errors.New("无法获取网易云匹配凭证，请稍后重试")
 }

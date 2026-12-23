@@ -62,7 +62,7 @@ func TestMatchHTTPPinsLoginAndScopesCookies(t *testing.T) {
 	if err := api.matchPreflight(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if token, err := api.matchToken(t.Context()); err != nil || token != "fixture" {
+	if token, err := api.token(t.Context()); err != nil || token != "fixture" {
 		t.Fatalf("check token: %v", err)
 	}
 	if err := api.exitMatch("matched"); err != nil {

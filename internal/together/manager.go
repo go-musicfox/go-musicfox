@@ -1,6 +1,7 @@
 package together
 
 import (
+	"context"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -95,10 +96,10 @@ func (m *Manager) Create(userID int64, kind RoomKind) (Room, _struct.ResCode) {
 		return Room{}, RoomUnavailable
 	}
 	defer m.lifecycle.Unlock()
-	return m.createRoom(userID, kind, nil)
+	return m.createRoom(context.Background(), userID, kind, nil)
 }
 
-func (m *Manager) createRoom(userID int64, kind RoomKind, invitees []int64) (Room, _struct.ResCode) {
+func (m *Manager) createRoom(ctx context.Context, userID int64, kind RoomKind, invitees []int64) (Room, _struct.ResCode) {
 	if kind == KindMulti {
 		songID := m.player.CurSong().Id
 		if songID <= 0 {
@@ -107,7 +108,7 @@ func (m *Manager) createRoom(userID int64, kind RoomKind, invitees []int64) (Roo
 				songID = ids[0]
 			}
 		}
-		room, snapshot, code := createMultiRoom(songID, invitees)
+		room, snapshot, code := createMultiRoom(ctx, songID, invitees)
 		if code != _struct.Success {
 			return Room{}, code
 		}

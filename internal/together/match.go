@@ -257,7 +257,7 @@ func (start matchStart) waitContext(ctx context.Context) (context.Context, conte
 
 // The notification stream must be logged in before submitting the song.
 func (api multiAPI) matchSong(ctx context.Context, songID int64, wait func(context.Context, int64) (string, error)) (_ Room, _ RoomSnapshot, err error) {
-	token, err := api.matchToken(ctx)
+	token, err := api.token(ctx)
 	if err != nil {
 		return Room{}, RoomSnapshot{}, err
 	}
@@ -303,7 +303,7 @@ func (api multiAPI) matchSong(ctx context.Context, songID int64, wait func(conte
 	if room == "" {
 		return Room{}, RoomSnapshot{}, errMatchResponse
 	}
-	token, err = api.matchToken(ctx)
+	token, err = api.token(ctx)
 	if err != nil {
 		return Room{}, RoomSnapshot{}, err
 	}

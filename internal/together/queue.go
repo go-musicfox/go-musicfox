@@ -1,8 +1,14 @@
 package together
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"strconv"
+	"strings"
+	"time"
+
+	"github.com/buger/jsonparser"
 
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	_struct "github.com/go-musicfox/go-musicfox/utils/struct"
@@ -44,13 +50,6 @@ func (api multiAPI) call(path string, data map[string]string) (float64, []byte) 
 		return api.request(path, data)
 	}
 	return multiRequest(path, data)
-}
-
-func (api multiAPI) token() string {
-	if api.checkToken != nil {
-		return api.checkToken()
-	}
-	return fetchMultiCheckToken()
 }
 
 func multiResponse(code float64, body []byte) (json.RawMessage, string, _struct.ResCode) {
@@ -97,6 +96,40 @@ func (api multiAPI) operate(roomID string, songID int64, bizID, operation, token
 		"roomId": roomID, "songId": strconv.FormatInt(songID, 10),
 		"bizId": bizID, "operate": operation, "checkToken": token,
 	})
+	message, codeType := operationResult(code, body, operation)
+	if operation == "4" {
+		logSkipResponse(code, body, token, message, codeType)
+	}
+	return message, codeType
+}
+
+// Only log scalar diagnostics. A result object or a transport error may contain private data.
+func logSkipResponse(code float64, body []byte, token, message string, outcome _struct.ResCode) {
+	level := slog.LevelInfo
+	if outcome != _struct.Success {
+		level = slog.LevelWarn
+	}
+	field := func(key string) string {
+		value, kind, _, _ := jsonparser.Get(body, "data", key)
+		if kind == jsonparser.Boolean || kind == jsonparser.Number {
+			return string(value)
+		}
+		return kind.String()
+	}
+	failedMsg, _ := jsonparser.GetString(body, "data", "failedMsg")
+	safeMessage := func(text string) string {
+		if len(text) > 512 || strings.Contains(text, token) || strings.ContainsAny(text, "={}") {
+			return "[redacted]"
+		}
+		return text
+	}
+	slog.Log(context.Background(), level, "together skip", "stage", "operate", "code", code,
+		"client_success", outcome == _struct.Success, "valid_json", json.Valid(body),
+		"failedCode", field("failedCode"), "result", field("result"),
+		"failedMsg", safeMessage(failedMsg), "message", safeMessage(message))
+}
+
+func operationResult(code float64, body []byte, operation string) (string, _struct.ResCode) {
 	data, message, codeType := multiResponse(code, body)
 	if codeType != _struct.Success {
 		return message, codeType
@@ -212,14 +245,18 @@ func (m *Manager) RequestSkip() (string, _struct.ResCode) {
 	defer m.requestMu.Unlock()
 	expected, session, ok := m.multiSession()
 	if !ok {
+		slog.Warn("together skip", "stage", "session", "reason", "not_in_multi_room")
 		return "当前不在多人一起听房间", _struct.UnknownError
 	}
-	token := m.multi.token()
-	if token == "" {
-		return "", _struct.UnknownError
+	start := time.Now()
+	token, err := m.multi.token(context.Background())
+	if err != nil {
+		slog.Warn("together skip", "stage", "token", "elapsed", time.Since(start))
+		return err.Error(), CheckTokenUnavailable
 	}
 	room, latest, message, code := m.multi.status()
 	if code != _struct.Success {
+		slog.Warn("together skip", "stage", "status", "res_code", code, "has_message", message != "")
 		return message, code
 	}
 	m.mu.Lock()
@@ -232,10 +269,12 @@ func (m *Manager) RequestSkip() (string, _struct.ResCode) {
 	}
 	if !valid {
 		m.mu.Unlock()
+		slog.Warn("together skip", "stage", "target", "has_song", latest.SongID > 0, "has_biz_id", latest.SongBizID != "")
 		return "房间或当前推荐已变更，请刷新后重试", _struct.UnknownError
 	}
 	if m.skippedBizID == latest.SongBizID {
 		m.mu.Unlock()
+		slog.Info("together skip", "stage", "duplicate")
 		return "", _struct.Success
 	}
 	m.mu.Unlock()
@@ -243,6 +282,7 @@ func (m *Manager) RequestSkip() (string, _struct.ResCode) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.sameMultiSession(room.RoomID, session) {
+		slog.Warn("together skip", "stage", "session", "reason", "changed_after_submit")
 		return "房间已变更", _struct.UnknownError
 	}
 	if code == _struct.Success && (m.snapshot.SongBizID == "" || m.snapshot.SongBizID == latest.SongBizID) {
@@ -262,9 +302,9 @@ func (m *Manager) RecommendSong(songID int64) (string, _struct.ResCode) {
 	if !ok {
 		return "当前不在多人一起听房间", _struct.UnknownError
 	}
-	token := m.multi.token()
-	if token == "" {
-		return "", _struct.UnknownError
+	token, err := m.multi.token(context.Background())
+	if err != nil {
+		return err.Error(), CheckTokenUnavailable
 	}
 	m.mu.Lock()
 	valid := m.sameMultiSession(snapshot.RoomID, session)
@@ -301,9 +341,9 @@ func (m *Manager) operateWaitingSong(songID int64, bizID, operation string) (str
 	if !ok {
 		return "当前不在多人一起听房间", _struct.UnknownError
 	}
-	token := m.multi.token()
-	if token == "" {
-		return "", _struct.UnknownError
+	token, err := m.multi.token(context.Background())
+	if err != nil {
+		return err.Error(), CheckTokenUnavailable
 	}
 	room, latest, message, code := m.multi.status()
 	if code != _struct.Success {

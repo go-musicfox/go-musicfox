@@ -150,9 +150,9 @@ func (m *Manager) JoinHistory(ctx context.Context, record RoomRecord, invite Inv
 		return ErrHistoryUnavailable
 	}
 	if invite.Kind == KindMulti {
-		token, err := api.matchToken(ctx)
+		token, err := api.token(ctx)
 		if err != nil {
-			return ErrHistoryUnavailable
+			return err
 		}
 		var ack struct {
 			Success             bool
@@ -204,7 +204,13 @@ func (m *Manager) Reinvite(ctx context.Context, record RoomRecord, viewer int64)
 	for i, user := range users {
 		ids[i] = user.UserID
 	}
-	room, code := m.createRoom(viewer, record.Kind, ids)
+	room, code := m.createRoom(ctx, viewer, record.Kind, ids)
+	if code == CheckTokenUnavailable {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrCheckToken
+	}
 	if code != _struct.Success {
 		return errors.New("创建房间失败")
 	}

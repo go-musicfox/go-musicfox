@@ -82,11 +82,7 @@ func (p *TogetherJoinPage) submit() (model.Page, tea.Cmd) {
 			return p, nil
 		}
 	} else if code := p.netease.together.Join(invite, p.netease.userID()); code != _struct.Success {
-		message := model.T(MsgTogetherJoinFailed)
-		if code == togetherpkg.RoomUnavailable {
-			message = model.T(MsgTogetherRoomUnavailable)
-		}
-		p.tips = style.FG(message, lipgloss.BrightRed)
+		p.tips = style.FG(togetherJoinFailure(code), lipgloss.BrightRed)
 		return p, nil
 	}
 	notifyTogether(MsgTogetherJoinOK, notify.ToastSuccess)

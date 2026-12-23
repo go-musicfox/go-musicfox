@@ -20,6 +20,9 @@ type RoomUser struct {
 // RoomUnavailable is returned when the server reports a room that cannot be joined.
 const RoomUnavailable _struct.ResCode = 100
 
+// CheckTokenUnavailable distinguishes a failed prerequisite from a rejected room operation.
+const CheckTokenUnavailable _struct.ResCode = 101
+
 // RoomKind distinguishes the two Listen Together room types.
 type RoomKind int
 

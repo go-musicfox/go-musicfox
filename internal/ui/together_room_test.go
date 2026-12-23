@@ -81,6 +81,18 @@ func TestTogetherJoinOpensRoomDetails(t *testing.T) {
 	}
 }
 
+func TestTogetherJoinTokenFailureKeepsInvite(t *testing.T) {
+	app, n := newTogetherUITestApp(t)
+	page := NewTogetherJoinPage(n)
+	page.input.SetValue("ui_room 1 multi")
+	next, cmd := page.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, app)
+	view := ansi.Strip(page.View(app))
+	t.Log(view)
+	if next != page || cmd != nil || page.input.Value() != "ui_room 1 multi" || !strings.Contains(view, "获取校验令牌失败，请稍后重试") {
+		t.Fatalf("unexpected join failure page: %s", view)
+	}
+}
+
 func TestTogetherJoinInvalidInviteKeepsInputPage(t *testing.T) {
 	app, n := newTogetherUITestApp(t)
 	page := NewTogetherJoinPage(n)
