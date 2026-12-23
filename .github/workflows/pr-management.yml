@@ -3,6 +3,12 @@ name: pr-management
 on:
   pull_request_target:
     types: [opened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to label
+        required: true
+        type: string
 
 jobs:
   # check-duplicates:
@@ -70,8 +76,23 @@ jobs:
         with:
           script: |
             const isPR = !!context.payload.pull_request;
-            const issueNumber = isPR ? context.payload.pull_request.number : context.payload.issue.number;
-            const authorAssociation = isPR ? context.payload.pull_request.author_association : context.payload.issue.author_association;
+            const issueNumber = isPR
+              ? context.payload.pull_request.number
+              : context.payload.issue
+                ? context.payload.issue.number
+                : Number(context.payload.inputs?.pr_number);
+            let authorAssociation = isPR
+              ? context.payload.pull_request.author_association
+              : context.payload.issue?.author_association;
+
+            if (!authorAssociation && issueNumber) {
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: issueNumber
+              });
+              authorAssociation = pr.author_association;
+            }
 
             if (authorAssociation === 'CONTRIBUTOR') {
               await github.rest.issues.addLabels({
