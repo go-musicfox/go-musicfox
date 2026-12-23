@@ -5,13 +5,14 @@ package player
 import (
 	"time"
 
+	"github.com/go-musicfox/go-musicfox/internal/track"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
 type osxPlayer struct {
 }
 
-func NewOsxPlayer() *osxPlayer {
+func NewOsxPlayer(_ *track.Manager) *osxPlayer {
 	return &osxPlayer{}
 }
 

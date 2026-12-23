@@ -36,6 +36,7 @@ type persistJob struct {
 	finalFilePath string
 	source        PlayableSource
 	isFromCache   bool
+	cacheEpoch    uint64
 }
 
 // Manager 是 songmanager 包的统一入口和协调器。
@@ -161,16 +162,24 @@ func WithDownloadLyricDir(dir string) ManagerOption {
 // ResolvePlayableSource 是 Manager 最核心的公共方法。
 // 它解析一首歌的最佳可播放源，查找顺序: 已下载文件 -> 缓存文件 -> 远程网络。
 func (m *Manager) ResolvePlayableSource(ctx context.Context, song structs.Song) (PlayableSource, error) {
-	source, err := m.resolveSongSource(ctx, song)
+	source, err := m.ResolveSongSource(ctx, song)
 	if err != nil {
 		return PlayableSource{}, err
 	}
-
-	if source.Type == SourceRemote && !m.cacher.IsDisabled() {
-		go m.backgroundCache(ctx, source)
-	}
-
+	m.CacheInBackground(ctx, source)
 	return source, nil
+}
+
+// CacheEnabled reports whether songs can be cached across playbacks.
+func (m *Manager) CacheEnabled() bool {
+	return !m.cacher.IsDisabled()
+}
+
+// CacheInBackground schedules caching for a resolved remote song.
+func (m *Manager) CacheInBackground(ctx context.Context, source PlayableSource) {
+	if source.Type == SourceRemote && m.CacheEnabled() {
+		go m.backgroundCache(ctx, source, m.cacher.epoch())
+	}
 }
 
 // DownloadSong 下载一首歌并返回其本地路径。
@@ -180,7 +189,7 @@ func (m *Manager) DownloadSong(ctx context.Context, song structs.Song) (string, 
 	}
 	key := fmt.Sprintf("song-download-%d", song.Id)
 	result, err, _ := m.sfGroup.Do(key, func() (any, error) {
-		source, err := m.resolveSongSource(ctx, song)
+		source, err := m.ResolveSongSource(ctx, song)
 		if err != nil {
 			return "", err
 		}
@@ -318,8 +327,8 @@ func (m *Manager) ClearCache() error {
 	return m.cacher.Clear()
 }
 
-// resolveSongSource 严格按 已下载 -> 缓存 -> 网络的顺序解析音源。
-func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (PlayableSource, error) {
+// ResolveSongSource checks downloads, cache, then the network without starting a cache job.
+func (m *Manager) ResolveSongSource(ctx context.Context, song structs.Song) (PlayableSource, error) {
 	key := fmt.Sprintf("song-resolve-%d", song.Id)
 	result, err, _ := m.sfGroup.Do(key, func() (any, error) {
 		// 检查下载目录。RSS 单集可能使用 beep 不支持的扩展名，按其声明格式查找。
@@ -351,7 +360,7 @@ func (m *Manager) resolveSongSource(ctx context.Context, song structs.Song) (Pla
 		}
 
 		// 检查缓存
-		if !m.cacher.IsDisabled() {
+		if m.CacheEnabled() {
 			cachePath, fileType, cacheErr := m.cacher.GetPath(song.Id, m.quality)
 			if cacheErr == nil {
 				slog.Debug("Resolved source: Cached", "songId", song.Id)
@@ -453,18 +462,18 @@ func directMusicType(rawURL string) string {
 	return "mp3"
 }
 
-func (m *Manager) backgroundCache(ctx context.Context, source PlayableSource) {
-	cacheKey := fmt.Sprintf("song-cache-%d", source.Id)
+func (m *Manager) backgroundCache(ctx context.Context, source PlayableSource, epoch uint64) {
+	cacheKey := fmt.Sprintf("song-cache-%d-%d", source.Id, epoch)
 	_, _, _ = m.sfGroup.Do(cacheKey, func() (any, error) {
 		slog.Debug("Starting background caching...", "songId", source.Id)
 		stream, err := m.fetcher.FetchStream(ctx, source)
 		if err != nil {
-			slog.Error("Background cache: fetch stream failed", "songId", source.Id, "error", err)
+			slog.Error("Background cache: fetch stream failed", "songId", source.Id)
 			return nil, err
 		}
 		defer func() { _ = stream.Close() }()
 
-		err = m.cacher.Put(source.Song, m.quality, source.Info.MusicType, stream)
+		err = m.cacher.put(epoch, source.Song, m.quality, source.Info.MusicType, stream)
 		if err != nil {
 			slog.Error("Background cache: put failed", "songId", source.Id, "error", err)
 		} else {
@@ -507,6 +516,7 @@ func (m *Manager) persistRemoteSource(ctx context.Context, source PlayableSource
 	if err := m.ensureDirExists(m.downloadDir); err != nil {
 		return "", err
 	}
+	epoch := m.cacher.epoch()
 	stream, err := m.fetcher.FetchStream(ctx, source)
 	if err != nil {
 		return "", err
@@ -521,6 +531,7 @@ func (m *Manager) persistRemoteSource(ctx context.Context, source PlayableSource
 		finalFilePath: filePath,
 		source:        source,
 		isFromCache:   false,
+		cacheEpoch:    epoch,
 	}
 	finalFilePath, err := m.persistStream(job)
 	if err != nil {
@@ -547,13 +558,13 @@ func (m *Manager) persistStream(job persistJob) (string, error) {
 		pipeWriter *io.PipeWriter
 	)
 
-	if !job.isFromCache && !m.cacher.IsDisabled() {
+	if !job.isFromCache && m.CacheEnabled() {
 		var pipeReader *io.PipeReader
 		pipeReader, pipeWriter = io.Pipe()
 
 		eg.Go(func() error {
 			defer func() { _ = pipeReader.Close() }()
-			return m.cacher.Put(job.source.Song, m.quality, job.source.Info.MusicType, pipeReader)
+			return m.cacher.put(job.cacheEpoch, job.source.Song, m.quality, job.source.Info.MusicType, pipeReader)
 		})
 
 		writer = io.MultiWriter(tempFile, pipeWriter)

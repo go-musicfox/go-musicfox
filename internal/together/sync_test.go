@@ -205,8 +205,49 @@ func TestSyncJoinAcceptsInitialZeroSequence(t *testing.T) {
 	state := SyncState{Command: PlayCommand{CommandType: "PLAY", PlayStatus: "PLAY", TargetSongID: "1", UserID: 9}}
 	m.applySync(state)
 	m.applySync(state)
-	if player.loaded != 1 || player.starts != 1 || len(player.seeks) != 1 {
-		t.Fatalf("initial zero-sequence playback not applied exactly once: %+v", player)
+	if player.loaded != 1 || player.starts != 1 || len(player.seeks) != 0 {
+		t.Fatalf("initial zero-sequence playback should start once without rewinding: %+v", player)
+	}
+}
+
+func TestSyncSmallDriftPreservesPlaybackControls(t *testing.T) {
+	p := &fakePlayer{songs: []structs.Song{{Id: 1}}, loaded: 1, state: types.Playing, passed: time.Second}
+	m := syncManager(p)
+	for _, tc := range []struct {
+		command string
+		target  int64
+		state   types.State
+		want    time.Duration
+		seeks   int
+	}{
+		{"PAUSE", 501, types.Paused, time.Second, 0},
+		{"RESUME", 1499, types.Playing, time.Second, 0},
+		{"PLAY", 1500, types.Playing, 1500 * time.Millisecond, 1},
+		{"seek", 1400, types.Playing, 1400 * time.Millisecond, 2},
+		{"PLAY", 0, types.Playing, 0, 3},
+	} {
+		m.applyRemote(PlayCommand{CommandType: tc.command, TargetSongID: "1", Progress: tc.target})
+		if p.state != tc.state || p.passed != tc.want || len(p.seeks) != tc.seeks || m.lastProgress != tc.want {
+			t.Fatalf("%s to %dms: player=%+v, sync baseline=%v", tc.command, tc.target, p, m.lastProgress)
+		}
+	}
+}
+
+func TestMultiStartupSkipsRedundantSeek(t *testing.T) {
+	p := &fakePlayer{state: types.Stopped, async: true}
+	m := syncManager(p)
+	room := Room{RoomID: "multi", Kind: KindMulti}
+	snapshot := RoomSnapshot{SongID: 2, Playing: true, progressKnown: true}
+	m.applyMulti(room, snapshot)
+	p.loaded, p.state, p.passed = 2, types.Playing, 180*time.Millisecond
+	m.applyPending()
+	if p.starts != 1 || len(p.seeks) != 0 || p.passed != 180*time.Millisecond {
+		t.Fatalf("startup rewound a streaming song: %+v", p)
+	}
+	snapshot.Progress = 5 * time.Second
+	m.applyMulti(room, snapshot)
+	if len(p.seeks) != 1 || p.passed != snapshot.Progress {
+		t.Fatalf("room drift was not corrected: %+v", p)
 	}
 }
 
@@ -252,6 +293,18 @@ func TestSyncBufferingKeepsPositionUntilAudioStarts(t *testing.T) {
 	m.applyPending()
 	if p.state != types.Paused || p.passed != 12*time.Second || len(p.seeks) != 1 {
 		t.Fatalf("lost pending position: %+v", p)
+	}
+}
+
+func TestSyncPendingSmallSeekSurvivesUntimedPause(t *testing.T) {
+	p := &fakePlayer{songs: []structs.Song{{Id: 1}}, loaded: 1, state: types.Buffering}
+	m := syncManager(p)
+	m.applyRemote(PlayCommand{CommandType: "seek", TargetSongID: "1", Progress: 250})
+	m.applyRemote(PlayCommand{CommandType: "PAUSE", progressMissing: true})
+	p.state = types.Playing
+	m.applyPending()
+	if p.state != types.Paused || p.passed != 250*time.Millisecond || len(p.seeks) != 1 {
+		t.Fatalf("untimed pause dropped a pending explicit seek: %+v", p)
 	}
 }
 

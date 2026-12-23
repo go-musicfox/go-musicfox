@@ -132,7 +132,7 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 	var ctx context.Context
 	ctx, p.cancel = context.WithCancel(context.Background())
 
-	p.Player = player.NewPlayerFromConfig()
+	p.Player = player.NewPlayerFromConfig(n.trackManager)
 	if dl := n.DesktopLyrics(); dl != nil {
 		provider, _ := p.Player.(player.SpectrumProvider)
 		dl.SetSpectrumProvider(provider)
@@ -286,9 +286,13 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		})
 		return
 	}
-	loading := model.NewLoading(p.netease.MustMain())
-	loading.Start()
-	defer loading.Complete()
+	// Room sync runs off the UI loop and can span the transition from the
+	// search results to the room. Only menu playback owns the menu's tips.
+	if p.netease.together == nil || !p.netease.together.Active() {
+		loading := model.NewLoading(p.netease.MustMain())
+		loading.Start()
+		defer loading.Complete()
+	}
 
 	table := storage.NewTable()
 	_ = table.SetByKVModel(storage.PlayerSnapshot{}, storage.NewPlayerSnapshot(p.CurSongIndex(), p.Playlist(), p.playlistUpdateAt))
@@ -349,7 +353,7 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		return
 	}
 
-	music := player.URLMusic{URL: rawURL, Song: song, Type: player.SongTypeMapping[musicType]}
+	music := player.URLMusic{URL: rawURL, Song: song, Type: player.SongTypeForFormat(musicType)}
 	if engine, ok := p.Player.(player.SourceRetryPlayer); ok && host != "" && song.Id > 0 && song.DirectURL == "" {
 		var done <-chan struct{}
 		if p.netease.together != nil {
@@ -365,7 +369,7 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 					return "", 0
 				}
 			}
-			return fresh, player.SongTypeMapping[format]
+			return fresh, player.SongTypeForFormat(format)
 		})
 	} else {
 		p.Play(music)
@@ -701,13 +705,16 @@ func songWebURL(song structs.Song) string {
 }
 
 func (p *Player) getPlayInfo(song structs.Song) (string, string, error) {
-	source, err := p.netease.trackManager.ResolvePlayableSource(context.Background(), song)
+	ctx := context.Background()
+	source, err := p.netease.trackManager.ResolveSongSource(ctx, song)
 	if err != nil || source.Info == nil {
 		return "", "", err
 	}
-	url := source.Info.URL
-	musicType := source.Info.MusicType
-	return url, musicType, err
+	// The native player owns its seek file, including cancellation on track changes.
+	if engine, ok := p.Player.(player.SeekCachePlayer); !ok || !engine.UsesSeekCache(player.SongTypeForFormat(source.Info.MusicType)) {
+		p.netease.trackManager.CacheInBackground(ctx, source)
+	}
+	return source.Info.URL, source.Info.MusicType, nil
 }
 
 // intelligenceSelectedLikedSong returns the selected song when the current

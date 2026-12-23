@@ -180,7 +180,7 @@ type Player interface {
 | DLNA | 跨平台 | 设备投送 |
 | MPV | 跨平台 | IPC 控制；自然结束时暂停并保留播放计时供切歌上报 |
 | MPD | Linux | 远程服务器 |
-|AVFoundation|macOS|起播期间为 `types.Buffering`，原生播放时钟推进后进入 `types.Playing`；远程歌曲通过 `player.SourceRetryPlayer` 重新解析失效音源，房间结束后不再重试|
+|AVFoundation|macOS|起播期间为 `types.Buffering`，原生播放时钟推进后进入 `types.Playing`；远程歌曲通过 `player.SourceRetryPlayer` 重新解析失效音源，房间结束后不再重试。`player.SeekCachePlayer` 接管 FLAC、MP3 的播放缓存，远程 FLAC 开启缓存时起播后后台下载，关闭缓存时首次跳转才下载临时文件，跳转时切换到本地精确时间轴。|
 | MediaPlayer | Windows | WinRT API |
 
 ### 事件处理

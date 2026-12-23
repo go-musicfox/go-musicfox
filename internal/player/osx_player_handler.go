@@ -54,6 +54,9 @@ func (p *osxPlayer) itemEnded(event objc.ID, failed bool) {
 		if p.closed || p.timer == nil || event.Send(macdriver.SEL_object) != p.player.CurrentItem().ID {
 			return
 		}
+		if p.waitingForSeekLocked() {
+			return // The outgoing stream no longer controls queue advancement.
+		}
 		if failed && p.startup != nil {
 			p.startup.failed = true
 			return

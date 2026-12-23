@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,9 +34,10 @@ type cacheFile struct {
 
 // Cacher 负责管理歌曲的文件缓存。
 type Cacher struct {
-	musicDir string
-	mu       sync.RWMutex
-	maxSize  int64 // 最大缓存大小 (bytes)。0 禁用, -1 无限
+	musicDir   string
+	mu         sync.RWMutex
+	generation uint64
+	maxSize    int64 // Maximum cache size in bytes; 0 disables caching, -1 is unlimited.
 }
 
 // NewCacher 创建并初始化一个新的缓存管理器。
@@ -64,51 +66,83 @@ func (m *Cacher) ensureDirExists() error {
 	return os.MkdirAll(m.musicDir, os.ModePerm)
 }
 
-// Put 将一首歌的数据流存入缓存。
+// Take the epoch before fetching, so Clear also invalidates requests waiting for headers.
+func (m *Cacher) epoch() uint64 {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.generation
+}
+
+// Put consumes the stream and atomically publishes a completed cache entry.
 func (m *Cacher) Put(song structs.Song, quality service.SongQualityLevel, fileType string, data io.Reader) error {
-	if m.maxSize == 0 {
+	return m.put(m.epoch(), song, quality, fileType, data)
+}
+
+func (m *Cacher) put(epoch uint64, song structs.Song, quality service.SongQualityLevel, fileType string, data io.Reader) error {
+	m.mu.RLock()
+	if m.IsDisabled() || epoch != m.generation {
+		m.mu.RUnlock()
+		// A download may still be feeding an io.Pipe into this cache write.
 		_, err := io.Copy(io.Discard, data)
 		return err
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if err := m.ensureDirExists(); err != nil {
+		m.mu.RUnlock()
 		return fmt.Errorf("cannot put cache, directory check failed: %w", err)
 	}
-
-	key := m.buildKey(song.Id, quality, fileType)
-	filePath := filepath.Join(m.musicDir, key)
-
 	tempFile, err := os.CreateTemp(m.musicDir, "song-*.tmp")
+	m.mu.RUnlock()
 	if err != nil {
 		return fmt.Errorf("failed to create temp file: %w", err)
 	}
 	defer os.Remove(tempFile.Name())
-	defer tempFile.Close()
 
-	_, err = io.Copy(tempFile, data)
-	if err != nil {
-		return fmt.Errorf("failed to copy data to temp file: %w", err)
+	size, copyErr := io.Copy(tempFile, data)
+	closeErr := tempFile.Close()
+	if copyErr != nil {
+		return fmt.Errorf("failed to copy data to temp file: %w", copyErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("failed to close temp file: %w", closeErr)
+	}
+	if size == 0 || (m.maxSize > 0 && size > m.maxSize) {
+		return nil
+	}
+	return m.publish(epoch, m.buildKey(song.Id, quality, fileType), tempFile.Name(), false)
+}
+
+// Playback owns its file until release. Publish a second name for it rather
+// than moving it into a directory that Clear and prune can remove.
+func (m *Cacher) publish(epoch uint64, key, path string, keep bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if epoch != m.generation {
+		return nil
 	}
 
-	if err := tempFile.Close(); err != nil {
-		return fmt.Errorf("failed to close temp file: %w", err)
-	}
-
-	if err := os.Rename(tempFile.Name(), filePath); err != nil {
+	filePath := filepath.Join(m.musicDir, key)
+	if keep {
+		if err := m.ensureDirExists(); err != nil {
+			return err
+		}
+		if err := os.Link(path, filePath); err != nil {
+			if os.IsExist(err) {
+				return nil
+			}
+			return err
+		}
+	} else if err := os.Rename(path, filePath); err != nil {
 		return fmt.Errorf("failed to rename temp file to %s: %w", filePath, err)
 	}
 
 	slog.Debug("Song cached successfully.", "key", key)
-
-	go func() {
-		if err := m.prune(); err != nil {
-			slog.Error("Failed to prune cache", "error", err)
-		}
-	}()
-
+	if m.maxSize > 0 {
+		go func() {
+			if err := m.prune(); err != nil {
+				slog.Error("Failed to prune cache", "error", err)
+			}
+		}()
+	}
 	return nil
 }
 
@@ -199,15 +233,29 @@ func (m *Cacher) Get(songId int64, minQuality service.SongQualityLevel) (io.Read
 	return file, fileType, nil
 }
 
-// Clear 删除整个缓存目录并重建
+// Clear invalidates pending writes before removing completed entries.
 func (m *Cacher) Clear() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.generation++
 
 	if err := os.RemoveAll(m.musicDir); err != nil {
-		return err
+		if runtime.GOOS != "windows" {
+			return err
+		}
+		// Windows cannot unlink an active writer's staging file. RemoveAll
+		// still visits every entry, and the writer removes its own temp file.
+		entries, readErr := os.ReadDir(m.musicDir)
+		if readErr != nil || len(entries) == 0 {
+			return err
+		}
+		for _, entry := range entries {
+			if !strings.HasPrefix(entry.Name(), "song-") || !strings.HasSuffix(entry.Name(), ".tmp") {
+				return err
+			}
+		}
 	}
-	return os.MkdirAll(m.musicDir, os.ModePerm)
+	return m.ensureDirExists()
 }
 
 // prune 检查当前缓存大小，如果超过上限，则删除最旧的文件直到满足要求

@@ -61,7 +61,7 @@ func (p *Player) maybePreloadGapless(position time.Duration) {
 		if err != nil || url == "" || p.CurMusic().Id != fromID {
 			return
 		}
-		gapless.Preload(player.URLMusic{URL: url, Song: next, Type: player.SongTypeMapping[musicType]})
+		gapless.Preload(player.URLMusic{URL: url, Song: next, Type: player.SongTypeForFormat(musicType)})
 		p.gaplessPending = next.Id
 	}, true)
 }

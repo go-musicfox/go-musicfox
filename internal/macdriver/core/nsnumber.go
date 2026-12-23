@@ -16,6 +16,7 @@ var (
 )
 
 var (
+	sel_numberWithBool   = objc.RegisterName("numberWithBool:")
 	sel_numberWithInt    = objc.RegisterName("numberWithInt:")
 	sel_numberWithDouble = objc.RegisterName("numberWithDouble:")
 	sel_intValue         = objc.RegisterName("intValue")
@@ -24,6 +25,10 @@ var (
 
 type NSNumber struct {
 	NSObject
+}
+
+func NSNumber_numberWithBool(val bool) NSNumber {
+	return NSNumber{NSObject{ID: objc.ID(class_NSNumber).Send(sel_numberWithBool, val)}}
 }
 
 func NSNumber_numberWithInt(val int32) NSNumber {

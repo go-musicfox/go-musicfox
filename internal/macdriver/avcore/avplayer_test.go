@@ -45,7 +45,7 @@ func TestAVPlayer(t *testing.T) {
 	defer file.Release()
 	url := core.NSURL_fileURLWithPath(file)
 	defer url.Release()
-	item := AVPlayerItem_playerItemWithURL(url)
+	item := AVPlayerItemWithPreciseTiming(url)
 	defer item.Release()
 
 	player.ReplaceCurrentItemWithPlayerItem(item)

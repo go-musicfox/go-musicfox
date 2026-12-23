@@ -382,6 +382,9 @@ $ musicfox
 - wsl 环境下使用 beep 须安装 `libasound2-plugins`，见 [issues](https://github.com/microsoft/wslg/issues/864)
 - XDG 支持：完整的 XDG 支持，部分文件路径变更，见 [XDG 支持说明](./docs/xdg_support.md)
 - 配置文件格式：使用 [TOML](https://toml.io/) 格式
+- macOS `osx` 引擎在线播放 FLAC 时，关闭缓存（`[storage.cache]` 下 `limit = 0`）后正常顺播不会额外下载整首歌曲。首次跳转才下载临时文件，切歌、停止或退出时清理。开启缓存时，起播后就会后台下载，跳转时复用这次下载。两种模式的首次跳转都需等待文件下载完成。
+- 一起听自动同步时，进度偏差小于 500 毫秒不会触发跳转；手动快进、快退不受影响。
+- 如果远程 FLAC 或 MP3 刷新音源后仍被拒绝读取，macOS 播放器会尝试完整下载一次再从本地播放，此时起播需等待下载完成。
 
 </details>
 <details>

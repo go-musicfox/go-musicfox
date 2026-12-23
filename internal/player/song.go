@@ -10,6 +10,7 @@ const (
 	Wav
 	Ogg
 	Flac
+	Other
 )
 
 var SongTypeMapping = map[string]SongType{
@@ -17,6 +18,14 @@ var SongTypeMapping = map[string]SongType{
 	"wav":  Wav,
 	"ogg":  Ogg,
 	"flac": Flac,
+}
+
+// Unmapped containers such as M4A and HLS must not be cached as MP3.
+func SongTypeForFormat(format string) SongType {
+	if t, ok := SongTypeMapping[format]; ok {
+		return t
+	}
+	return Other
 }
 
 type URLMusic struct {

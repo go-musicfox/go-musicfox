@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"context"
 	"net/http/cookiejar"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +14,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/go-musicfox/netease-music/util"
 
+	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/reporter"
+	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
 	"github.com/go-musicfox/go-musicfox/internal/together"
+	"github.com/go-musicfox/go-musicfox/internal/track"
+	apputils "github.com/go-musicfox/go-musicfox/utils/app"
+	"github.com/go-musicfox/go-musicfox/utils/netease"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
 )
 
@@ -30,6 +39,98 @@ func newMatchTestApp(t *testing.T) (*model.App, *Netease, *CurPlaylist) {
 	app.MustMain().EnterMenu(menu, &model.MenuItem{Title: "歌曲列表"})
 	app.Options().UnknownMsgHandler = n.PlaybackPageMsgHandle
 	return app, n, menu
+}
+
+type roomStartupFetcher struct {
+	rankPlaybackFetcher
+	started, resume chan struct{}
+}
+
+func (f roomStartupFetcher) FetchPlayableInfo(ctx context.Context, id int64) (*netease.PlayableInfo, error) {
+	close(f.started)
+	<-f.resume
+	return f.rankPlaybackFetcher.FetchPlayableInfo(ctx, id)
+}
+
+func TestTogetherMatchSearchLoading(t *testing.T) {
+	// Playback writes a snapshot, so isolate the database from the user's queue.
+	if root := os.Getenv("MUSICFOX_MATCH_TEST_ROOT"); root == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestTogetherMatchSearchLoading$", "-test.v", "-test.timeout=10s")
+		cmd.Env = append(os.Environ(), "MUSICFOX_MATCH_TEST_ROOT="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("room startup: %v\n%s", err, out)
+		}
+		t.Log(string(out))
+		return
+	} else {
+		apputils.SetupPureRoot(root)
+	}
+	storage.DBManager = &storage.LocalDBManager{}
+	if _, err := storage.DBManager.GetDBFromCache(storage.PlayerSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []together.RoomKind{together.KindMulti, together.KindDouble} {
+		t.Run(matchTitle(kind), func(t *testing.T) {
+			var app *model.App
+			var n *Netease
+			if kind == together.KindMulti {
+				app, n, _ = newMultiroomControlTestApp(t)
+			} else {
+				app, n = newTogetherUITestApp(t)
+				n.player.netease = n
+				n.player.Player = &multiroomControlAudio{}
+				n.player.InitSongManager(0, []structs.Song{{Id: 1, Name: "房间歌曲"}})
+				if _, ok := n.together.Resume(2); !ok {
+					t.Fatal("missing double room")
+				}
+			}
+			configs.AppConfig.Player.MaxPlayErrCount = 1
+			n.player.reporter = reporter.NewService()
+			n.search = NewSearchPage(n)
+			n.search.wordsInput.SetValue("关键词")
+			n.search.searchType = StSingleSong
+			n.search.result = []structs.Song{{Id: 11, Name: "第一首"}, {Id: 22, Name: "目标歌曲"}}
+			main := app.MustMain()
+			menu := NewSearchResultMenu(newBaseMenu(n), StSingleSong)
+			main.EnterMenu(menu, &model.MenuItem{Title: "搜索结果"})
+			main.SetSelectedIndex(1)
+			// Match completion starts the room loop before the UI switches pages.
+			type matched struct{}
+			app.Options().UnknownMsgHandler = func(msg tea.Msg, _ *model.App) (model.Page, tea.Cmd) {
+				if _, ok := msg.(matched); ok {
+					return n.openTogetherRoom()
+				}
+				return nil, nil
+			}
+			fetch := roomStartupFetcher{started: make(chan struct{}), resume: make(chan struct{})}
+			n.trackManager = track.NewManager(track.WithFetcher(fetch), track.WithDownloadDir(t.TempDir()))
+			done := make(chan struct{})
+			go func() { defer close(done); n.player.StartPlay() }()
+			<-fetch.started
+			app.Update(matched{})
+			close(fetch.resume)
+			<-done
+			if _, ok := app.CurPage().(*TogetherRoomPage); !ok {
+				t.Fatal("match did not open the room")
+			}
+			app.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			view := ansi.Strip(app.View().Content)
+			t.Log(view)
+			if main.CurMenu() != menu || main.SelectedIndex() != 1 || !strings.Contains(view, "目标歌曲") || strings.Contains(view, app.Options().LoadingText) {
+				t.Fatal("returning from a matched room lost the search selection or left it loading")
+			}
+			// A later room sync must not overwrite or clear the menu's own progress.
+			tips := model.NewMenuTips(main, nil)
+			tips.DisplayTips("搜索下一页")
+			defer tips.Recover()
+			n.trackManager = track.NewManager(track.WithFetcher(rankPlaybackFetcher{}), track.WithDownloadDir(t.TempDir()))
+			n.player.StartPlay()
+			if !strings.Contains(ansi.Strip(app.View().Content), "搜索下一页") {
+				t.Fatal("room sync cleared the search menu's own loading state")
+			}
+		})
+	}
 }
 
 func TestTogetherMatchKeyboardAndCancellation(t *testing.T) {

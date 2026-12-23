@@ -28,18 +28,23 @@ var (
 	sel_status              = objc.RegisterName("status")
 	sel_error               = objc.RegisterName("error")
 	sel_code                = objc.RegisterName("code")
+	sel_domain              = objc.RegisterName("domain")
 )
 
 type AVPlayerItem struct {
 	core.NSObject
 }
 
-func AVPlayerItem_playerItemWithURL(url core.NSURL) AVPlayerItem {
-	return AVPlayerItem{
-		core.NSObject{
-			ID: objc.ID(class_AVPlayerItem).Send(sel_playerItemWithURL, url.ID),
-		},
-	}
+func AVPlayerItem_playerItemWithURL(url core.NSURL) (item AVPlayerItem) {
+	item.SetObjcID(objc.ID(class_AVPlayerItem).Send(sel_playerItemWithURL, url.ID))
+	return item
+}
+
+// Estimated seeks can report the target time while decoding a different frame.
+func AVPlayerItemWithPreciseTiming(url core.NSURL) (item AVPlayerItem) {
+	asset := AVURLAssetWithPreciseTiming(url)
+	item.SetObjcID(objc.ID(class_AVPlayerItem).Send(sel_playerItemWithAsset, asset.ID))
+	return item
 }
 
 // AttachAudioTap configures an AVAudioMix for the first audio track and
@@ -72,8 +77,14 @@ func (i AVPlayerItem) Failed() bool {
 	return i.Send(sel_status) == failed
 }
 
-func (i AVPlayerItem) ErrorCode() int {
-	return int(i.Send(sel_error).Send(sel_code))
+func (i AVPlayerItem) ErrorInfo() (string, int) {
+	err := i.Send(sel_error)
+	if err == 0 {
+		return "", 0
+	}
+	var domain core.NSString
+	domain.SetObjcID(err.Send(sel_domain))
+	return domain.String(), int(err.Send(sel_code))
 }
 
 func (i AVPlayerItem) Asset() (asset AVAsset) {

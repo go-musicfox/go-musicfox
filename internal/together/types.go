@@ -111,6 +111,7 @@ type PlayCommand struct {
 	UserID       int64
 
 	progressMissing bool // A command without timing must not rewind the track.
+	explicitSeek    bool // A later untimed pause can inherit a queued seek.
 }
 
 // PlaylistVersion tracks one client's playlist version.

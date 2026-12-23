@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
+	"github.com/go-musicfox/go-musicfox/internal/track"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
@@ -30,6 +31,11 @@ type Player interface {
 	Close()
 }
 
+// SeekCachePlayer owns the download and its lifetime for the indicated formats.
+type SeekCachePlayer interface {
+	UsesSeekCache(SongType) bool
+}
+
 // SourceRetryPlayer can refresh an unplayable source without starting a new
 // logical track. The room lifetime limits retries, not ongoing playback.
 type SourceRetryPlayer interface {
@@ -50,7 +56,7 @@ type GaplessPlayer interface {
 	GaplessTransitionChan() <-chan GaplessTransition
 }
 
-func NewPlayerFromConfig() Player {
+func NewPlayerFromConfig(tracks *track.Manager) Player {
 	cfg := configs.AppConfig
 	var player Player
 	var err error
@@ -74,7 +80,7 @@ func NewPlayerFromConfig() Player {
 			AutoStart:  cfg.Player.Mpd.AutoStart,
 		})
 	case types.OsxPlayer:
-		player = NewOsxPlayer()
+		player = NewOsxPlayer(tracks)
 	case types.WinMediaPlayer:
 		player = NewWinMediaPlayer()
 	case types.MpvPlayer:

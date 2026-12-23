@@ -89,7 +89,7 @@ func TestAudioTapCapturesPlaybackPCM(t *testing.T) {
 	defer file.Release()
 	url := core.NSURL_fileURLWithPath(file)
 	defer url.Release()
-	item := AVPlayerItem_playerItemWithURL(url)
+	item := AVPlayerItemWithPreciseTiming(url)
 	defer item.Release()
 	if !item.AttachAudioTap(tap) {
 		tap.Close()

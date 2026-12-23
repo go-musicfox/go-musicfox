@@ -14,6 +14,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	appruntime "github.com/go-musicfox/go-musicfox/internal/runtime"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/track"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 )
 
@@ -27,17 +28,27 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func runAVPlayerTest(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv("MUSICFOX_AVPLAYER_TEST") == "1" {
+		return true
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.timeout=15s", "-test.v")
+	cmd.Env = append(os.Environ(), "MUSICFOX_AVPLAYER_TEST=1", "MUSICFOX_ROOT="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("native playback: %v\n%s", err, out)
+	}
+	t.Logf("%s", out)
+	return false
+}
+
 func TestAVPlayerStartupRecovery(t *testing.T) {
-	if os.Getenv("MUSICFOX_AVPLAYER_TEST") != "1" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestAVPlayerStartupRecovery$", "-test.timeout=10s")
-		cmd.Env = append(os.Environ(), "MUSICFOX_AVPLAYER_TEST=1", "MUSICFOX_ROOT="+t.TempDir())
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("native startup: %v\n%s", err, out)
-		}
+	if !runAVPlayerTest(t) {
 		return
 	}
 	configs.AppConfig = &configs.Config{}
-	p := NewOsxPlayer()
+	p := NewOsxPlayer(track.NewManager())
 	defer p.Close()
 	p.SetVolume(0)
 	fixture, err := filepath.Abs("../../testdata/a.mp3")
