@@ -7,6 +7,7 @@ set -x
 export GO111MODULE=auto
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${ROOT}" || exit 1
 
 ACTION=${1:-build}
 GOBINARY=${GOBINARY:-go}
@@ -38,4 +39,4 @@ LDFLAGS=${LDFLAGS}" -X ${INJECT_PACKAGE}.BuildTags=${BUILD_TAGS}"
 	CGO_ENABLED=1 GOOS=${BUILD_GOOS} GOARCH=${BUILD_GOARCH} ${GOBINARY} "${ACTION}" \
 	-tags "${BUILD_TAGS}" \
 	-ldflags "${LDFLAGS}" ${BUILD_TARGET} \
-	"${ROOT}/cmd"
+	./cmd
