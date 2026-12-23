@@ -826,7 +826,7 @@ func showChangelogPopup(app *model.App) {
 		ResizeFunc:      responsivePopupSize,
 		Anchor:          model.AnchorCenter,
 		DisableResize:   false,
-		CloseKeys:       []string{"esc", "q"},
+		CloseKeys:       []string{"esc", "q", "enter"},
 	})
 	if err != nil {
 		slog.Error("changelog popup creation failure", slogx.Error(err))
