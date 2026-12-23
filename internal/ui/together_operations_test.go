@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/anhoder/foxful-cli/model"
@@ -99,6 +101,58 @@ func withTogetherOperationFixture(t *testing.T, n *Netease) (*int, *bool) {
 	return writes, fail
 }
 
+func assertSkipToast(t *testing.T, content notify.NotifyContent, level notify.ToastLevel) {
+	t.Helper()
+	if content.SkipDesktop != (level == notify.ToastSuccess) || content.Level != level {
+		t.Fatalf("unexpected skip notification: %+v", content)
+	}
+	app := frameworkHoverApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 24})
+	synctest.Test(t, func(t *testing.T) {
+		spec := buildToastNotificationSpec(content, level, nil)
+		_, cmd := app.Update(model.ShowNotificationMsg{Spec: spec})
+		if spec.Timeout != 3*time.Second {
+			t.Fatalf("skip toast timeout: %v", spec.Timeout)
+		}
+		batch := cmd().(tea.BatchMsg)
+		// The first command requests a redraw from the running terminal program.
+		expire := batch[len(batch)-1]
+		time.Sleep(3*time.Second - time.Millisecond)
+		view := ansi.Strip(app.View().Content)
+		frameworkTextPosition(t, view, content.Title)
+		t.Log(view)
+		app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		prefix := string([]rune(content.Title)[:6])
+		frameworkTextPosition(t, app.View().Content, prefix)
+		time.Sleep(2 * time.Millisecond)
+		app.Update(expire())
+		if strings.Contains(ansi.Strip(app.View().Content), prefix) {
+			t.Fatal("skip toast still visible after three seconds")
+		}
+	})
+}
+
+func TestTogetherSkipTokenFailureToast(t *testing.T) {
+	_, n, _ := newMultiroomControlTestApp(t)
+	writes, _ := withTogetherOperationFixture(t, n)
+	previous := http.DefaultTransport
+	http.DefaultTransport = togetherUITransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "ac.dun.163yun.com" {
+			return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+		}
+		return previous.RoundTrip(r)
+	})
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	var toast notify.NotifyContent
+	notify.SetToastHook(func(c notify.NotifyContent, _ notify.ToastLevel) { toast = c })
+	t.Cleanup(func() { notify.SetToastHook(nil) })
+	n.requestTogetherSkip()
+	if toast.Title != "获取校验令牌失败，请稍后重试" || *writes != 0 {
+		t.Fatalf("skip toast=%q writes=%d", toast.Title, *writes)
+	}
+	assertSkipToast(t, toast, notify.ToastError)
+}
+
 func TestTogetherRoomRequestAndWaitingQueueEntrypoints(t *testing.T) {
 	app, n, engine := newMultiroomControlTestApp(t)
 	writes, fail := withTogetherOperationFixture(t, n)
@@ -108,15 +162,16 @@ func TestTogetherRoomRequestAndWaitingQueueEntrypoints(t *testing.T) {
 		x, y := frameworkTextPosition(t, view, title)
 		return room.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, app)
 	}
-	var messages []string
-	notify.SetToastHook(func(c notify.NotifyContent, _ notify.ToastLevel) { messages = append(messages, c.Title) })
+	var messages []notify.NotifyContent
+	notify.SetToastHook(func(c notify.NotifyContent, _ notify.ToastLevel) { messages = append(messages, c) })
 	t.Cleanup(func() { notify.SetToastHook(nil) })
 	if _, cmd := click("想切歌"); cmd != nil {
 		cmd()
 	}
-	if *writes != 1 || len(messages) != 1 || messages[0] != "已提交想切歌请求" {
+	if *writes != 1 || len(messages) != 1 || messages[0].Title != "已提交想切歌请求" {
 		t.Fatalf("skip writes=%d messages=%v", *writes, messages)
 	}
+	assertSkipToast(t, messages[0], notify.ToastSuccess)
 	if _, cmd := click("想切歌"); cmd != nil {
 		cmd()
 	}
@@ -131,7 +186,7 @@ func TestTogetherRoomRequestAndWaitingQueueEntrypoints(t *testing.T) {
 	}
 	*fail = true
 	n.recommendTogetherSong(2)
-	if got := messages[len(messages)-1]; got != "暂时不能操作" {
+	if got := messages[len(messages)-1].Title; got != "暂时不能操作" {
 		t.Fatalf("failure lost server reason or leaked ANSI: %q", got)
 	}
 	if strings.Contains(ansi.Strip(view), "房间待播歌曲") {

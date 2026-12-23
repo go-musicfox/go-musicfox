@@ -61,14 +61,19 @@ func (n *Netease) togetherSkipCmd() tea.Cmd {
 
 func (n *Netease) requestTogetherSkip() {
 	message, code := n.together.RequestSkip()
-	if code != _struct.Success {
+	content := notify.NotifyContent{Timeout: 3 * time.Second}
+	if code == _struct.Success {
+		content.Title = model.T(MsgTogetherSkipOK)
+		content.Level = notify.ToastSuccess
+		content.SkipDesktop = true
+	} else {
 		if message == "" {
 			message = model.T(MsgTogetherSkipFailed)
 		}
-		notify.Notify(notify.NotifyContent{Title: commentFlat(message), Level: notify.ToastError})
-		return
+		content.Title = commentFlat(message)
+		content.Level = notify.ToastError
 	}
-	notifyTogether(MsgTogetherSkipOK, notify.ToastSuccess)
+	notify.Notify(content)
 }
 
 func (n *Netease) recommendTogetherSong(songID int64) {
