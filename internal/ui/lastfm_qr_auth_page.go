@@ -240,28 +240,17 @@ func (p *LastfmQRAuthPage) confirmAuth() (model.Page, tea.Cmd) {
 	loading.Start()
 	defer loading.Complete()
 
-	// 获取 session key
-	sessionKey, err := p.netease.lastfm.GetSession(p.token)
+	// 获取 session key 与用户名
+	sessionKey, userName, err := p.netease.lastfm.GetSession(p.token)
 	if err != nil {
 		p.statusMsg = util.SetFgStyle("获取授权失败，请确认已在浏览器中完成授权", lipgloss.BrightRed)
 		slog.Error("sessionKey 获取失败", slogx.Error(err))
 		return p, nil
 	}
 
-	// 获取用户信息
-	user, err := p.netease.lastfm.GetUserInfo(map[string]any{})
-	if err != nil {
-		p.statusMsg = util.SetFgStyle("用户信息获取失败", lipgloss.BrightRed)
-		slog.Error("用户信息获取失败", slogx.Error(err))
-		return p, nil
-	}
-
 	// 保存用户信息
 	p.netease.lastfm.InitUserInfo(&storage.LastfmUser{
-		Id:         user.Id,
-		Name:       user.Name,
-		RealName:   user.RealName,
-		Url:        user.Url,
+		Name:       userName,
 		SessionKey: sessionKey,
 	})
 

@@ -46,6 +46,7 @@ type LastfmAuthPage struct {
 	token      string
 	url        string
 	sessionKey string
+	userName   string
 
 	// 鼠标交互
 	backBtnHovered bool
@@ -473,7 +474,7 @@ func (l *LastfmAuthPage) getSessionKey() bool {
 	}
 
 	var err error
-	if l.sessionKey, err = l.netease.lastfm.GetSession(l.token); err != nil {
+	if l.sessionKey, l.userName, err = l.netease.lastfm.GetSession(l.token); err != nil {
 		l.tips = util.SetFgStyle("sessionKey 获取失败", lipgloss.BrightRed)
 		slog.Error("sessionKey 获取失败", slogx.Error(err))
 		return false
@@ -481,36 +482,23 @@ func (l *LastfmAuthPage) getSessionKey() bool {
 	return true
 }
 
-func (l *LastfmAuthPage) initUserInfo() bool {
-	user, err := l.netease.lastfm.GetUserInfo(map[string]any{})
-	if err != nil {
-		l.tips = util.SetFgStyle("用户信息获取失败", lipgloss.BrightRed)
-		slog.Error("用户信息获取失败", slogx.Error(err))
-		return false
-	}
-
+func (l *LastfmAuthPage) initUserInfo() {
 	l.netease.lastfm.InitUserInfo(&storage.LastfmUser{
-		Id:         user.Id,
-		Name:       user.Name,
-		RealName:   user.RealName,
-		Url:        user.Url,
+		Name:       l.userName,
 		SessionKey: l.sessionKey,
 	})
-	return true
 }
 
 func (l *LastfmAuthPage) authByLogin() (model.Page, tea.Cmd) {
 	var err error
-	l.sessionKey, err = l.netease.lastfm.Login(l.accountInput.Value(), l.passwordInput.Value())
+	l.sessionKey, l.userName, err = l.netease.lastfm.Login(l.accountInput.Value(), l.passwordInput.Value())
 	if err != nil {
 		l.tips = util.SetFgStyle("登录失败，请检查", lipgloss.BrightRed)
 		slog.Error("登录失败", slogx.Error(err))
 		return l, nil
 	}
 
-	if !l.initUserInfo() {
-		return l, nil
-	}
+	l.initUserInfo()
 	return l.authSuccessHandle()
 }
 
@@ -539,9 +527,7 @@ func (l *LastfmAuthPage) authByBrower() (model.Page, tea.Cmd) {
 	if !l.getSessionKey() {
 		return l, nil
 	}
-	if !l.initUserInfo() {
-		return l, nil
-	}
+	l.initUserInfo()
 	return l.authSuccessHandle()
 }
 

@@ -1,9 +1,16 @@
 package lastfm
 
 import (
+	"crypto/md5"
+	"encoding/hex"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
+	"sort"
+	"strings"
 
 	"github.com/pkg/errors"
 	lastfmgo "github.com/shkh/lastfm-go"
@@ -19,7 +26,10 @@ type AuthInvalid struct {
 	error
 }
 
-var available = true
+var (
+	available     = true
+	lastfmApiBase = "https://ws.audioscrobbler.com/2.0/"
+)
 
 // IsAvailable lastfm 功能可用性
 func IsAvailable() bool {
@@ -114,16 +124,16 @@ func (c *Client) GetAuthUrlWithToken() (token, url string, err error) {
 	return
 }
 
-func (c *Client) Login(username, password string) (sessionKey string, err error) {
-	if c.api == nil {
-		return "", errors.New("lastfm key或secret为空")
+func (c *Client) Login(username, password string) (sessionKey, userName string, err error) {
+	sessionKey, userName, err = c.authSession("auth.getmobilesession", map[string]string{
+		"username": username,
+		"password": password,
+	})
+	if _, err = c.errorHandle(err); err != nil {
+		return
 	}
-
-	if err := c.api.Login(username, password); err != nil {
-		_, err = c.errorHandle(err)
-		return "", err
-	}
-	return c.api.GetSessionKey(), nil
+	c.SetSession(sessionKey)
+	return
 }
 
 func (c *Client) SetSession(session string) {
@@ -133,33 +143,86 @@ func (c *Client) SetSession(session string) {
 	}
 }
 
-func (c *Client) GetSession(token string) (sessionKey string, err error) {
-	if c.api == nil {
-		return "", errors.New("lastfm key或secret为空")
-	}
-	err = c.api.LoginWithToken(token)
+func (c *Client) GetSession(token string) (sessionKey, userName string, err error) {
+	sessionKey, userName, err = c.authSession("auth.getsession", map[string]string{
+		"token": token,
+	})
 	if _, err = c.errorHandle(err); err != nil {
 		return
 	}
-	sessionKey = c.api.GetSessionKey()
+	c.SetSession(sessionKey)
 	return
 }
 
-func (c *Client) GetUserInfo(args map[string]any) (lastfmgo.UserGetInfo, error) {
-	if c.api == nil {
-		return lastfmgo.UserGetInfo{}, errors.New("lastfm key或secret为空")
+// authSession calls a Pro-free auth method and returns the username from its
+// session payload, avoiding user.getInfo which requires the API key owner to
+// have an active Pro subscription.
+func (c *Client) authSession(method string, args map[string]string) (sessionKey, userName string, err error) {
+	key, secret := c.getAPIKey()
+	if key == "" || secret == "" {
+		return "", "", errors.New("lastfm key或secret为空")
 	}
-	if c.api.GetSessionKey() == "" {
-		_, err := c.errorHandle(errors.New("empty session key"))
-		return lastfmgo.UserGetInfo{}, err
-	}
-	userInfo, err := c.api.User.GetInfo(args)
 
-	var retry bool
-	if retry, err = c.errorHandle(err); retry {
-		return c.GetUserInfo(args)
+	params := make(map[string]string, len(args)+2)
+	for k, v := range args {
+		params[k] = v
 	}
-	return userInfo, err
+	params["method"] = method
+	params["api_key"] = key
+
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var signing strings.Builder
+	for _, k := range keys {
+		signing.WriteString(k)
+		signing.WriteString(params[k])
+	}
+	signing.WriteString(secret)
+	sum := md5.Sum([]byte(signing.String()))
+
+	form := url.Values{}
+	for k, v := range params {
+		form.Set(k, v)
+	}
+	form.Set("api_sig", hex.EncodeToString(sum[:]))
+
+	resp, err := http.PostForm(lastfmApiBase, form)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 == 5 {
+		return "", "", &lastfmgo.LastfmError{Code: resp.StatusCode, Message: resp.Status}
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", "", err
+	}
+
+	var result struct {
+		Status string `xml:"status,attr"`
+		Error  struct {
+			Code    int    `xml:"code,attr"`
+			Message string `xml:",chardata"`
+		} `xml:"error"`
+		Session struct {
+			Name string `xml:"name"`
+			Key  string `xml:"key"`
+		} `xml:"session"`
+	}
+	if err = xml.Unmarshal(body, &result); err != nil {
+		return "", "", err
+	}
+	if result.Status != "ok" {
+		return "", "", &lastfmgo.LastfmError{
+			Code:    result.Error.Code,
+			Message: strings.TrimSpace(result.Error.Message),
+		}
+	}
+	return result.Session.Key, result.Session.Name, nil
 }
 
 func (c *Client) Close() {
@@ -177,11 +240,14 @@ func (c *Client) NeedAuth() bool {
 }
 
 func (c *Client) OpenUserHomePage() {
-	url := "https://www.last.fm"
-	if c.user.Url != "" {
-		url = c.user.Url
+	homepage := "https://www.last.fm"
+	switch {
+	case c.user.Url != "":
+		homepage = c.user.Url
+	case c.user.Name != "":
+		homepage = "https://www.last.fm/user/" + url.PathEscape(c.user.Name)
 	}
-	_ = open.Start(url)
+	_ = open.Start(homepage)
 }
 
 func (c *Client) InitUserInfo(user *storage.LastfmUser) {
