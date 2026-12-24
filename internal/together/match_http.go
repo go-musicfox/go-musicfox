@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"io"
+	"math"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -94,8 +95,7 @@ func (h *matchHTTP) request(ctx context.Context, path string, params map[string]
 			header["MUSIC_A"] = a
 		}
 		capHint := len(params)
-		maxInt := int(^uint(0) >> 1)
-		if capHint > maxInt-1 {
+		if capHint >= math.MaxInt {
 			return 0, nil, errMatchResponse
 		}
 		data := make(map[string]any, capHint+1)
