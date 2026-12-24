@@ -210,7 +210,6 @@ github.com/go-viper/mapstructure/v2/internal/errors
 ## explicit; go 1.12
 github.com/godbus/dbus/v5
 github.com/godbus/dbus/v5/introspect
-github.com/godbus/dbus/v5/prop
 # github.com/google/go-querystring v1.1.0
 ## explicit; go 1.10
 github.com/google/go-querystring/query

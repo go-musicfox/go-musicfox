@@ -12,7 +12,6 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/godbus/dbus/v5"
-	"github.com/godbus/dbus/v5/prop"
 	"github.com/pkg/errors"
 )
 
@@ -21,7 +20,7 @@ import (
 type Player struct {
 	*RemoteControl
 
-	props map[string]*prop.Prop
+	props map[string]*property
 }
 
 // PlaybackStatus is a playback state.
@@ -61,26 +60,26 @@ func (t TimeInUs) Duration() time.Duration { return time.Duration(t) * time.Micr
 
 // ============================================================================
 
-func notImplemented(c *prop.Change) *dbus.Error {
+func notImplemented(c *propertyChange) *dbus.Error {
 	return dbus.MakeFailedError(errors.New("Not implemented"))
 }
 
 // OnVolume handles volume changes.
-func (p *Player) OnVolume(c *prop.Change) *dbus.Error {
-	val := int(math.Round(c.Value.(float64) * 100))
+func (p *Player) OnVolume(c *propertyChange) *dbus.Error {
+	val := int(math.Round(c.value.(float64) * 100))
 
 	p.RemoteControl.player.CtrlSetVolume(val)
 	return nil
 }
 
 // OnLoopStatus handles loop status changes.
-func (p *Player) OnLoopStatus(c *prop.Change) *dbus.Error {
+func (p *Player) OnLoopStatus(c *propertyChange) *dbus.Error {
 	p.RemoteControl.player.CtrlRepeat()
 	return nil
 }
 
 // OnShuffle handles shuffle state changes.
-func (p *Player) OnShuffle(c *prop.Change) *dbus.Error {
+func (p *Player) OnShuffle(c *propertyChange) *dbus.Error {
 	p.RemoteControl.player.CtrlShuffle()
 	return nil
 }
@@ -96,7 +95,7 @@ func (p *Player) createStatus(info PlayingInfo) {
 	}
 	shuffle := info.Shuffle
 
-	p.props = map[string]*prop.Prop{
+	p.props = map[string]*property{
 		"PlaybackStatus": newProp(playStatus, nil),
 		"LoopStatus":     newProp(loopStatus, p.OnLoopStatus),
 		"Rate":           newProp(1.0, nil),
@@ -104,10 +103,10 @@ func (p *Player) createStatus(info PlayingInfo) {
 		"Metadata":       newProp(MapFromPlayingInfo(info), nil),
 		"Volume":         newProp(volume, p.OnVolume),
 		"Position": {
-			Value:    UsFromDuration(info.PassedDuration),
-			Writable: true,
-			Emit:     prop.EmitFalse,
-			Callback: nil,
+			value:    UsFromDuration(info.PassedDuration),
+			writable: true,
+			emit:     emitFalse,
+			callback: nil,
 		},
 		"MinimumRate":   newProp(1.0, nil),
 		"MaximumRate":   newProp(1.0, nil),

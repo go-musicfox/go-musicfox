@@ -13,7 +13,6 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	"github.com/godbus/dbus/v5"
 	"github.com/godbus/dbus/v5/introspect"
-	"github.com/godbus/dbus/v5/prop"
 	"github.com/pkg/errors"
 )
 
@@ -21,8 +20,8 @@ type MediaPlayer2 struct {
 	*RemoteControl
 }
 
-func (m *MediaPlayer2) properties() map[string]*prop.Prop {
-	return map[string]*prop.Prop{
+func (m *MediaPlayer2) properties() map[string]*property {
+	return map[string]*property{
 		"CanQuit":             newProp(true, nil),          // https://specifications.freedesktop.org/mpris-spec/latest/Media_Player.html#Property:CanQuit
 		"CanRaise":            newProp(false, nil),         // https://specifications.freedesktop.org/mpris-spec/latest/Media_Player.html#Property:CanRaise
 		"HasTrackList":        newProp(true, nil),          // https://specifications.freedesktop.org/mpris-spec/latest/Media_Player.html#Property:HasTrackList
@@ -44,7 +43,7 @@ type RemoteControl struct {
 	player       Controller
 	name         string
 	dbus         *dbus.Conn
-	props        *prop.Properties
+	props        *properties
 	once         sync.Once
 	currentTrack dbus.ObjectPath
 }
@@ -70,7 +69,7 @@ func NewRemoteControl(p Controller, nowInfo PlayingInfo) *RemoteControl {
 
 	_ = ctrl.dbus.Export(introspect.NewIntrospectable(ctrl.IntrospectNode()), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Introspectable")
 
-	ctrl.props, _ = prop.Export(ctrl.dbus, "/org/mpris/MediaPlayer2", map[string]map[string]*prop.Prop{
+	ctrl.props, _ = exportProperties(ctrl.dbus, "/org/mpris/MediaPlayer2", map[string]map[string]*property{
 		"org.mpris.MediaPlayer2":        mp2.properties(),
 		"org.mpris.MediaPlayer2.Player": mprisPlayer.props,
 	})
@@ -338,11 +337,11 @@ func (s *RemoteControl) Release() {
 	_ = s.dbus.Close()
 }
 
-func newProp(value any, cb func(*prop.Change) *dbus.Error) *prop.Prop {
-	return &prop.Prop{
-		Value:    value,
-		Writable: true,
-		Emit:     prop.EmitTrue,
-		Callback: cb,
+func newProp(value any, cb func(*propertyChange) *dbus.Error) *property {
+	return &property{
+		value:    value,
+		writable: true,
+		emit:     emitTrue,
+		callback: cb,
 	}
 }
