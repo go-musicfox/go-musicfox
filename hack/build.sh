@@ -21,7 +21,13 @@ BUILD_TARGET=${BUILD_TARGET:-""}
 BUILD_TAGS=${BUILD_TAGS:-""}
 
 if [[ "${ACTION}" = "build" ]]; then
-	BUILD_TARGET="-o ${ROOT}/bin/musicfox"
+	mkdir -p "${ROOT}/bin"
+	BUILD_OUTPUT="${ROOT}/bin/musicfox"
+	# Build to a temporary file and rename atomically. Overwriting a running
+	# executable in place poisons its code signature on macOS, so subsequent
+	# launches of that path are killed with SIGKILL (Code Signature Invalid).
+	BUILD_TARGET="-o ${BUILD_OUTPUT}.tmp.$$"
+	trap 'rm -f "${BUILD_OUTPUT}.tmp.$$"' EXIT
 fi
 
 VERSION_INFO=$(mktemp)
@@ -40,3 +46,11 @@ LDFLAGS=${LDFLAGS}" -X ${INJECT_PACKAGE}.BuildTags=${BUILD_TAGS}"
 	-tags "${BUILD_TAGS}" \
 	-ldflags "${LDFLAGS}" ${BUILD_TARGET} \
 	./cmd
+BUILD_STATUS=$?
+if [[ ${BUILD_STATUS} -ne 0 ]]; then
+	exit ${BUILD_STATUS}
+fi
+
+if [[ "${ACTION}" = "build" ]]; then
+	mv -f "${BUILD_OUTPUT}.tmp.$$" "${BUILD_OUTPUT}"
+fi
