@@ -32,7 +32,7 @@ func (service *PlaymodeIntelligenceListService) PlaymodeIntelligenceList() (floa
 		data["count"] = service.Count
 	}
 
-	code, reBody, _ := util.CreateRequest("POST", `http://music.163.com/weapi/playmode/intelligence/list`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://music.163.com/weapi/playmode/intelligence/list`, data, options)
 
 	return code, reBody
 }

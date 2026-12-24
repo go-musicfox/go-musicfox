@@ -19,7 +19,7 @@ func (service *DjTodayPerferedService) DjTodayPerfered() (float64, []byte) {
 	} else {
 		data["page"] = service.Page
 	}
-	code, reBody, _ := util.CreateRequest("POST", `http://music.163.com/weapi/djradio/home/today/perfered`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://music.163.com/weapi/djradio/home/today/perfered`, data, options)
 
 	return code, reBody
 }

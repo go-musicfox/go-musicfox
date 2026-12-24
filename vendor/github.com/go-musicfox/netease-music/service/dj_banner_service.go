@@ -18,7 +18,7 @@ func (service *DjBannerService) DjBanner() (float64, []byte) {
 		Cookies: []*http.Cookie{cookiesOS},
 	}
 	data := make(map[string]string)
-	code, reBody, _ := util.CreateRequest("POST", `http://music.163.com/weapi/djradio/banner/get`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://music.163.com/weapi/djradio/banner/get`, data, options)
 
 	return code, reBody
 }

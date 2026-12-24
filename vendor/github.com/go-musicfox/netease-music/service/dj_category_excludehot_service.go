@@ -13,7 +13,7 @@ func (service *DjCategoryExcludehotService) DjCategoryExcludehot() (float64, []b
 		Crypto: "weapi",
 	}
 	data := make(map[string]string)
-	code, reBody, _ := util.CreateRequest("POST", `http://music.163.com/weapi/djradio/category/excludehot`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://music.163.com/weapi/djradio/category/excludehot`, data, options)
 
 	return code, reBody
 }

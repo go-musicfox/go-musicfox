@@ -17,7 +17,7 @@ func (service *ActivateInitProfileService) ActivateInitProfile() (float64, []byt
 	data := make(map[string]string)
 	data["nickname"] = service.Nickname
 
-	code, reBody, _ := util.CreateRequest("POST", `http://music.163.com/eapi/activate/initProfile`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://music.163.com/eapi/activate/initProfile`, data, options)
 
 	return code, reBody
 }

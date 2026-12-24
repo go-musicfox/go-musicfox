@@ -41,7 +41,7 @@ func (service *LoginQRService) GetKey() (float64, []byte, string, error) {
 	// 生成 chainId，这个是新版本新加的参数
 	cookieJar := util.GetGlobalCookieJar()
 	chainID := util.GenerateChainID(cookieJar)
-	qrcodeUrl := ("http://music.163.com/login?codekey=" +
+	qrcodeUrl := ("https://music.163.com/login?codekey=" +
 		service.UniKey + "&chainId=" + chainID)
 	return code, bodyBytes, qrcodeUrl, nil
 }

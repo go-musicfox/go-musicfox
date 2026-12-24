@@ -24,7 +24,7 @@ func (service *ShareResourceService) ShareResource() (float64, []byte) {
 	} else {
 		data["type"] = service.Type
 	}
-	code, reBody, _ := util.CreateRequest("POST", `http://music.163.com/weapi/share/friends/resource`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://music.163.com/weapi/share/friends/resource`, data, options)
 
 	return code, reBody
 }

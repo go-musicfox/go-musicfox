@@ -89,7 +89,7 @@ func qrGetKey(cookieJar http.CookieJar) (uniKey string, qrcodeUrl string, err er
 	}
 
 	chainID := util.GenerateChainID(cookieJar)
-	qrcodeUrl = "http://music.163.com/login?codekey=" + result.UniKey + "&chainId=" + chainID
+	qrcodeUrl = "https://music.163.com/login?codekey=" + result.UniKey + "&chainId=" + chainID
 
 	return result.UniKey, qrcodeUrl, nil
 }

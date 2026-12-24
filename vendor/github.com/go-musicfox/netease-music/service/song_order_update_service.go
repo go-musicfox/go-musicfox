@@ -19,7 +19,7 @@ func (service *SongOrderUpdateService) SongOrderUpdate() (float64, []byte) {
 	data["pid"] = service.Pid
 	data["trackIds"] = service.Ids
 	data["op"] = "update"
-	code, reBody, _ := util.CreateRequest("POST", `http://interface.music.163.com/api/playlist/manipulate/tracks`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://interface.music.163.com/api/playlist/manipulate/tracks`, data, options)
 
 	return code, reBody
 }

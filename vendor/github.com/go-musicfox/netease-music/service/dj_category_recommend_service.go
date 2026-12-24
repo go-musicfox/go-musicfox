@@ -13,7 +13,7 @@ func (service *DjCategoryRecommendService) DjCategoryRecommend() (float64, []byt
 		Crypto: "weapi",
 	}
 	data := make(map[string]string)
-	code, reBody, _ := util.CreateRequest("POST", `http://music.163.com/weapi/djradio/home/category/recommend`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://music.163.com/weapi/djradio/home/category/recommend`, data, options)
 
 	return code, reBody
 }

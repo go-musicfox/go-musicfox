@@ -15,7 +15,7 @@ func (service *SearchDefaultService) SearchDefault() (float64, []byte) {
 	}
 	data := make(map[string]string)
 
-	code, reBody, _ := util.CreateRequest("POST", `http://interface3.music.163.com/eapi/search/defaultkeyword/get`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://interface3.music.163.com/eapi/search/defaultkeyword/get`, data, options)
 
 	return code, reBody
 }

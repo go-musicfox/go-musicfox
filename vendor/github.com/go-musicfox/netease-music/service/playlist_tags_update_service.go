@@ -18,7 +18,7 @@ func (service *PlaylistTagsUpdateService) PlaylistTagsUpdate() (float64, []byte)
 	data := make(map[string]string)
 	data["id"] = service.Id
 	data["tags"] = service.Tags
-	code, reBody, _ := util.CreateRequest("POST", `http://interface3.music.163.com/eapi/playlist/tags/update`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://interface3.music.163.com/eapi/playlist/tags/update`, data, options)
 
 	return code, reBody
 }

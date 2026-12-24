@@ -18,7 +18,7 @@ func (service *PlaylistDescUpdateService) PlaylistDescUpdate() (float64, []byte)
 	data := make(map[string]string)
 	data["id"] = service.Id
 	data["desc"] = service.Desc
-	code, reBody, _ := util.CreateRequest("POST", `http://interface3.music.163.com/eapi/playlist/desc/update`, data, options)
+	code, reBody, _ := util.CreateRequest("POST", `https://interface3.music.163.com/eapi/playlist/desc/update`, data, options)
 
 	return code, reBody
 }
