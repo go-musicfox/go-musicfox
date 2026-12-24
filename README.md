@@ -310,6 +310,10 @@ scoop install go-musicfox
 
 #### 在 Linux 上编译
 
+Linux 发布包内嵌 IANA 时区数据。若目标系统缺少系统时区数据库，手动编译时可使用
+`go build -tags timetzdata -o musicfox ./cmd`，再用 `TZ=Asia/Shanghai ./musicfox` 指定时区。
+如需保留其他构建标签，请将 `timetzdata` 追加到已有的标签列表中。
+
 Linux 需要 `libFLAC-dev` 开发套件
 
 请根据你的发行版，选择适合你的安装命令：
