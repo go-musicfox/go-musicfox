@@ -53,16 +53,28 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Install opencode
+        shell: bash
+        run: curl -fsSL https://opencode.ai/install | bash -s -- --version v1.19.6
+
+      - name: Add opencode to PATH
+        shell: bash
+        run: echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
       - name: Run opencode
-        uses: anomalyco/opencode/github@f4e363c8295fa90a03dddc451882fffe8fbce357 # v1.19.6
+        shell: bash
         env:
           # ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
           MINIMAX_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           OPENCODE_PERMISSION: "${{ (github.event_name == 'workflow_call' && inputs.open_code_permission) || (github.event_name != 'workflow_call' && '{\"bash\": \"deny\"}') }}"
-        with:
           # model: zhipuai-coding-plan/glm-4.7
-          model: "${{ (github.event_name == 'workflow_call' && inputs.model) || 'deepseek/deepseek-flash' }}"
-          agent: "${{ (github.event_name == 'workflow_call' && inputs.agent) || '' }}"
-          prompt: "${{ (github.event_name == 'workflow_call' && inputs.prompt) || '' }}"
+          MODEL: "${{ (github.event_name == 'workflow_call' && inputs.model) || 'deepseek/deepseek-flash' }}"
+          AGENT: "${{ (github.event_name == 'workflow_call' && inputs.agent) || '' }}"
+          PROMPT: "${{ (github.event_name == 'workflow_call' && inputs.prompt) || '' }}"
+          USE_GITHUB_TOKEN: "false"
+          MENTIONS: ""
+          VARIANT: ""
+          OIDC_BASE_URL: ""
+        run: opencode github run
