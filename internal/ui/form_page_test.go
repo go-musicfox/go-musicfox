@@ -496,20 +496,18 @@ func TestStandaloneFormPlaceholdersRenderCompletely(t *testing.T) {
 	}
 }
 
-func TestQRLoginPageMenuTitleHasClickableBackButton(t *testing.T) {
+func TestQRLoginPageHidesTitle(t *testing.T) {
 	app, netease := newFormPageTestApp(t)
 	from := NewLoginPage(netease)
 	page := NewQRLoginPage(netease, from, nil)
-	view := page.View(app)
-	if row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), app.WindowHeight()); !strings.Contains(ansi.Strip(strings.Split(view, "\n")[row]), symbol.Get(symbol.Back)) {
-		t.Fatal("QR login menu title does not contain a back button")
+	view := ansi.Strip(page.View(app))
+	if strings.Contains(view, model.T(MsgQRLoginPageTitle)) {
+		t.Fatal("QR login page should not render its title")
 	}
 
-	backRow := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), app.WindowHeight())
-	backX := max(0, netease.MustMain().MenuStartColumn()-pageBackButtonWidth())
-	next, _ := page.Update(tea.MouseClickMsg(tea.Mouse{X: backX, Y: backRow, Button: tea.MouseLeft}), app)
+	next, _ := page.Update(tea.KeyPressMsg{Code: tea.KeyEscape}, app)
 	if next != from {
-		t.Fatalf("back button returned %T, want originating login page", next)
+		t.Fatalf("escape returned %T, want originating login page", next)
 	}
 }
 
@@ -719,40 +717,20 @@ func TestQRLoginShortTerminal(t *testing.T) {
 	}
 	for _, h := range []int{60, 40, 39, 35, 29, 28, 27, 26} {
 		view := render(h)
-		wantNav := h >= 29
-		if strings.Contains(view, title) != wantNav ||
-			strings.Contains(view, backTip) != wantNav ||
-			(p.backBtnEndX > p.backBtnStartX) != wantNav {
+		wantTip := h >= 28
+		if strings.Contains(view, title) || strings.Contains(view, backTip) != wantTip {
 			t.Errorf("height %d: inconsistent navigation", h)
 		}
 		if strings.Count(view, "CODE") != 26 || (h > 26 && !strings.Contains(view, p.statusMsg)) {
 			t.Errorf("height %d: incomplete QR or missing status", h)
 		}
 	}
-	view := render(35)
-	row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), 35)
-	line := strings.Split(view, "\n")[row]
-	label := strings.TrimSpace(line)
-	x := strings.Index(line, label)
-	if x != (80-lipgloss.Width(label))/2 || !strings.HasPrefix(label, symbol.Get(symbol.Back)) {
-		t.Errorf("misaligned title: %q", line)
-	}
-	click := func() model.Page {
-		next, _ := p.Update(tea.MouseClickMsg(tea.Mouse{X: x, Y: row, Button: tea.MouseLeft}), a)
-		return next
-	}
-	if click() != from {
-		t.Error("compact back button did not return to login")
-	}
-	if strings.Contains(render(28), model.T(MsgQRLoginPageTitle)) || click() != p {
-		t.Error("hidden back button still active")
-	}
 	p.qrCodePath = "qr.png"
 	for _, h := range []int{25, 21, 2, 1} {
 		view := render(h)
 		if strings.Contains(view, "CODE") || strings.Contains(view, p.statusMsg) ||
 			strings.Contains(view, title) || !strings.Contains(view, model.T(MsgQRLoginShortWindow)) ||
-			strings.Contains(view, backTip) != (h >= 2) || click() != p {
+			strings.Contains(view, backTip) != (h >= 2) {
 			t.Errorf("height %d: unexpected fallback %q", h, view)
 		}
 	}
@@ -773,7 +751,7 @@ func TestQRLoginShortTerminal(t *testing.T) {
 		t.Error("expired QR still offers image shortcut")
 	}
 	p.isExpired = false
-	if view := render(60); !strings.Contains(view, "CODE") || !strings.Contains(view, model.T(MsgQRLoginPageTitle)) {
+	if view := render(60); !strings.Contains(view, "CODE") || strings.Contains(view, title) {
 		t.Error("normal layout not restored")
 	}
 }

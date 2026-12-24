@@ -62,10 +62,6 @@ type QRLoginPage struct {
 
 	compact            bool
 	showFallbackStatus bool
-	backBtnHovered     bool
-	backBtnRowY        int
-	backBtnStartX      int
-	backBtnEndX        int
 	mousePointer       string
 }
 
@@ -103,32 +99,25 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.MouseMotionMsg:
 		mouse := msg.Mouse()
-		oldHovered := p.backBtnHovered
 		oldPointer := p.mousePointer
 		var bcChanged, bcOver bool
 		if !p.compact {
 			bcChanged, bcOver = pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
 		}
-		p.backBtnHovered = mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnEndX
 		p.mousePointer = "default"
-		if p.backBtnHovered || bcOver {
+		if bcOver {
 			p.mousePointer = "pointer"
 		}
-		if p.backBtnHovered != oldHovered || p.mousePointer != oldPointer || bcChanged {
+		if p.mousePointer != oldPointer || bcChanged {
 			return p, tea.Sequence(p.netease.RerenderCmd(true), a.SetMousePointer(p.mousePointer))
 		}
 		return p, nil
 
 	case tea.MouseClickMsg:
 		mouse := msg.Mouse()
-		if mouse.Button == tea.MouseLeft {
-			if !p.compact {
-				if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
-					return newPage, p.netease.RerenderCmd(true)
-				}
-			}
-			if mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnEndX {
-				return p.back()
+		if mouse.Button == tea.MouseLeft && !p.compact {
+			if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
+				return newPage, p.netease.RerenderCmd(true)
 			}
 		}
 		return p, nil
@@ -225,12 +214,7 @@ func (p *QRLoginPage) View(a *model.App) string {
 	var top int
 	mainPage := p.netease.MustMain()
 	builder.WriteString(pageTitleView(a, mainPage, &top))
-	topBefore := top
-	builder.WriteString(pageMenuTitleViewWithBack(a, mainPage, &top, &model.MenuItem{Title: model.T(MsgQRLoginPageTitle)}, p.backBtnHovered))
-	p.backBtnRowY = pageMenuTitleRow(a, mainPage, topBefore)
-	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), mainPage.MenuStartColumn())
-	p.backBtnEndX = p.backBtnStartX + pageBackButtonVisibleWidth(a.WindowWidth(), p.backBtnStartX)
-	builder.WriteString("\n\n")
+	builder.WriteString("\n")
 	qrStart := builder.Len()
 
 	if p.qrCodeView != "" {
@@ -322,7 +306,6 @@ func (p *QRLoginPage) View(a *model.App) string {
 
 func (p *QRLoginPage) compactView(a *model.App, qr, backTip string) string {
 	height, width := a.WindowHeight(), a.WindowWidth()
-	p.backBtnRowY, p.backBtnStartX, p.backBtnEndX = -1, 0, 0
 	if height <= 0 {
 		return ""
 	}
@@ -334,7 +317,6 @@ func (p *QRLoginPage) compactView(a *model.App, qr, backTip string) string {
 	var b strings.Builder
 	hint := center(util.SetFgStyle(backTip, lipgloss.BrightBlack))
 	if rows > height {
-		p.backBtnHovered = false
 		// Replace scan instructions with one actionable message.
 		msg := model.T(MsgQRLoginShortWindow)
 		switch {
@@ -354,27 +336,13 @@ func (p *QRLoginPage) compactView(a *model.App, qr, backTip string) string {
 		return finishCustomPageView(&b, a)
 	}
 
-	// Keep the title, back button and keyboard hint together.
 	extra := height - rows
-	showNav := extra >= 3
-	if showNav {
-		top := 0
-		title := &model.MenuItem{Title: model.T(MsgQRLoginPageTitle)}
-		start := max(0, (width-pageBackButtonWidth()-lipgloss.Width(title.String()))/2)
-		p.backBtnRowY = (extra - 3) / 2
-		p.backBtnStartX = start
-		p.backBtnEndX = start + pageBackButtonVisibleWidth(width, start)
-		b.WriteString(pageMenuTitleViewWithBackAtRow(a, p.netease.MustMain(), &top, title, p.backBtnHovered, start+pageBackButtonWidth(), p.backBtnRowY))
-		b.WriteByte('\n')
-	} else {
-		p.backBtnHovered = false
-	}
 	b.WriteString(qr)
 	if extra >= 1 {
 		b.WriteByte('\n')
 		b.WriteString(center(p.statusMsg))
 	}
-	if showNav {
+	if extra >= 2 {
 		b.WriteByte('\n')
 		b.WriteString(hint)
 	}
