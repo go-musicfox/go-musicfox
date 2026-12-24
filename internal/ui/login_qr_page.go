@@ -12,6 +12,7 @@ import (
 	"github.com/anhoder/foxful-cli/model"
 	"github.com/anhoder/foxful-cli/style"
 	"github.com/anhoder/foxful-cli/util"
+	"github.com/charmbracelet/x/ansi"
 	neteaseutil "github.com/go-musicfox/netease-music/util"
 	"github.com/mattn/go-runewidth"
 	"github.com/skratchdot/open-golang/open"
@@ -59,11 +60,13 @@ type QRLoginPage struct {
 	loading    *model.Loading
 	AfterLogin LoginCallback
 
-	backBtnHovered bool
-	backBtnRowY    int
-	backBtnStartX  int
-	backBtnEndX    int
-	mousePointer   string
+	compact            bool
+	showFallbackStatus bool
+	backBtnHovered     bool
+	backBtnRowY        int
+	backBtnStartX      int
+	backBtnEndX        int
+	mousePointer       string
 }
 
 func (p *QRLoginPage) IgnoreQuitKeyMsg(msg tea.KeyMsg) bool {
@@ -102,7 +105,10 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		mouse := msg.Mouse()
 		oldHovered := p.backBtnHovered
 		oldPointer := p.mousePointer
-		bcChanged, bcOver := pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
+		var bcChanged, bcOver bool
+		if !p.compact {
+			bcChanged, bcOver = pageBreadcrumbMotion(a, p.netease.MustMain(), mouse.X, mouse.Y)
+		}
 		p.backBtnHovered = mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnEndX
 		p.mousePointer = "default"
 		if p.backBtnHovered || bcOver {
@@ -116,8 +122,10 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 	case tea.MouseClickMsg:
 		mouse := msg.Mouse()
 		if mouse.Button == tea.MouseLeft {
-			if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
-				return newPage, p.netease.RerenderCmd(true)
+			if !p.compact {
+				if newPage := pageBreadcrumbClick(a, p.netease.MustMain(), mouse.X, mouse.Y); newPage != nil {
+					return newPage, p.netease.RerenderCmd(true)
+				}
 			}
 			if mouse.Y == p.backBtnRowY && mouse.X >= p.backBtnStartX && mouse.X < p.backBtnEndX {
 				return p.back()
@@ -133,6 +141,7 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		p.url = msg.url
 		p.symbolGen = 0
 		p.isExpired = false
+		p.showFallbackStatus = false
 		p.statusMsg = model.T(MsgQRLoginScanPrompt)
 		return p, tickPolling(time.Second)
 
@@ -143,6 +152,7 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 		return p, p.pollQRStatusCmd
 
 	case qrStatusMsg:
+		p.showFallbackStatus = msg.code != 801
 		switch int(msg.code) {
 		case 803: // 登录成功
 			p.statusMsg = model.T(MsgQRLoginSuccess)
@@ -175,6 +185,7 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 
 	case qrErrorMsg:
 		p.loading.Complete()
+		p.showFallbackStatus = true
 		p.statusMsg = util.SetFgStyle(model.T(MsgQRLoginError)+msg.err.Error(), lipgloss.BrightRed)
 		return p, nil
 
@@ -186,6 +197,7 @@ func (p *QRLoginPage) Update(msg tea.Msg, a *model.App) (model.Page, tea.Cmd) {
 			if p.qrCodePath != "" && !p.isExpired {
 				err := open.Start(p.qrCodePath)
 				if err != nil {
+					p.showFallbackStatus = true
 					p.statusMsg = util.SetFgStyle(model.T(MsgQRLoginOpenImageFailed)+err.Error(), lipgloss.BrightRed)
 				}
 			}
@@ -219,7 +231,7 @@ func (p *QRLoginPage) View(a *model.App) string {
 	p.backBtnStartX = pageBackButtonStart(a.WindowWidth(), mainPage.MenuStartColumn())
 	p.backBtnEndX = p.backBtnStartX + pageBackButtonVisibleWidth(a.WindowWidth(), p.backBtnStartX)
 	builder.WriteString("\n\n")
-	top += 2
+	qrStart := builder.Len()
 
 	if p.qrCodeView != "" {
 		qrLines := strings.Split(strings.TrimSuffix(p.qrCodeView, "\n"), "\n")
@@ -266,6 +278,7 @@ func (p *QRLoginPage) View(a *model.App) string {
 	} else {
 		builder.WriteString(strings.Repeat("\n", 10))
 	}
+	qrEnd := builder.Len()
 	builder.WriteString("\n")
 
 	padding := (a.WindowWidth() - runewidth.StringWidth(p.statusMsg)) / 2
@@ -285,8 +298,8 @@ func (p *QRLoginPage) View(a *model.App) string {
 	builder.WriteString(util.SetFgStyle(bottomTip, lipgloss.BrightBlack))
 	builder.WriteString("\n")
 
+	viewTip := "Press 'v' to show image of qrcode"
 	if p.qrCodePath != "" {
-		viewTip := "Press 'v' to show image of qrcode"
 		padding = (a.WindowWidth() - runewidth.StringWidth(viewTip)) / 2
 		if padding < 0 {
 			padding = 0
@@ -298,7 +311,74 @@ func (p *QRLoginPage) View(a *model.App) string {
 		builder.WriteString("\n")
 	}
 
+	// Measure the full layout, including any trailing blank line.
+	p.compact = p.qrCodeView != "" && lipgloss.Height(builder.String()) > a.WindowHeight()
+	if p.compact {
+		qr := strings.TrimSuffix(builder.String()[qrStart:qrEnd], "\n")
+		return p.compactView(a, qr, bottomTip)
+	}
 	return finishCustomPageView(&builder, a)
+}
+
+func (p *QRLoginPage) compactView(a *model.App, qr, backTip string) string {
+	height, width := a.WindowHeight(), a.WindowWidth()
+	p.backBtnRowY, p.backBtnStartX, p.backBtnEndX = -1, 0, 0
+	if height <= 0 {
+		return ""
+	}
+	center := func(line string) string {
+		line = ansi.Truncate(strings.ReplaceAll(line, "\n", " "), width, "")
+		return strings.Repeat(" ", max(0, (width-lipgloss.Width(line))/2)) + line
+	}
+	rows := lipgloss.Height(qr)
+	var b strings.Builder
+	hint := center(util.SetFgStyle(backTip, lipgloss.BrightBlack))
+	if rows > height {
+		p.backBtnHovered = false
+		// Replace scan instructions with one actionable message.
+		msg := model.T(MsgQRLoginShortWindow)
+		switch {
+		case p.isExpired:
+			msg = model.T(MsgQRLoginExpired)
+		case p.showFallbackStatus:
+			msg = p.statusMsg
+		case p.qrCodePath == "":
+			msg = model.T(MsgQRLoginResize)
+		}
+		b.WriteString(strings.Repeat("\n", max(0, (height-2)/2)))
+		b.WriteString(center(msg))
+		if height >= 2 {
+			b.WriteByte('\n')
+			b.WriteString(hint)
+		}
+		return finishCustomPageView(&b, a)
+	}
+
+	// Keep the title, back button and keyboard hint together.
+	extra := height - rows
+	showNav := extra >= 3
+	if showNav {
+		top := 0
+		title := &model.MenuItem{Title: model.T(MsgQRLoginPageTitle)}
+		start := max(0, (width-pageBackButtonWidth()-lipgloss.Width(title.String()))/2)
+		p.backBtnRowY = (extra - 3) / 2
+		p.backBtnStartX = start
+		p.backBtnEndX = start + pageBackButtonVisibleWidth(width, start)
+		b.WriteString(pageMenuTitleViewWithBackAtRow(a, p.netease.MustMain(), &top, title, p.backBtnHovered, start+pageBackButtonWidth(), p.backBtnRowY))
+		b.WriteByte('\n')
+	} else {
+		p.backBtnHovered = false
+	}
+	b.WriteString(qr)
+	if extra >= 1 {
+		b.WriteByte('\n')
+		b.WriteString(center(p.statusMsg))
+	}
+	if showNav {
+		b.WriteByte('\n')
+		b.WriteString(hint)
+	}
+	return finishCustomPageView(&b, a)
 }
 
 // generateQRCodeCmd 异步获取和生成二维码
