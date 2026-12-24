@@ -294,8 +294,8 @@ func TestPlaybackIdleDoesNotInterruptModalOrCustomPage(t *testing.T) {
 	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("modal was interrupted")
 	}
-	a.DismissPopup()
-	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Hour+time.Second)).(enterPlaybackPageMsg); entered {
+	escapeToMenuWithoutRedraw(t, n)
+	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, n.playbackIdle.lastActivity.Add(time.Second)).(enterPlaybackPageMsg); entered {
 		t.Fatal("modal time counted as idle")
 	}
 	search := NewSearchPage(n)
@@ -307,6 +307,7 @@ func TestPlaybackIdleDoesNotInterruptModalOrCustomPage(t *testing.T) {
 	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(2*time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("custom page was interrupted")
 	}
+	escapeToMenuWithoutRedraw(t, n)
 }
 
 func TestPlaybackIdlePreservesDeferredNavigation(t *testing.T) {
@@ -365,6 +366,7 @@ func TestPlaybackIdleDoesNotInterruptLocalSearch(t *testing.T) {
 	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Hour)).(enterPlaybackPageMsg); entered {
 		t.Fatal("local search was interrupted")
 	}
+	escapeToMenuWithoutRedraw(t, n)
 }
 
 type playbackPageTestState struct {
@@ -1312,20 +1314,30 @@ func TestPlaybackPageQuitKeysQuitApp(t *testing.T) {
 	}
 }
 
+// Discard return commands so no repaint can restart the timer for us.
+func escapeToMenuWithoutRedraw(t *testing.T, n *Netease) {
+	t.Helper()
+	if n.program == nil {
+		n.program = tea.NewProgram(n.App, tea.WithContext(t.Context()))
+		t.Cleanup(n.playbackIdle.stopTimer)
+	}
+	before := time.Now()
+	n.App.Update(n.filterPlaybackIdle(tea.KeyPressMsg{Code: tea.KeyEscape}, before))
+	if n.CurPage() != n.Main() || n.HasPopup() || n.Main().IgnoreQuitKeyMsg(tea.KeyPressMsg{}) {
+		t.Fatal("Esc did not restore menu")
+	}
+	if n.playbackIdle.timer == nil || n.playbackIdle.lastActivity.Before(before) {
+		t.Fatal("Esc did not restart idle timing before the next message")
+	}
+}
+
 func TestPlaybackEscapeRestoresMenuAndIdleDelay(t *testing.T) {
 	a, n, _ := newPlaybackIdleTestApp(t)
 	start := time.Unix(100, 0)
 	tick := a.MustMain().Msg()
 	n.filterPlaybackIdle(tick, start)
 	a.Update(n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(time.Minute)))
-	before := time.Now()
-	a.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if a.CurPage() != a.MustMain() {
-		t.Fatal("Esc did not restore menu")
-	}
-	if n.playbackIdle.lastActivity.Before(before) {
-		t.Fatal("Esc did not reset idle delay")
-	}
+	escapeToMenuWithoutRedraw(t, n)
 	if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, n.playbackIdle.lastActivity.Add(time.Second)).(enterPlaybackPageMsg); entered {
 		t.Fatal("Esc immediately reopened playback")
 	}

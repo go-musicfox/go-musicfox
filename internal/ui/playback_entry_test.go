@@ -160,6 +160,18 @@ func TestPlaybackIdleWithoutMenuTicks(t *testing.T) {
 		}
 		n.program.Send(tea.FocusMsg{})
 		n.program.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+		time.Sleep(10*time.Second - time.Nanosecond)
+		synctest.Wait()
+		if a.CurPage() != a.MustMain() {
+			t.Fatal("collapse did not grant a full idle interval")
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		if a.CurPage().Type() != playbackpage.PageType {
+			t.Fatal("did not reenter playback after collapse without menu ticks")
+		}
+
+		n.program.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
 		synctest.Wait()
 		configs.AppConfig.Main.PlaybackPage.IdleSeconds = 0
 		n.program.Send(tea.BlurMsg{})

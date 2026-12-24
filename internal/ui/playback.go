@@ -85,7 +85,7 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 		},
 		RequestSkip:    n.togetherSkipCmd,
 		PlaybackLocked: n.localPlaybackLocked,
-		OnCollapse:     func() { n.playbackIdle.lastActivity = time.Now() },
+		OnCollapse:     func() { n.restartPlaybackIdle(back) },
 		CellSize:       func() (int, int) { return n.terminalCellWidth, n.terminalCellHeight },
 		SetCellSize:    func(width, height int) { n.terminalCellWidth, n.terminalCellHeight = width, height },
 		WindowSize:     func() (int, int) { return n.WindowWidth(), n.WindowHeight() },
@@ -300,6 +300,17 @@ func (s *playbackIdleState) schedule(program *tea.Program, now time.Time, delay 
 	}
 }
 
+// The filter still sees the playback page when handling the collapse input.
+func (n *Netease) restartPlaybackIdle(back model.Page) {
+	now := time.Now()
+	n.playbackIdle.lastActivity = now
+	cfg := configs.AppConfig.Main.PlaybackPage
+	delay := cfg.IdleTimeout()
+	if cfg.Enable && delay > 0 && back == n.Main() && n.player.State() == types.Playing {
+		n.playbackIdle.schedule(n.program, now, delay)
+	}
+}
+
 type enterPlaybackPageMsg struct {
 	tick   tea.Msg
 	manual bool
@@ -356,7 +367,16 @@ func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
 	}
 	idle.wasPlaying = playing
 	if !playing || !eligible {
-		idle.stopTimer()
+		// A key or click can dismiss a modal or return to the menu without
+		// another message. Recheck eligibility when the timer fires.
+		_, onPlayback := current.(*playbackpage.Page)
+		_, key := msg.(tea.KeyPressMsg)
+		_, click := msg.(tea.MouseClickMsg)
+		if playing && !inRoom && !onPlayback && (key || click) {
+			idle.schedule(n.program, now, delay)
+		} else {
+			idle.stopTimer()
+		}
 		return msg
 	}
 	if inRoom {
