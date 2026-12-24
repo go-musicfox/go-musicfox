@@ -49,6 +49,7 @@ const (
 
 	MsgQRLoginPageTitle       model.MessageID = "qr_login.page.title"
 	MsgQRLoginGenerating      model.MessageID = "qr_login.generating"
+	MsgQRLoginShortWindow     model.MessageID = "qr_login.short_window"
 	MsgQRLoginResize          model.MessageID = "qr_login.resize"
 	MsgQRLoginScanPrompt      model.MessageID = "qr_login.scan_prompt"
 	MsgQRLoginSuccess         model.MessageID = "qr_login.success"
@@ -335,6 +336,7 @@ var zhMessages = map[model.MessageID]string{
 	MsgLoginWebviewUnavailable: "网页登录不可用: ",
 
 	MsgQRLoginPageTitle:       "二维码登录",
+	MsgQRLoginShortWindow:     "窗口高度不足，按 'v' 查看二维码或增大窗口",
 	MsgQRLoginResize:          "请增大终端窗口以显示二维码",
 	MsgQRLoginScanPrompt:      "请使用网易云音乐APP扫码",
 	MsgQRLoginSuccess:         "登录成功！",

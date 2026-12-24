@@ -705,7 +705,9 @@ func TestQRLoginShortTerminal(t *testing.T) {
 	from := NewLoginPage(n)
 	p := NewQRLoginPage(n, from, nil)
 	p.qrCodeView = strings.Repeat("CODE\n", 26)
-	p.statusMsg = "waiting"
+	p.statusMsg = model.T(MsgQRLoginScanPrompt)
+	title := model.T(MsgQRLoginPageTitle)
+	const backTip = "Press 'b' or 'esc' to return"
 	render := func(height int) string {
 		t.Helper()
 		a.Update(tea.WindowSizeMsg{Width: 80, Height: height})
@@ -717,14 +719,26 @@ func TestQRLoginShortTerminal(t *testing.T) {
 	}
 	for _, h := range []int{60, 40, 39, 35, 29, 28, 27, 26} {
 		view := render(h)
+		wantNav := h >= 29
+		if strings.Contains(view, title) != wantNav ||
+			strings.Contains(view, backTip) != wantNav ||
+			(p.backBtnEndX > p.backBtnStartX) != wantNav {
+			t.Errorf("height %d: inconsistent navigation", h)
+		}
 		if strings.Count(view, "CODE") != 26 || (h > 26 && !strings.Contains(view, p.statusMsg)) {
 			t.Errorf("height %d: incomplete QR or missing status", h)
 		}
 	}
 	view := render(35)
 	row := visibleRowContaining(t, view, model.T(MsgQRLoginPageTitle), 35)
+	line := strings.Split(view, "\n")[row]
+	label := strings.TrimSpace(line)
+	x := strings.Index(line, label)
+	if x != (80-lipgloss.Width(label))/2 || !strings.HasPrefix(label, symbol.Get(symbol.Back)) {
+		t.Errorf("misaligned title: %q", line)
+	}
 	click := func() model.Page {
-		next, _ := p.Update(tea.MouseClickMsg(tea.Mouse{X: 0, Y: row, Button: tea.MouseLeft}), a)
+		next, _ := p.Update(tea.MouseClickMsg(tea.Mouse{X: x, Y: row, Button: tea.MouseLeft}), a)
 		return next
 	}
 	if click() != from {
@@ -733,13 +747,32 @@ func TestQRLoginShortTerminal(t *testing.T) {
 	if strings.Contains(render(28), model.T(MsgQRLoginPageTitle)) || click() != p {
 		t.Error("hidden back button still active")
 	}
-	if view := render(24); !strings.Contains(view, model.T(MsgQRLoginResize)) {
+	p.qrCodePath = "qr.png"
+	for _, h := range []int{25, 21, 2, 1} {
+		view := render(h)
+		if strings.Contains(view, "CODE") || strings.Contains(view, p.statusMsg) ||
+			strings.Contains(view, title) || !strings.Contains(view, model.T(MsgQRLoginShortWindow)) ||
+			strings.Contains(view, backTip) != (h >= 2) || click() != p {
+			t.Errorf("height %d: unexpected fallback %q", h, view)
+		}
+	}
+	p.Update(qrStatusMsg{code: 802}, a)
+	if view := render(21); !strings.Contains(view, model.T(MsgQRLoginWaitingConfirm)) {
+		t.Error("missing phone confirmation prompt")
+	}
+	p.Update(qrStatusMsg{code: 801}, a)
+	if view := render(21); strings.Contains(view, p.statusMsg) || !strings.Contains(view, model.T(MsgQRLoginShortWindow)) {
+		t.Error("scan status displaced the fallback")
+	}
+	p.qrCodePath = ""
+	if view := render(21); !strings.Contains(view, model.T(MsgQRLoginResize)) {
 		t.Error("missing resize hint without a PNG")
 	}
-	p.qrCodePath = "qr.png"
-	if view := render(24); strings.Contains(view, "CODE") || !strings.Contains(view, "'v'") {
-		t.Error("expected image hint instead of a clipped QR")
+	p.Update(qrStatusMsg{code: 800}, a)
+	if view := render(21); !strings.Contains(view, model.T(MsgQRLoginExpired)) || strings.Contains(view, model.T(MsgQRLoginShortWindow)) {
+		t.Error("expired QR still offers image shortcut")
 	}
+	p.isExpired = false
 	if view := render(60); !strings.Contains(view, "CODE") || !strings.Contains(view, model.T(MsgQRLoginPageTitle)) {
 		t.Error("normal layout not restored")
 	}
