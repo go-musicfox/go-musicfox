@@ -589,7 +589,9 @@ func (p *beepPlayer) streamer(samples [][2]float64) (n int, ok bool) {
 
 		err := p.curStreamer.Err()
 		downloaded := p.cacheDownloaded
-		if err == nil && (streamOK || downloaded) {
+		// Linux libFLAC exposes normal end of stream through Err().
+		// A completed cache cannot gain more samples by waiting.
+		if (downloaded && err == io.EOF) || (err == nil && (streamOK || downloaded)) {
 			p.l.Unlock()
 			return filled, streamOK
 		}
