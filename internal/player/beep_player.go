@@ -2,10 +2,12 @@ package player
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +105,7 @@ func (p *beepPlayer) listen() {
 		ctx        context.Context
 		cancel     context.CancelFunc
 		prevSongId int64
+		failures   int
 		doneHandle = func() {
 			select {
 			case done <- struct{}{}:
@@ -142,6 +145,7 @@ func (p *beepPlayer) listen() {
 			ctx, cancel = context.WithCancel(context.Background())
 
 			if prevSongId != p.curMusic.Id || !filex.FileOrDirExists(cacheFile) {
+				prevSongId = 0
 				// FIXME: 先这样处理，暂时没想到更好的办法
 				_ = os.Remove(cacheFile)
 				if p.cacheReader, err = os.OpenFile(cacheFile, os.O_CREATE|os.O_TRUNC|os.O_RDONLY, 0o666); err != nil {
@@ -154,21 +158,30 @@ func (p *beepPlayer) listen() {
 				if strings.HasPrefix(p.curMusic.URL, "file://") {
 					reader, err = os.Open(strings.TrimPrefix(p.curMusic.URL, "file://"))
 					if err != nil {
-						panic(err)
+						goto startFailed
 					}
-				} else if resp, err = p.httpClient.Get(p.curMusic.URL); err != nil {
-					p.stopNoLock()
-					goto nextLoop
 				} else {
+					var req *http.Request
+					if req, err = http.NewRequestWithContext(ctx, http.MethodGet, p.curMusic.URL, nil); err != nil {
+						goto startFailed
+					}
+					if resp, err = p.httpClient.Do(req); err != nil {
+						goto startFailed
+					}
 					reader = resp.Body
 				}
 
 				// 边下载边播放
+				copied := make(chan struct{})
 				go func(ctx context.Context, cacheWFile *os.File, read io.ReadCloser) {
-					_, _ = iox.CopyClose(ctx, cacheWFile, read)
+					_, copyErr := iox.CopyClose(ctx, cacheWFile, read)
+					close(copied)
+					if copyErr != nil && ctx.Err() == nil {
+						slog.Error("audio copy failed", "song_id", music.Id, "error", copyErr)
+					}
 					p.l.Lock()
 					defer p.l.Unlock()
-					if p.curStreamer == nil {
+					if ctx.Err() != nil || p.curStreamer == nil {
 						// nil说明外层解析还没开始或解析失败，这里直接退出
 						return
 					}
@@ -196,14 +209,8 @@ func (p *beepPlayer) listen() {
 					p.cacheDownloaded = true
 				}(ctx, p.cacheWriter, reader)
 
-				N := 512
-				if p.curMusic.Type == Flac {
-					N *= 4
-				}
-				if err = iox.WaitForNBytes(p.cacheReader, N, time.Millisecond*100, 50); err != nil {
-					slog.Error("WaitForNBytes err", slogx.Error(err))
-					p.stopNoLock()
-					goto nextLoop
+				if err = waitForBeepCache(p.cacheReader, copied); err != nil {
+					goto startFailed
 				}
 			} else {
 				// 单曲循环以及歌单只有一首歌时不再请求网络
@@ -220,8 +227,7 @@ func (p *beepPlayer) listen() {
 			}
 
 			if p.curStreamer, p.curFormat, err = decodeSong(p.curMusic.Type, p.cacheReader, p.curMusic.Duration, p.cacheDownloaded); err != nil {
-				p.stopNoLock()
-				goto nextLoop
+				goto startFailed
 			}
 
 			slog.Info("current song sample rate", slog.Int("sample_rate", int(p.curFormat.SampleRate)))
@@ -259,8 +265,27 @@ func (p *beepPlayer) listen() {
 			})
 			p.resumeNoLock()
 			prevSongId = p.curMusic.Id
+			failures = 0
+			p.l.Unlock()
+			continue
 
-		nextLoop:
+		startFailed:
+			cancel()
+			// Request errors may contain a signed media URL.
+			var urlErr *url.Error
+			if errors.As(err, &urlErr) {
+				err = urlErr.Err
+			}
+			slog.Error("audio start failed", "song_id", music.Id, "error", err)
+			// After natural track end we're already stopped. Notify the queue
+			// explicitly so it can advance, respecting the configured limit.
+			failures++
+			if failures < configs.AppConfig.Player.MaxPlayErrCount {
+				p.setState(types.Stopped)
+			} else {
+				failures = 0
+				p.setState(types.Interrupted)
+			}
 			p.l.Unlock()
 		}
 	}
