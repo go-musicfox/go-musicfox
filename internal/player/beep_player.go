@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,7 +23,6 @@ import (
 	"github.com/go-musicfox/go-musicfox/utils/app"
 	"github.com/go-musicfox/go-musicfox/utils/errorx"
 	"github.com/go-musicfox/go-musicfox/utils/filex"
-	"github.com/go-musicfox/go-musicfox/utils/iox"
 	"github.com/go-musicfox/go-musicfox/utils/slogx"
 	"github.com/go-musicfox/go-musicfox/utils/timex"
 )
@@ -37,12 +35,14 @@ const (
 type beepPlayer struct {
 	l sync.Mutex
 
-	curMusic URLMusic
-	timer    *timex.Timer
+	startCancel context.CancelFunc
+	curMusic    URLMusic
+	timer       *timex.Timer
 
 	cacheReader      *os.File
 	cacheWriter      *os.File
 	cacheDownloaded  bool
+	cacheDone        <-chan struct{}
 	gaplessCachePath string
 
 	curStreamer beep.StreamSeekCloser
@@ -98,14 +98,13 @@ func NewBeepPlayer() *beepPlayer {
 // listen 开始监听
 func (p *beepPlayer) listen() {
 	var (
-		done       = make(chan struct{})
-		resp       *http.Response
-		reader     io.ReadCloser
+		done       = make(chan struct{}, 1)
+		copied     <-chan error
 		err        error
 		ctx        context.Context
 		cancel     context.CancelFunc
 		prevSongId int64
-		failures   int
+		failures   int // Consecutive Beep failures, independent of URL resolution in the UI.
 		doneHandle = func() {
 			select {
 			case done <- struct{}{}:
@@ -118,6 +117,36 @@ func (p *beepPlayer) listen() {
 		panic(err)
 	}
 
+	// Clear outside p.l: the speaker callback takes that lock too.
+	clearSpeaker := func() {
+		speaker.Clear()
+		// Drop the previous stream's completion if it raced with Clear.
+		select {
+		case <-done:
+		default:
+		}
+	}
+	failed := func(err error) {
+		cancel()
+		copied = nil
+		prevSongId = 0
+		p.reset()
+		// Request errors may contain a signed media URL.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		slog.Error("audio playback failed", "song_id", p.curMusic.Id, "error", err)
+		// Even if already stopped, notify the queue exactly once.
+		failures++
+		if failures < configs.AppConfig.Player.MaxPlayErrCount {
+			p.setState(types.Stopped)
+		} else {
+			failures = 0
+			p.setState(types.Interrupted)
+		}
+	}
+
 	cacheFile := filepath.Join(app.RuntimeDir(), "beep_playing")
 	for {
 		select {
@@ -128,95 +157,85 @@ func (p *beepPlayer) listen() {
 			return
 		case <-done:
 			p.Stop()
-		case music := <-p.musicChan:
+		case copyErr := <-copied:
+			copied = nil
 			p.l.Lock()
+			if ctx.Err() != nil || p.curStreamer == nil || p.cacheDownloaded {
+				p.l.Unlock()
+				continue
+			}
+			if copyErr == nil && p.needsMP3Reload() {
+				copyErr = p.reloadMP3(cacheFile)
+			}
+			// Wake any speaker retry before waiting for the mixer lock.
+			cancel()
+			if copyErr != nil {
+				p.l.Unlock()
+				clearSpeaker()
+				p.l.Lock()
+				failed(copyErr)
+			} else {
+				p.cacheDownloaded = true
+				p.cacheDone = nil
+				prevSongId = p.curMusic.Id
+				failures = 0
+			}
+			p.l.Unlock()
+		case music := <-p.musicChan:
+			if cancel != nil {
+				cancel()
+			}
+			clearSpeaker()
+			p.l.Lock()
+			select {
+			case <-p.close:
+				p.l.Unlock()
+				return
+			default:
+			}
 			// curMusic is read by CurMusic() (UI thread) under p.l, so assign
 			// it while holding the lock too.
 			p.curMusic = music
 			p.pausedNoLock()
-			if p.timer != nil {
-				p.timer.SetPassed(0)
-			}
-			// 清理上一轮
-			if cancel != nil {
-				cancel()
-			}
+			copied = nil
 			p.reset()
 			ctx, cancel = context.WithCancel(context.Background())
 
-			if prevSongId != p.curMusic.Id || !filex.FileOrDirExists(cacheFile) {
+			if prevSongId == 0 || prevSongId != p.curMusic.Id || !filex.FileOrDirExists(cacheFile) {
 				prevSongId = 0
 				// FIXME: 先这样处理，暂时没想到更好的办法
 				_ = os.Remove(cacheFile)
 				if p.cacheReader, err = os.OpenFile(cacheFile, os.O_CREATE|os.O_TRUNC|os.O_RDONLY, 0o666); err != nil {
-					panic(err)
+					goto startFailed
 				}
 				if p.cacheWriter, err = os.OpenFile(cacheFile, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o666); err != nil {
-					panic(err)
-				}
-
-				if strings.HasPrefix(p.curMusic.URL, "file://") {
-					reader, err = os.Open(strings.TrimPrefix(p.curMusic.URL, "file://"))
-					if err != nil {
-						goto startFailed
-					}
-				} else {
-					var req *http.Request
-					if req, err = http.NewRequestWithContext(ctx, http.MethodGet, p.curMusic.URL, nil); err != nil {
-						goto startFailed
-					}
-					if resp, err = p.httpClient.Do(req); err != nil {
-						goto startFailed
-					}
-					reader = resp.Body
-				}
-
-				// 边下载边播放
-				copied := make(chan struct{})
-				go func(ctx context.Context, cacheWFile *os.File, read io.ReadCloser) {
-					_, copyErr := iox.CopyClose(ctx, cacheWFile, read)
-					close(copied)
-					if copyErr != nil && ctx.Err() == nil {
-						slog.Error("audio copy failed", "song_id", music.Id, "error", copyErr)
-					}
-					p.l.Lock()
-					defer p.l.Unlock()
-					if ctx.Err() != nil || p.curStreamer == nil {
-						// nil说明外层解析还没开始或解析失败，这里直接退出
-						return
-					}
-					// 除了MP3格式，其他格式无需重载
-					if p.curMusic.Type == Mp3 && configs.AppConfig.Player.Beep.Mp3Decoder != types.BeepMiniMp3Decoder {
-						// 需再开一次文件，保证其指针变化，否则将概率导致 p.ctrl.Streamer = beep.Seq(……) 直接停止播放
-						cacheReader, _ := os.OpenFile(cacheFile, os.O_RDONLY, 0o666)
-						// 使用新的文件后需手动Seek到上次播放处
-						lastStreamer := p.curStreamer
-						defer func() { _ = lastStreamer.Close() }()
-						pos := lastStreamer.Position()
-						if p.curStreamer, p.curFormat, err = decodeSong(p.curMusic.Type, cacheReader, p.curMusic.Duration, true); err != nil {
-							p.stopNoLock()
-							return
-						}
-						if pos >= p.curStreamer.Len() {
-							pos = p.curStreamer.Len() - 1
-						}
-						if pos < 0 {
-							pos = 1
-						}
-						_ = p.curStreamer.Seek(pos)
-						p.ctrl.Streamer = beep.Seq(p.resampleStreamer(p.curFormat.SampleRate), beep.Callback(doneHandle))
-					}
-					p.cacheDownloaded = true
-				}(ctx, p.cacheWriter, reader)
-
-				if err = waitForBeepCache(p.cacheReader, copied); err != nil {
 					goto startFailed
+				}
+
+				r, w := p.cacheReader, p.cacheWriter
+				p.startCancel = cancel
+				p.l.Unlock()
+				copied, err = bufferBeepCache(ctx, p.httpClient, music.URL, r, w)
+				p.l.Lock()
+				p.startCancel = nil
+				if ctx.Err() != nil {
+					copied = nil
+					p.reset()
+					p.l.Unlock()
+					continue
+				}
+				if err != nil {
+					goto startFailed
+				}
+				p.cacheDownloaded = copied == nil
+				if copied != nil {
+					p.cacheDone = ctx.Done()
 				}
 			} else {
 				// 单曲循环以及歌单只有一首歌时不再请求网络
 				p.cacheDownloaded = true
 				if p.cacheReader, err = os.OpenFile(cacheFile, os.O_RDONLY, 0o666); err != nil {
-					panic(err)
+					goto startFailed
 				}
 			}
 
@@ -264,35 +283,57 @@ func (p *beepPlayer) listen() {
 				},
 			})
 			p.resumeNoLock()
-			prevSongId = p.curMusic.Id
-			failures = 0
+			if p.cacheDownloaded {
+				prevSongId = p.curMusic.Id
+			}
+			// A streaming MP3 still has to pass the final indexed decode.
+			if p.cacheDownloaded || !p.needsMP3Reload() {
+				failures = 0
+			}
 			p.l.Unlock()
 			continue
 
 		startFailed:
-			cancel()
-			// Request errors may contain a signed media URL.
-			var urlErr *url.Error
-			if errors.As(err, &urlErr) {
-				err = urlErr.Err
-			}
-			slog.Error("audio start failed", "song_id", music.Id, "error", err)
-			// After natural track end we're already stopped. Notify the queue
-			// explicitly so it can advance, respecting the configured limit.
-			failures++
-			if failures < configs.AppConfig.Player.MaxPlayErrCount {
-				p.setState(types.Stopped)
-			} else {
-				failures = 0
-				p.setState(types.Interrupted)
-			}
+			failed(err)
 			p.l.Unlock()
 		}
 	}
 }
 
+func (p *beepPlayer) needsMP3Reload() bool {
+	return p.curMusic.Type == Mp3 && configs.AppConfig.Player.Beep.Mp3Decoder != types.BeepMiniMp3Decoder
+}
+
+// Build the full index on a separate cursor before replacing the live decoder.
+func (p *beepPlayer) reloadMP3(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	next, format, err := decodeSong(Mp3, file, p.curMusic.Duration, true)
+	if err != nil {
+		_ = file.Close()
+		return err
+	}
+	pos := min(p.curStreamer.Position(), next.Len()-1)
+	if pos > 0 {
+		if err := next.Seek(pos); err != nil {
+			_ = next.Close()
+			return err
+		}
+	}
+	_ = p.curStreamer.Close()
+	p.curStreamer, p.curFormat, p.cacheReader = next, format, file
+	return nil
+}
+
 // Play 播放音乐
 func (p *beepPlayer) Play(music URLMusic) {
+	p.l.Lock()
+	if p.startCancel != nil {
+		p.startCancel()
+	}
+	p.l.Unlock()
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
 	select {
@@ -510,6 +551,9 @@ func (p *beepPlayer) stopNoLock() {
 func (p *beepPlayer) Stop() {
 	p.l.Lock()
 	defer p.l.Unlock()
+	if p.startCancel != nil {
+		p.startCancel()
+	}
 	p.stopNoLock()
 }
 
@@ -528,20 +572,24 @@ func (p *beepPlayer) Toggle() {
 // Close 关闭
 func (p *beepPlayer) Close() {
 	p.l.Lock()
-	defer p.l.Unlock()
-	p.CancelPreload()
-
-	if p.timer != nil {
-		p.timer.Stop()
-	}
-	if p.close != nil {
+	select {
+	case <-p.close:
+		p.l.Unlock()
+		return
+	default:
 		close(p.close)
-		p.close = nil
 	}
+	if p.startCancel != nil {
+		p.startCancel()
+	}
+	p.l.Unlock()
+	speaker.Clear()
+	p.l.Lock()
+	p.reset()
 	if p.spectrum != nil {
 		p.spectrum.Close()
 	}
-	speaker.Clear()
+	p.l.Unlock()
 	speaker.Close()
 }
 
@@ -550,12 +598,15 @@ func (p *beepPlayer) reset() {
 	// 关闭旧计时器
 	if p.timer != nil {
 		p.timer.Stop()
+		p.timer = nil
 	}
 	if p.cacheReader != nil {
 		_ = p.cacheReader.Close()
+		p.cacheReader = nil
 	}
 	if p.cacheWriter != nil {
 		_ = p.cacheWriter.Close()
+		p.cacheWriter = nil
 	}
 	if p.gaplessCachePath != "" {
 		_ = os.Remove(p.gaplessCachePath)
@@ -566,10 +617,10 @@ func (p *beepPlayer) reset() {
 		p.curStreamer = nil
 	}
 	p.cacheDownloaded = false
+	p.cacheDone = nil
 	p.spectrumConsumer = nil
 	p.gaplessOutput = nil
 	p.gaplessOutputRate = 0
-	speaker.Clear()
 }
 
 func (p *beepPlayer) streamer(samples [][2]float64) (n int, ok bool) {
@@ -634,14 +685,22 @@ func (p *beepPlayer) streamer(samples [][2]float64) (n int, ok bool) {
 		}
 
 		p.pausedNoLock()
+		cacheDone := p.cacheDone
 		p.l.Unlock()
+		var finished bool
 		select {
+		case <-cacheDone:
+			finished = true
 		case <-time.After(time.Second * 5):
 			retry--
 		case <-p.close:
 			return filled, streamOK
 		}
 		p.l.Lock()
+		if finished && !p.cacheDownloaded {
+			p.l.Unlock()
+			return filled, false
+		}
 		if p.curStreamer != nil {
 			errorx.ResetError(p.curStreamer)
 			p.resumeNoLock()

@@ -3,6 +3,8 @@ package player
 import (
 	"io"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/gopxl/beep"
 
@@ -70,4 +72,28 @@ func TestBeepCompletedCacheEOFSkipsBuffering(t *testing.T) {
 	if p.State() == types.Paused {
 		t.Fatal("final EOF entered the buffering retry loop")
 	}
+}
+
+func TestBeepCacheFailureWakesSpeaker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newIdleBeepPlayer()
+		p.state.Store(uint32(types.Playing))
+		p.curStreamer = &eofStreamer{}
+		done := make(chan struct{})
+		p.cacheDone = done
+		returned := make(chan struct{})
+		go func() {
+			p.streamer(make([][2]float64, 1))
+			close(returned)
+		}()
+		if state := <-p.stateChan; state != types.Paused {
+			t.Fatalf("waiting for copy: %v", state)
+		}
+		start := time.Now()
+		close(done)
+		<-returned
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Fatalf("speaker held mixer lock for %v after failure", elapsed)
+		}
+	})
 }
