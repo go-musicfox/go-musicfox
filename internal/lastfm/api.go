@@ -154,6 +154,26 @@ func (c *Client) GetSession(token string) (sessionKey, userName string, err erro
 	return
 }
 
+// lastfmAPISignature computes Last.fm API signature as required by their protocol.
+// NOTE: Last.fm requires MD5 for api_sig compatibility.
+func lastfmAPISignature(params map[string]string, secret string) string {
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var signing strings.Builder
+	for _, k := range keys {
+		signing.WriteString(k)
+		signing.WriteString(params[k])
+	}
+	signing.WriteString(secret)
+
+	sum := md5.Sum([]byte(signing.String()))
+	return hex.EncodeToString(sum[:])
+}
+
 // authSession calls a Pro-free auth method and returns the username from its
 // session payload, avoiding user.getInfo which requires the API key owner to
 // have an active Pro subscription.
@@ -170,24 +190,11 @@ func (c *Client) authSession(method string, args map[string]string) (sessionKey,
 	params["method"] = method
 	params["api_key"] = key
 
-	keys := make([]string, 0, len(params))
-	for k := range params {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var signing strings.Builder
-	for _, k := range keys {
-		signing.WriteString(k)
-		signing.WriteString(params[k])
-	}
-	signing.WriteString(secret)
-	sum := md5.Sum([]byte(signing.String()))
-
 	form := url.Values{}
 	for k, v := range params {
 		form.Set(k, v)
 	}
-	form.Set("api_sig", hex.EncodeToString(sum[:]))
+	form.Set("api_sig", lastfmAPISignature(params, secret))
 
 	resp, err := http.PostForm(lastfmApiBase, form)
 	if err != nil {
