@@ -1,3 +1,366 @@
+- semver: 5.5.0
+  date: 2026-12-26T11:54:40+08:00
+  packager: go-musicfox
+  changes:
+    - commit: 1b9622dd84ee6f35bb6531ea8a1f248211e2fab2
+      note: |-
+        fix: Potential fix for code scanning alert no. 13: Use of a broken or weak cryptographic hashing algorithm on sensitive data (#778)
+
+        * Potential fix for code scanning alert no. 13: Use of a broken or weak cryptographic hashing algorithm on sensitive data
+
+        Co-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>
+
+        * docs: document Last.fm protocol-mandated MD5
+
+        - Explain that Last.fm api_sig requires MD5 signing, not credential storage
+        - Mark the sink with a codeql suppression comment for future AlertSuppression runs
+
+        ---------
+
+        Co-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 9c7f89aaba40a52427647387e3693f457cc0627f
+      note: |-
+        fix: Potential fix for code scanning alert no. 12: Size computation for allocation may overflow (#776)
+
+        Co-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: ae0e25802fd6fc40977857a4b42e275b288a4732
+      note: |-
+        fix(lastfm): read user name from session response
+
+        - Parse the username from auth.getSession/auth.getMobileSession XML directly
+          instead of calling user.getInfo, which now requires the API key owner
+          to have an active Last.fm Pro subscription.
+        - Keep scrobbling and now-playing working with free auth methods only.
+        - Fall back to the user profile URL when stored profile URL is missing.
+        Refs #759
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 6331e73763177f47ee96bc51d8a30e8eab50bf9d
+      note: 'fix(ui): hide title on QR login page'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 17a505150d64a262c913f9993ac79b7c1338693c
+      note: |-
+        fix(website): use webp cover with alpha corners
+
+        - Replace the embedded JPEG cover whose rounded corners were
+          flattened onto white with a WebP asset that keeps transparent
+          corners.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 929cb98c0380a7f49c7c64848444eeb01d27e174
+      note: |-
+        fix(ui): fit the QR login page on short terminals (#766)
+
+        * fix(ui): fit the QR login page on short terminals
+
+        Measure the rendered page before choosing a compact layout. Reserve
+        space for the complete QR code first, then show the status, back hint
+        and title as space permits. Offer the PNG shortcut or a resize hint
+        when even the code alone is too tall.
+
+        Use the rendered title row for mouse input and disable hidden controls.
+        Cover height boundaries and resizing in both directions.
+
+        * fix(ui): keep compact QR fallback and navigation consistent
+
+        Keep the title, back button, and return hint grouped in the compact QR login layout so mid-height terminals do not show incomplete navigation. Center the title and back button together and use matching mouse hit coordinates.
+
+        When the QR code cannot fit, hide the scan prompt and show a centered height fallback with the image shortcut or resize hint. Preserve expired, phone-confirmation, error, and resize states, and add regression assertions for height boundaries, mouse clicks, resizing, expiration, and fallback messages.
+
+        ---------
+      author:
+        name: Thomas Young
+        email: hsyysy@163.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 0a469c693645a300c7e9a994cc22b69a72c40993
+      note: |-
+        fix(ci): pin opencode CLI to v1.19.6
+
+        - Install pinned opencode v1.19.6 instead of resolving latest
+        - Run opencode github run explicitly to avoid action/CLI drift
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 5357673e3e79d813384f5d979099e006caf41599
+      note: |-
+        fix(build): replace binaries atomically
+
+        - Overwriting a running executable in place invalidates its code
+          signature on macOS; launching the same path again is killed with
+          SIGKILL (Code Signature Invalid). Build to a temporary file and
+          install via rename in the build script and the macapp target.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 4b6bc1a4440d7a67ec4cb17ee1659920789e4c89
+      note: |-
+        feat(website): show lyric cover in asciinema demo
+
+        Render the album cover extracted from demo.cast as a DOM overlay
+        beside the lyric rows, since AsciinemaPlayer drops kitty graphics
+        sequences. The cover is embedded as a base64 data URI and timed
+        against the player's idle-compressed timeline.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 8a9a8408b955c68a030f3256aa1e7def5397afba
+      note: |-
+        feat: synchronize terminal title changes (#724)
+
+        歌词滚动参考了主程序的实现
+      author:
+        name: Chen Pan
+        email: pan0xc@foxmail.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: bff25eb2627ce53f2a9af22b07cbe5d8e4827046
+      note: |-
+        build(linux): embed the IANA timezone database in release binaries (#767)
+
+        Minimal Linux systems without zoneinfo can fall back to UTC even when
+        TZ names a valid location. Build with timetzdata so the time package
+        has its fallback database before other packages first use time.Local.
+
+        Document the opt-in tag for manual builds. This avoids reassigning the
+        global location at startup.
+      author:
+        name: Thomas Young
+        email: hsyysy@163.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: ea284474de988e18a7beb041f2c05ee65de074ea
+      note: |-
+        fix: Potential fix for code scanning alert no. 12: Size computation for allocation may overflow (#768)
+
+        Co-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 1709d79f946562be7f3f81a535c51d0187d0b457
+      note: |-
+        fix(remote_control): avoid MPRIS metadata map race
+
+        - Replace godbus prop.Properties with a concurrency-safe store that
+          replaces published values instead of mutating maps in place.
+        - Keep D-Bus property Get/GetAll replies and PropertiesChanged signals
+          safe while playback info updates concurrently.
+        - Add regression tests for snapshot immutability and concurrent access.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 9e30b4c962ad00fc244fee79e9819bc7ac5e82fc
+      note: |-
+        fix: use https for netease requests
+
+        - bump github.com/go-musicfox/netease-music to v1.7.2
+        - use https for the QR code login URL
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: d43d2e3e5610544165e200c5ecf112516bb5cda6
+      note: |-
+        ci(pr-management): add manual dispatch
+
+        - Allow manually labeling a pull request by number.
+        - Resolve author association via the API for dispatched runs.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: ae84fe859be596d6727c3c976999525ae1f0c728
+      note: |-
+        feat(player): add Linux native playback engines
+
+        - Add zero-CGO purego GStreamer driver with playbin3/playbin,
+          PipeWire/PulseAudio/ALSA sinks, pad-probe PCM spectrum capture,
+          about-to-finish gapless playback and Go appsrc stream feeder
+        - Add zero-CGO purego libmpv driver and in-process mpv engine with
+          loadfile-append gapless playback and CLI IPC fallback
+        - Implement SourceRetryPlayer for gstreamer and libmpv players
+        - Generalize gapless config and prefer gstreamer on 64-bit Linux
+          auto with seamless beep fallback and engine writeback
+        - Update docs, README, AGENTS.md, embedded config and tests
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: a67caf1b577c0d551f0ebd5e4597dbceab6a35db
+      note: |-
+        feat(player): add Windows WASAPI process loopback spectrum support
+
+        - Add pure-Go WASAPI process loopback capture in internal/windriver/wasapi
+          using ActivateAudioInterfaceAsync with IAgileObject completion handler,
+          device invalidation recovery, silence fadeout, and volume compensation
+        - Wire WASAPI loopback and PCMAnalyzer into winMediaPlayer on Windows
+        - Add optional SpectrumAvailabilityProvider / HasSpectrum helper and wire
+          it through TUI visualizers, playback page, and desktop lyrics so older
+          Windows builds degrade silently without reserving blank rows
+        - Update visualizer docs and config comments for osx/beep/win_media support
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 7649163f490f682c630ccc9f310d5c3c164aced3
+      note: |-
+        feat(together): show recently played room songs
+
+        Add a two-column played list with independent navigation, refresh
+        and song actions. Keep waiting rows visible during refresh and
+        guard recommendations against room changes.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 29306355206e5cb24734c8aa79727fffab166ade
+      note: |-
+        fix(player): make macOS seeking precise
+
+        Keep remote playback responsive and use local files for precise
+        seeks. Reuse cached audio and recover from rejected stream URLs.
+
+        Avoid unnecessary seeks during room sync and preserve explicit
+        seeks across playback transitions.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: c937297755058fa4db4d7aa9b89cda13b11d308e
+      note: |-
+        fix(build): run Go from the repository root
+
+        Resolve the command package relative to the module root even when
+        the build script is invoked through a different working directory.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 8c82b1989a5448769fc06ade3d35617f28a5f9d8
+      note: |-
+        fix(ui): expire skip toasts after three seconds
+
+        Keep successful skip requests in the app and preserve the desktop
+        notification policy for failures.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: ecef02a88354eae0621f2fad30b46ee15c8455cb
+      note: |-
+        fix(together): retry timed-out token requests
+
+        Allow five seconds per attempt and retry only the token GET once.
+        Report token failures separately and log sanitized skip diagnostics
+        without repeating room mutations.
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 807ee5446da7861f5f86739ec2cc9a4545002e31
+      note: 'fix(together): prevent track replay at end of song'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
+    - commit: 3e8231aff4f60377b96a5f783ba5d707b3b02bc1
+      note: |-
+        feat(together): add matching, history and chat (#756)
+
+        * feat(together): add matching, history and chat
+
+        Unify room details, queue actions and playback controls.
+        Wait for native playback to start before syncing room progress.
+        Retry failed macOS sources and preserve position on untimed commands.
+
+        * fix: Potential fix for pull request finding 'CodeQL / Size computation for allocation may overflow'
+
+        Co-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>
+
+        * fix: Potential fix for pull request finding 'CodeQL / Size computation for allocation may overflow'
+
+        Co-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>
+
+        ---------
+
+        Co-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: GitHub
+        email: noreply@github.com
+    - commit: 8f967278b48051e417d59d789d9d8e9a4a6aef75
+      note: 'chore: update scoop config & changelog [skip ci]'
+      author:
+        name: anhoder
+        email: anhoder@88.com
+      committer:
+        name: anhoder
+        email: anhoder@88.com
 - semver: 5.4.0
   date: 2026-12-13T20:49:06+08:00
   packager: go-musicfox

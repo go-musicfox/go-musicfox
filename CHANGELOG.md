@@ -1,4 +1,34 @@
 
+5.5.0
+=============
+2026-12-26
+
+* fix: Potential fix for code scanning alert no. 13: Use of a broken or weak cryptographic hashing algorithm on sensitive data (#778) (1b9622dd)
+* fix: Potential fix for code scanning alert no. 12: Size computation for allocation may overflow (#776) (9c7f89aa)
+* fix(lastfm): read user name from session response (ae0e2580)
+* fix(ui): hide title on QR login page (6331e737)
+* fix(website): use webp cover with alpha corners (17a50515)
+* fix(ui): fit the QR login page on short terminals (#766) (929cb98c)
+* fix(ci): pin opencode CLI to v1.19.6 (0a469c69)
+* fix(build): replace binaries atomically (5357673e)
+* feat(website): show lyric cover in asciinema demo (4b6bc1a4)
+* feat: synchronize terminal title changes (#724) (8a9a8408)
+* build(linux): embed the IANA timezone database in release binaries (#767) (bff25eb2)
+* fix: Potential fix for code scanning alert no. 12: Size computation for allocation may overflow (#768) (ea284474)
+* fix(remote_control): avoid MPRIS metadata map race (1709d79f)
+* fix: use https for netease requests (9e30b4c9)
+* ci(pr-management): add manual dispatch (d43d2e3e)
+* feat(player): add Linux native playback engines (ae84fe85)
+* feat(player): add Windows WASAPI process loopback spectrum support (a67caf1b)
+* feat(together): show recently played room songs (7649163f)
+* fix(player): make macOS seeking precise (29306355)
+* fix(build): run Go from the repository root (c9372977)
+* fix(ui): expire skip toasts after three seconds (8c82b198)
+* fix(together): retry timed-out token requests (ecef02a8)
+* fix(together): prevent track replay at end of song (807ee544)
+* feat(together): add matching, history and chat (#756) (3e8231af)
+* chore: update scoop config & changelog [skip ci] (8f967278)
+
 5.4.0
 =============
 2026-12-13
