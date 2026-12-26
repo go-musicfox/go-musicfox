@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"fmt"
 	"log/slog"
-	"math"
 	"net"
 	"os/exec"
 	"runtime"
@@ -41,8 +40,9 @@ type mpvPlayer struct {
 
 	curMusic URLMusic
 
-	volume    int
-	trackGain atomic.Uint64
+	volMu     sync.Mutex
+	volume    atomic.Int32
+	trackGain float64
 	state     types.State
 	timeChan  chan time.Duration
 	stateChan chan types.State
@@ -86,7 +86,7 @@ func NewMpvPlayer(conf *MpvConfig) *mpvPlayer {
 
 	p := &mpvPlayer{
 		binPath:      binPath,
-		volume:       50,
+		trackGain:    1.0,
 		state:        types.Stopped,
 		timeChan:     make(chan time.Duration, 1),
 		stateChan:    make(chan types.State, 10),
@@ -94,7 +94,7 @@ func NewMpvPlayer(conf *MpvConfig) *mpvPlayer {
 		closeCh:      make(chan struct{}),
 		songLoadedCh: make(chan struct{}, 1),
 	}
-	p.trackGain.Store(math.Float64bits(1.0))
+	p.volume.Store(50)
 
 	if err := p.startDaemon(); err != nil {
 		slog.Error("mpv daemon: 启动守护进程失败", slogx.Error(err))
@@ -124,7 +124,8 @@ func (p *mpvPlayer) startDaemon() error {
 		// （mpv 日志 "Audio device underrun detected"），表现为声音中断数秒。
 		// 增大到 2s 以吸收抖动。
 		"--audio-buffer=2",
-		fmt.Sprintf("--volume=%d", p.volume), // 设置音量
+		"--volume-max=130",
+		fmt.Sprintf("--volume=%d", p.volume.Load()), // 设置音量
 	}
 
 	if runtime.GOOS == "windows" {
@@ -228,8 +229,7 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 	)
 
 	p.curMusic = music
-	p.trackGain.Store(math.Float64bits(EffectiveLoudnessGain(music.LoudnessGain)))
-	p.applyVolume()
+	p.setTrackGainAndApply(music.LoudnessGain)
 
 	// Stop the previous timer first. It may still push one tick before
 	// stopping, so draining timeChan ahead of Stop() could refill it.
@@ -840,49 +840,47 @@ func (p *mpvPlayer) sendStateToChan(state types.State) {
 
 // Volume 获取当前音量
 func (p *mpvPlayer) Volume() int {
-	return p.volume
+	return int(p.volume.Load())
 }
 
 // SetVolume 设置音量
 func (p *mpvPlayer) SetVolume(volume int) {
 	slog.Debug("mpv SetVolume", slog.Int("volume", volume))
-	if volume > 100 {
-		volume = 100
-	}
-	if volume < 0 {
-		volume = 0
-	}
-
-	p.volume = volume
-	p.applyVolume()
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
+	p.volume.Store(int32(max(0, min(100, volume))))
+	p.applyVolumeLocked()
 }
 
-func (p *mpvPlayer) applyVolume() {
-	gain := EffectiveLoudnessGain(math.Float64frombits(p.trackGain.Load()))
-	effective := mpvEffectiveVolume(p.volume, gain)
+func (p *mpvPlayer) setTrackGainAndApply(gain float64) {
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
+	p.trackGain = EffectiveLoudnessGain(gain)
+	p.applyVolumeLocked()
+}
+
+func (p *mpvPlayer) applyVolumeLocked() {
+	effective := mpvEffectiveVolume(int(p.volume.Load()), p.trackGain)
 	_ = p.sendCommand(fmt.Sprintf(`{ "command": ["set_property", "volume", %.2f] }`, effective))
+}
+
+func (p *mpvPlayer) adjustVolume(delta int) {
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
+	p.volume.Store(int32(max(0, min(100, int(p.volume.Load())+delta))))
+	p.applyVolumeLocked()
 }
 
 // UpVolume 增加音量
 func (p *mpvPlayer) UpVolume() {
 	slog.Debug("mpv UpVolume")
-	if p.volume+5 >= 100 {
-		p.volume = 100
-	} else {
-		p.volume += 5
-	}
-	p.applyVolume()
+	p.adjustVolume(5)
 }
 
 // DownVolume 降低音量
 func (p *mpvPlayer) DownVolume() {
 	slog.Debug("mpv DownVolume")
-	if p.volume-5 <= 0 {
-		p.volume = 0
-	} else {
-		p.volume -= 5
-	}
-	p.applyVolume()
+	p.adjustVolume(-5)
 }
 
 // Close 关闭播放器，发送 quit 命令并等待 mpv 退出

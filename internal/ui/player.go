@@ -293,19 +293,31 @@ func (p *Player) LocatePlayingSong() {
 
 // PlaySong 播放歌曲
 func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
-	var preloaded *preparedLoudness
-	if configs.AppConfig.Player.LoudnessNormalizeEnabled() {
+	var (
+		preloaded    *preparedLoudness
+		stageRelease func()
+	)
+	defer func() {
+		if stageRelease != nil {
+			stageRelease()
+		}
+	}()
+	loudnessOn := p.loudnessEnabled()
+	if loudnessOn {
 		preloaded = p.takePreparedLoudness(song.Id)
+		if preloaded != nil {
+			stageRelease = preloaded.release
+			preloaded.release = nil
+		}
 	}
-	p.cancelGaplessPreload()
 	p.cancelLoudnessPreload()
+	p.cancelGaplessPreload()
 	p.reporter.ReportEnd(p.PlayedTime())
 
 	// Live radio uses a synthetic negative id and a transient URL that is not
 	// persisted. If such an entry comes from an old snapshot, fail visibly.
 	// RSS episodes also use negative ids but carry RSS metadata.
 	if song.Id < 0 && song.DirectURL == "" && song.RSS == nil {
-		preloaded.close()
 		go notify.Notify(notify.NotifyContent{
 			Title: model.T(MsgBroadcastLiveExpired),
 			Level: notify.ToastWarning,
@@ -335,8 +347,15 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	// which a track change should not show.
 	p.Player.Pause()
 
-	playSeq, playCtx, playCancel := p.beginLoudnessPlay()
-	defer playCancel()
+	var (
+		playSeq uint64
+		playCtx = context.Background()
+	)
+	if loudnessOn {
+		var playCancel context.CancelFunc
+		playSeq, playCtx, playCancel = p.beginLoudnessPlay()
+		defer playCancel()
+	}
 
 	var (
 		rawURL       string
@@ -344,16 +363,16 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 		err          error
 		source       track.PlayableSource
 		loudnessGain = 1.0
-		stageRelease func()
 	)
 	if preloaded != nil {
 		rawURL = localFileURL(preloaded.localPath)
 		musicType = preloaded.musicType
 		loudnessGain = loudness.LinearGain(preloaded.measurement, configs.AppConfig.Player.EffectiveLoudnessTargetLUFS())
-		stageRelease = preloaded.release
-		preloaded.release = nil
 	} else {
 		source, err = p.resolveSongSource(playCtx, song)
+		if loudnessOn && p.loudnessPlaySeq.Load() != playSeq {
+			return
+		}
 		if err == nil && source.Info != nil {
 			rawURL = source.Info.URL
 			musicType = source.Info.MusicType
@@ -361,9 +380,6 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	}
 
 	if song.RSS != nil && err != nil {
-		if stageRelease != nil {
-			stageRelease()
-		}
 		go notify.Notify(notify.NotifyContent{
 			Title: model.T(MsgRSSLoadFailed),
 			Text:  err.Error(),
@@ -383,9 +399,6 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	}
 
 	if rawURL == "" || err != nil || skip {
-		if stageRelease != nil {
-			stageRelease()
-		}
 		p.playErrCount++
 		if skip {
 			logger.Info("已拦截无效播放")
@@ -406,67 +419,32 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	// A feed may change its enclosure format after the snapshot was written.
 	// Gate on the resolved type from the current feed.
 	if song.RSS != nil && rssFormatUnsupported(musicType) {
-		if stageRelease != nil {
-			stageRelease()
-		}
 		notifyRSSUnsupported(song.Name, musicType)
 		return
 	}
 
 	if preloaded == nil {
-		if configs.AppConfig.Player.LoudnessNormalizeEnabled() && !isLiveSong(song) && loudness.SupportsFormat(musicType) {
-			targetLUFS := configs.AppConfig.Player.EffectiveLoudnessTargetLUFS()
-			if m, ok := p.getLoudnessCache().Get(song.Id); ok {
-				loudnessGain = loudness.LinearGain(m, targetLUFS)
-				p.scheduleBackgroundCache(source)
-			} else {
-				localPath, release, prepErr := p.ensureLocalAudioFile(playCtx, song, source)
-				if playCtx.Err() != nil || p.loudnessPlaySeq.Load() != playSeq {
-					if release != nil {
-						release()
-					}
-					return
-				}
-				if prepErr != nil {
-					slog.Warn("loudness cache prepare failed, playing without normalization", "song_id", song.Id, "error", prepErr)
-					p.scheduleBackgroundCache(source)
-				} else {
-					m, detected, analyzeErr := p.measureOrCachedLoudness(playCtx, song.Id, localPath, musicType)
-					if playCtx.Err() != nil || p.loudnessPlaySeq.Load() != playSeq {
-						if release != nil {
-							release()
-						}
-						return
-					}
-					if analyzeErr != nil {
-						slog.Warn("loudness analysis failed, playing without normalization", "song_id", song.Id, "error", analyzeErr)
-						if release != nil {
-							release()
-						}
-						p.scheduleBackgroundCache(source)
-					} else {
-						if detected != "" {
-							musicType = detected
-						}
-						loudnessGain = loudness.LinearGain(m, targetLUFS)
-						rawURL = localFileURL(localPath)
-						host = ""
-						stageRelease = release
-					}
-				}
+		if loudnessOn {
+			var ok bool
+			rawURL, musicType, loudnessGain, stageRelease, ok = p.preparePlayLoudness(playCtx, playSeq, song, source, rawURL, musicType)
+			if !ok {
+				return
+			}
+			if rawURL != source.Info.URL {
+				host = ""
 			}
 		} else {
 			p.scheduleBackgroundCache(source)
 		}
 	}
 
-	if p.loudnessPlaySeq.Load() != playSeq {
-		if stageRelease != nil {
-			stageRelease()
+	if loudnessOn {
+		if p.loudnessPlaySeq.Load() != playSeq {
+			return
 		}
-		return
+		p.setActiveLoudnessRelease(stageRelease)
+		stageRelease = nil
 	}
-	p.setActiveLoudnessRelease(stageRelease)
 
 	music := player.URLMusic{
 		URL:          rawURL,
@@ -565,8 +543,8 @@ func (p *Player) Playlist() []structs.Song {
 }
 
 func (p *Player) InitSongManager(index int, playlist []structs.Song) {
-	p.cancelGaplessPreload()
 	p.cancelLoudnessPreload()
+	p.cancelGaplessPreload()
 	_ = p.playlistManager.Initialize(index, playlist)
 }
 
@@ -690,8 +668,8 @@ func (p *Player) SetMode(playMode types.Mode) {
 	if p.netease.blockLocalPlayback() {
 		return
 	}
-	p.cancelGaplessPreload()
 	p.cancelLoudnessPreload()
+	p.cancelGaplessPreload()
 	if p.lastMode != p.netease.player.Mode() {
 		p.lastMode = p.netease.player.Mode()
 	}
@@ -804,12 +782,12 @@ func (p *Player) Close() error {
 	p.reporter.ReportEnd(p.PlayedTime())
 
 	p.cancel()
-	p.closeLoudness()
 	p.lyricService.Stop()
 	if p.stateHandler != nil {
 		p.stateHandler.Release()
 	}
 	p.Player.Close()
+	p.closeLoudness()
 	return nil
 }
 

@@ -22,7 +22,7 @@ func (p *Player) maybePreloadGapless(position time.Duration) {
 	gapless, ok := p.Player.(player.GaplessPlayer)
 	preloadSeconds := configs.AppConfig.Player.EffectiveGaplessPreloadSeconds()
 	cur := p.CurMusic()
-	if !ok || cur.Duration-position > time.Duration(preloadSeconds)*time.Second {
+	if !ok || cur.Id == 0 || cur.Id != p.CurSong().Id || cur.Duration-position > time.Duration(preloadSeconds)*time.Second {
 		return
 	}
 

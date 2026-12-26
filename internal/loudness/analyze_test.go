@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func writeStereoWAV(t *testing.T, path string, sampleRate int, samples [][2]float64) {
@@ -108,6 +109,26 @@ func TestAnalyzeFileRespectsContextCancellation(t *testing.T) {
 
 	if _, _, err := AnalyzeFile(ctx, path, "wav"); err == nil {
 		t.Fatal("expected error for canceled context")
+	}
+}
+
+func TestAnalyzeFileTruncatedWAVDoesNotSpin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "truncated.wav")
+	writeStereoWAV(t, path, 44100, stereoSine(44100, 1000, 0.25, 1.0))
+	// Truncate PCM data to half of what the WAV data header declares.
+	if err := os.Truncate(path, 44+22050*4); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	m, detected, err := AnalyzeFile(ctx, path, "wav")
+	if err != nil {
+		t.Fatalf("AnalyzeFile(truncated wav) error = %v", err)
+	}
+	if detected != "wav" || !m.Valid {
+		t.Fatalf("got detected=%q measurement=%+v, want valid wav measurement", detected, m)
 	}
 }
 

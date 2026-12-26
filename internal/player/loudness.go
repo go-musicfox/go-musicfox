@@ -2,6 +2,7 @@ package player
 
 import (
 	"math"
+	"strings"
 
 	"github.com/gopxl/beep"
 )
@@ -62,6 +63,30 @@ func linearEffectiveVolume(userVolume int, gain, maxLinear float64) float64 {
 	return v
 }
 
+// SupportsLoudness reports whether p applies per-track URLMusic.LoudnessGain.
+func SupportsLoudness(p Player) bool {
+	switch p.(type) {
+	case nil, *mpdPlayer, *dlnaPlayer:
+		return false
+	default:
+		return true
+	}
+}
+
+// normalizeWinMediaURI converts raw "file://C:\..." local paths into valid
+// "file:///C:/..." URIs for WinRT foundation.UriCreateUri.
+func normalizeWinMediaURI(raw string) string {
+	path, ok := strings.CutPrefix(raw, "file://")
+	if !ok {
+		return raw
+	}
+	path = strings.ReplaceAll(path, `\`, "/")
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return "file://" + path
+}
+
 // mpvEffectiveVolume converts a 0..100 user volume and linear amplitude gain
 // into mpv's cubic volume scale (amplitude = (volume/100)^3).
 func mpvEffectiveVolume(userVolume int, gain float64) float64 {
@@ -69,9 +94,6 @@ func mpvEffectiveVolume(userVolume int, gain float64) float64 {
 		return 0
 	}
 	v := float64(userVolume) * math.Cbrt(EffectiveLoudnessGain(gain))
-	if v < 0 {
-		return 0
-	}
 	if v > mpvMaxVolume {
 		return mpvMaxVolume
 	}

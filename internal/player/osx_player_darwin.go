@@ -551,9 +551,7 @@ func (p *osxPlayer) UpVolume() {
 	} else {
 		p.volume += 5
 	}
-	if p.player != nil {
-		p.applyVolumeLocked()
-	}
+	p.applyVolumeLocked()
 }
 
 func (p *osxPlayer) DownVolume() {
@@ -564,9 +562,7 @@ func (p *osxPlayer) DownVolume() {
 	} else {
 		p.volume -= 5
 	}
-	if p.player != nil {
-		p.applyVolumeLocked()
-	}
+	p.applyVolumeLocked()
 }
 
 func (p *osxPlayer) Volume() int {
@@ -583,9 +579,7 @@ func (p *osxPlayer) SetVolume(volume int) {
 	p.l.Lock()
 	defer p.l.Unlock()
 	p.volume = volume
-	if p.player != nil {
-		p.applyVolumeLocked()
-	}
+	p.applyVolumeLocked()
 }
 
 func (p *osxPlayer) applyVolumeLocked() {

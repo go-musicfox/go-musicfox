@@ -2,7 +2,6 @@ package player
 
 import (
 	"log/slog"
-	"math"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -25,8 +24,9 @@ type libmpvPlayer struct {
 	timer          *timex.Timer
 	renderInterval time.Duration
 
+	volMu      sync.Mutex // leaf lock serializing trackGain + inst volume updates
 	volume     atomic.Int32
-	trackGain  atomic.Uint64 // math.Float64bits of per-track linear loudness gain
+	trackGain  float64
 	state      atomic.Uint32 // types.State
 	generation atomic.Uint64
 
@@ -65,6 +65,7 @@ func newLibMpvPlayerWithInstance(inst libmpv.Instance, renderInterval time.Durat
 	p := &libmpvPlayer{
 		inst:              inst,
 		renderInterval:    renderInterval,
+		trackGain:         1.0,
 		gaplessTransition: make(chan GaplessTransition, 1),
 		timeChan:          make(chan time.Duration, 1),
 		stateChan:         make(chan types.State, 10),
@@ -73,7 +74,6 @@ func newLibMpvPlayerWithInstance(inst libmpv.Instance, renderInterval time.Durat
 		closeCh:           make(chan struct{}),
 	}
 	p.volume.Store(100)
-	p.trackGain.Store(math.Float64bits(1.0))
 	p.state.Store(uint32(types.Stopped))
 
 	if err := p.inst.SetPropertyDouble("volume", 100); err != nil {
@@ -130,10 +130,9 @@ func (p *libmpvPlayer) startTrack(req playRequest) {
 		p.timer = nil
 	}
 	p.curMusic = music
-	p.setTrackGain(music.LoudnessGain)
 	p.l.Unlock()
 
-	p.applyVolume()
+	p.setTrackGainAndApply(music.LoudnessGain)
 	if err := p.inst.SetPropertyFlag("pause", false); err != nil {
 		slog.Warn("libmpv: failed to clear pause before track start", slogx.Error(err))
 	}
@@ -232,12 +231,11 @@ func (p *libmpvPlayer) handleFileLoaded(gen uint64) {
 		p.timer.Stop()
 	}
 	p.curMusic = next
-	p.setTrackGain(next.LoudnessGain)
 	timer := p.newProgressTimer()
 	p.timer = timer
 	p.l.Unlock()
 
-	p.applyVolume()
+	p.setTrackGainAndApply(next.LoudnessGain)
 	go timer.Run()
 
 	select {
@@ -525,24 +523,25 @@ func (p *libmpvPlayer) SetVolume(volume int) {
 	if volume < 0 {
 		volume = 0
 	}
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
 	p.volume.Store(int32(volume))
-	p.applyVolume()
+	p.applyVolumeLocked()
 }
 
-func (p *libmpvPlayer) setTrackGain(gain float64) {
-	p.trackGain.Store(math.Float64bits(EffectiveLoudnessGain(gain)))
+func (p *libmpvPlayer) setTrackGainAndApply(gain float64) {
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
+	p.trackGain = EffectiveLoudnessGain(gain)
+	p.applyVolumeLocked()
 }
 
-func (p *libmpvPlayer) getTrackGain() float64 {
-	return EffectiveLoudnessGain(math.Float64frombits(p.trackGain.Load()))
-}
-
-func (p *libmpvPlayer) applyVolume() {
+func (p *libmpvPlayer) applyVolumeLocked() {
 	if p.inst == nil {
 		return
 	}
 	vol := int(p.volume.Load())
-	effective := mpvEffectiveVolume(vol, p.getTrackGain())
+	effective := mpvEffectiveVolume(vol, p.trackGain)
 	if err := p.inst.SetPropertyDouble("volume", effective); err != nil {
 		slog.Warn("libmpv: failed to set volume", "volume", vol, "effective", effective, slogx.Error(err))
 	}

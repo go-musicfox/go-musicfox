@@ -44,6 +44,7 @@ type beepPlayer struct {
 	gaplessCachePath string
 
 	curStreamer beep.StreamSeekCloser
+	curOutput   beep.Streamer
 	curFormat   beep.Format
 	curGain     float64
 
@@ -187,6 +188,7 @@ func (p *beepPlayer) listen() {
 							p.stopNoLock()
 							return
 						}
+						p.curOutput = applyLinearGain(p.curStreamer, p.curGain)
 						if pos >= p.curStreamer.Len() {
 							pos = p.curStreamer.Len() - 1
 						}
@@ -226,6 +228,7 @@ func (p *beepPlayer) listen() {
 				p.stopNoLock()
 				goto nextLoop
 			}
+			p.curOutput = applyLinearGain(p.curStreamer, p.curGain)
 
 			slog.Info("current song sample rate", slog.Int("sample_rate", int(p.curFormat.SampleRate)))
 
@@ -543,6 +546,7 @@ func (p *beepPlayer) reset() {
 		_ = p.curStreamer.Close()
 		p.curStreamer = nil
 	}
+	p.curOutput = nil
 	p.cacheDownloaded = false
 	p.spectrumConsumer = nil
 	p.gaplessOutput = nil
@@ -561,9 +565,9 @@ func (p *beepPlayer) streamer(samples [][2]float64) (n int, ok bool) {
 			return filled, filled == len(samples)
 		}
 
-		current := applyLinearGain(p.curStreamer, p.curGain)
-		if p.gaplessOutput != nil {
-			current = p.gaplessOutput
+		current := p.gaplessOutput
+		if current == nil {
+			current = p.curOutput
 		}
 		var prepared *preparedGapless
 		chunk, streamOK, switched := streamAcrossBoundary(samples[filled:], current, func() beep.Streamer {
@@ -645,6 +649,7 @@ func (p *beepPlayer) finishGapless(prepared *preparedGapless) {
 	}
 	p.curMusic = prepared.music
 	p.curStreamer = prepared.raw
+	p.curOutput = nil
 	p.curFormat = prepared.format
 	p.curGain = EffectiveLoudnessGain(prepared.music.LoudnessGain)
 	p.gaplessOutput = prepared.stream

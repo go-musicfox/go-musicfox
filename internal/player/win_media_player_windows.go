@@ -260,7 +260,7 @@ func (p *winMediaPlayer) listen() {
 				p.loopback.SetHandler(p.spectrum.NewConsumer())
 			}
 
-			uri = Must1(foundation.UriCreateUri(p.curMusic.URL))
+			uri = Must1(foundation.UriCreateUri(normalizeWinMediaURI(p.curMusic.URL)))
 			mediaSource = Must1(core.MediaSourceCreateFromUri(uri))
 			Must(p.player.SetSource((*playback.IMediaPlaybackSource)(unsafe.Pointer(mediaSource))))
 

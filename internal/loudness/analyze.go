@@ -102,7 +102,7 @@ func AnalyzeFile(ctx context.Context, path, declaredFormat string) (Measurement,
 			}
 			meter.Process(buf[:n])
 		}
-		if !ok {
+		if !ok || n == 0 {
 			if streamErr := streamer.Err(); streamErr != nil {
 				return Measurement{}, format, streamErr
 			}

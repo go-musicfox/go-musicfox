@@ -116,10 +116,9 @@ type Meter struct {
 
 	// Ring buffer of the last four 100 ms sub-blocks forming a 400 ms window
 	// with 75% overlap.
-	subSums   [4]float64
-	subCounts [4]int
-	subIdx    int
-	subCount  int
+	subSums  [4]float64
+	subIdx   int
+	subCount int
 
 	blockEnergies []float64
 
@@ -134,9 +133,6 @@ func NewMeter(sampleRate int) (*Meter, error) {
 		return nil, ErrInvalidSampleRate
 	}
 	hop := int(math.Round(float64(sampleRate) * 0.1))
-	if hop < 1 {
-		hop = 1
-	}
 	pre, rlb := initKWeighting(sampleRate)
 	return &Meter{
 		sampleRate: sampleRate,
@@ -178,7 +174,6 @@ func (m *Meter) Process(samples [][2]float64) {
 
 func (m *Meter) pushSubBlock() {
 	m.subSums[m.subIdx] = m.curSum
-	m.subCounts[m.subIdx] = m.curFrames
 	m.subIdx = (m.subIdx + 1) % 4
 	m.subCount++
 	m.curSum = 0
@@ -186,10 +181,7 @@ func (m *Meter) pushSubBlock() {
 
 	if m.subCount >= 4 {
 		sum := m.subSums[0] + m.subSums[1] + m.subSums[2] + m.subSums[3]
-		frames := m.subCounts[0] + m.subCounts[1] + m.subCounts[2] + m.subCounts[3]
-		if frames > 0 {
-			m.blockEnergies = append(m.blockEnergies, sum/float64(frames))
-		}
+		m.blockEnergies = append(m.blockEnergies, sum/float64(4*m.hopFrames))
 	}
 }
 

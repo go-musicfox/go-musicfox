@@ -42,6 +42,10 @@ func isLiveSong(song structs.Song) bool {
 	return song.DirectURL != "" && song.Duration == 0
 }
 
+func (p *Player) loudnessEnabled() bool {
+	return configs.AppConfig.Player.LoudnessNormalizeEnabled() && player.SupportsLoudness(p.Player)
+}
+
 func (p *Player) getLoudnessCache() *loudness.Cache {
 	p.loudnessMu.Lock()
 	defer p.loudnessMu.Unlock()
@@ -57,7 +61,7 @@ func (p *Player) getLoudnessCache() *loudness.Cache {
 // analyzes its integrated EBU R128 loudness, and optionally feeds the local
 // normalized track into the gapless player.
 func (p *Player) maybePreloadNextTrack(position time.Duration) {
-	if !configs.AppConfig.Player.LoudnessNormalizeEnabled() {
+	if !p.loudnessEnabled() {
 		p.maybePreloadGapless(position)
 		return
 	}
@@ -66,7 +70,7 @@ func (p *Player) maybePreloadNextTrack(position time.Duration) {
 
 func (p *Player) maybePreloadLoudness(position time.Duration) {
 	cur := p.CurMusic()
-	if cur.Id == 0 || cur.Duration <= 0 {
+	if cur.Id == 0 || cur.Duration <= 0 || cur.Id != p.CurSong().Id {
 		return
 	}
 
@@ -112,10 +116,12 @@ func (p *Player) maybePreloadLoudness(position time.Duration) {
 	fromID := cur.Id
 	errorx.Go(func() {
 		defer cancel()
-		prep, fallbackURL, fallbackType, err := p.prepareNextTrackLoudness(ctx, next)
+		prep, fallback, err := p.prepareNextTrackLoudness(ctx, next)
 
 		p.loudnessMu.Lock()
-		p.loudnessLoading = false
+		if ctx.Err() == nil {
+			p.loudnessLoading = false
+		}
 		if err != nil || ctx.Err() != nil || p.CurMusic().Id != fromID {
 			p.loudnessMu.Unlock()
 			prep.close()
@@ -124,12 +130,8 @@ func (p *Player) maybePreloadLoudness(position time.Duration) {
 			}
 			// If normalization was skipped (e.g., unsupported format) while
 			// gapless is enabled, still preload the raw URL into gapless.
-			if ctx.Err() == nil && fallbackURL != "" && p.CurMusic().Id == fromID {
-				p.preloadGaplessWithMusic(fromID, player.URLMusic{
-					URL:  fallbackURL,
-					Song: next,
-					Type: player.SongTypeForFormat(fallbackType),
-				})
+			if ctx.Err() == nil && fallback.URL != "" && p.CurMusic().Id == fromID {
+				p.preloadGaplessWithMusic(ctx, fromID, fallback)
 			}
 			return
 		}
@@ -147,25 +149,26 @@ func (p *Player) maybePreloadLoudness(position time.Duration) {
 			"gain", gain,
 		)
 
-		if configs.AppConfig.Player.GaplessEnabled() {
-			p.preloadGaplessWithMusic(fromID, player.URLMusic{
-				URL:          localFileURL(prep.localPath),
-				Song:         next,
-				Type:         player.SongTypeForFormat(prep.musicType),
-				LoudnessGain: gain,
-			})
-		}
+		p.preloadGaplessWithMusic(ctx, fromID, player.URLMusic{
+			URL:          localFileURL(prep.localPath),
+			Song:         next,
+			Type:         player.SongTypeForFormat(prep.musicType),
+			LoudnessGain: gain,
+		})
 	}, true)
 }
 
-func (p *Player) preloadGaplessWithMusic(fromID int64, music player.URLMusic) {
+func (p *Player) preloadGaplessWithMusic(ctx context.Context, fromID int64, music player.URLMusic) {
+	if !configs.AppConfig.Player.GaplessEnabled() {
+		return
+	}
 	gapless, ok := p.Player.(player.GaplessPlayer)
 	if !ok {
 		return
 	}
 	p.gaplessMu.Lock()
 	defer p.gaplessMu.Unlock()
-	if p.CurMusic().Id != fromID {
+	if ctx.Err() != nil || p.CurMusic().Id != fromID {
 		return
 	}
 	gapless.Preload(music)
@@ -173,64 +176,102 @@ func (p *Player) preloadGaplessWithMusic(fromID int64, music player.URLMusic) {
 	p.gaplessTriedFor = fromID
 }
 
-// prepareNextTrackLoudness resolves, caches locally, and analyzes the next track.
-// When the format is unsupported or live, it returns fallbackURL/fallbackType
-// with an error so callers can gracefully play without normalization.
-func (p *Player) prepareNextTrackLoudness(ctx context.Context, song structs.Song) (*preparedLoudness, string, string, error) {
-	source, err := p.resolveSongSource(ctx, song)
-	if err != nil || source.Info == nil || source.Info.URL == "" {
-		return nil, "", "", err
-	}
+func (p *Player) stageAndMeasureLoudness(ctx context.Context, song structs.Song, source track.PlayableSource) (prep *preparedLoudness, stageFailed bool, err error) {
 	musicType := source.Info.MusicType
-	if isLiveSong(song) || !loudness.SupportsFormat(musicType) {
-		return nil, source.Info.URL, musicType, loudness.ErrUnsupportedFormat
+	var (
+		localPath string
+		release   func()
+	)
+	if (source.Type == track.SourceDownloaded || source.Type == track.SourceCached) && source.Path != "" {
+		localPath = source.Path
+	} else if p.loudnessPrepareFileFn != nil {
+		localPath, release, err = p.loudnessPrepareFileFn(ctx, song, source.Info.URL, musicType)
+	} else {
+		localPath, release, err = p.netease.trackManager.PrepareSeekFile(ctx, song, source.Info.URL, musicType)
+	}
+	if err != nil {
+		return nil, true, err
 	}
 
-	localPath, release, err := p.ensureLocalAudioFile(ctx, song, source)
-	if err != nil {
-		return nil, source.Info.URL, musicType, err
-	}
-
-	measurement, detectedType, err := p.measureOrCachedLoudness(ctx, song.Id, localPath, musicType)
-	if err != nil {
-		if release != nil {
-			release()
+	cache := p.getLoudnessCache()
+	m, ok := cache.Get(song.Id)
+	if !ok {
+		var detected string
+		if p.loudnessAnalyzeFn != nil {
+			m, detected, err = p.loudnessAnalyzeFn(ctx, localPath, musicType)
+		} else {
+			m, detected, err = loudness.AnalyzeFile(ctx, localPath, musicType)
 		}
-		return nil, source.Info.URL, musicType, err
+		if err != nil {
+			if release != nil {
+				release()
+			}
+			return nil, false, err
+		}
+		if m.Valid {
+			cache.Set(song.Id, m)
+		}
+		if detected != "" {
+			musicType = detected
+		}
 	}
-	if detectedType != "" {
-		musicType = detectedType
-	}
-
 	return &preparedLoudness{
 		songID:      song.Id,
 		localPath:   localPath,
 		musicType:   musicType,
-		measurement: measurement,
+		measurement: m,
 		release:     release,
-	}, "", "", nil
+	}, false, nil
 }
 
-func (p *Player) ensureLocalAudioFile(ctx context.Context, song structs.Song, source track.PlayableSource) (string, func(), error) {
-	if (source.Type == track.SourceDownloaded || source.Type == track.SourceCached) && source.Path != "" {
-		return source.Path, nil, nil
+// preparePlayLoudness resolves per-track loudness gain for PlaySong.
+// Returns ok=false only when superseded (playSeq mismatch); timeouts and errors
+// fall back to unnormalized playback.
+func (p *Player) preparePlayLoudness(ctx context.Context, playSeq uint64, song structs.Song, source track.PlayableSource, rawURL, musicType string) (string, string, float64, func(), bool) {
+	if isLiveSong(song) || !loudness.SupportsFormat(musicType) {
+		p.scheduleBackgroundCache(source)
+		return rawURL, musicType, 1.0, nil, true
 	}
-	return p.prepareLocalFile(ctx, song, source.Info.URL, source.Info.MusicType)
-}
-
-func (p *Player) measureOrCachedLoudness(ctx context.Context, songID int64, localPath, musicType string) (loudness.Measurement, string, error) {
-	cache := p.getLoudnessCache()
-	if m, ok := cache.Get(songID); ok {
-		return m, musicType, nil
+	targetLUFS := configs.AppConfig.Player.EffectiveLoudnessTargetLUFS()
+	if m, ok := p.getLoudnessCache().Get(song.Id); ok {
+		p.scheduleBackgroundCache(source)
+		return rawURL, musicType, loudness.LinearGain(m, targetLUFS), nil, true
 	}
-	m, detected, err := p.analyzeLoudnessFile(ctx, localPath, musicType)
+	prep, stageFailed, err := p.stageAndMeasureLoudness(ctx, song, source)
+	if p.loudnessPlaySeq.Load() != playSeq {
+		prep.close()
+		return "", "", 1.0, nil, false
+	}
 	if err != nil {
-		return loudness.Measurement{}, detected, err
+		slog.Warn("loudness prepare failed, playing without normalization", "song_id", song.Id, "error", err)
+		if stageFailed {
+			p.scheduleBackgroundCache(source)
+		}
+		return rawURL, musicType, 1.0, nil, true
 	}
-	if m.Valid {
-		cache.Set(songID, m)
+	rel := prep.release
+	prep.release = nil
+	return localFileURL(prep.localPath), prep.musicType, loudness.LinearGain(prep.measurement, targetLUFS), rel, true
+}
+
+func (p *Player) prepareNextTrackLoudness(ctx context.Context, song structs.Song) (*preparedLoudness, player.URLMusic, error) {
+	source, err := p.resolveSongSource(ctx, song)
+	if err != nil || source.Info == nil || source.Info.URL == "" {
+		return nil, player.URLMusic{}, err
 	}
-	return m, detected, nil
+	fallback := player.URLMusic{
+		URL:  source.Info.URL,
+		Song: song,
+		Type: player.SongTypeForFormat(source.Info.MusicType),
+	}
+	if isLiveSong(song) || !loudness.SupportsFormat(source.Info.MusicType) {
+		return nil, fallback, loudness.ErrUnsupportedFormat
+	}
+	prep, _, err := p.stageAndMeasureLoudness(ctx, song, source)
+	if err != nil {
+		return nil, fallback, err
+	}
+	return prep, player.URLMusic{}, nil
 }
 
 func (p *Player) resolveSongSource(ctx context.Context, song structs.Song) (track.PlayableSource, error) {
@@ -238,20 +279,6 @@ func (p *Player) resolveSongSource(ctx context.Context, song structs.Song) (trac
 		return p.loudnessResolveFn(ctx, song)
 	}
 	return p.netease.trackManager.ResolveSongSource(ctx, song)
-}
-
-func (p *Player) prepareLocalFile(ctx context.Context, song structs.Song, rawURL, format string) (string, func(), error) {
-	if p.loudnessPrepareFileFn != nil {
-		return p.loudnessPrepareFileFn(ctx, song, rawURL, format)
-	}
-	return p.netease.trackManager.PrepareSeekFile(ctx, song, rawURL, format)
-}
-
-func (p *Player) analyzeLoudnessFile(ctx context.Context, path, format string) (loudness.Measurement, string, error) {
-	if p.loudnessAnalyzeFn != nil {
-		return p.loudnessAnalyzeFn(ctx, path, format)
-	}
-	return loudness.AnalyzeFile(ctx, path, format)
 }
 
 // takePreparedLoudness detaches a ready preloaded track if it matches songID so
@@ -281,9 +308,7 @@ func (p *Player) adoptPreparedLoudness(songID int64) {
 	p.loudnessTriedFor = 0
 	p.loudnessMu.Unlock()
 
-	if release != nil {
-		p.setActiveLoudnessRelease(release)
-	}
+	p.setActiveLoudnessRelease(release)
 }
 
 func (p *Player) beginLoudnessPlay() (uint64, context.Context, context.CancelFunc) {
@@ -331,28 +356,20 @@ func (p *Player) cancelLoudnessPreload() {
 
 func (p *Player) closeLoudness() {
 	p.loudnessPlaySeq.Add(1)
+	p.cancelLoudnessPreload()
+
 	p.loudnessMu.Lock()
 	playStop := p.loudnessPlayStop
 	p.loudnessPlayStop = nil
-	preloadCancel := p.loudnessCancel
-	p.loudnessCancel = nil
-	prep := p.loudnessPrepared
-	p.loudnessPrepared = nil
 	active := p.loudnessActive
 	p.loudnessActive = nil
 	retired := p.loudnessRetired
 	p.loudnessRetired = nil
-	p.loudnessLoading = false
-	p.loudnessTriedFor = 0
 	p.loudnessMu.Unlock()
 
 	if playStop != nil {
 		playStop()
 	}
-	if preloadCancel != nil {
-		preloadCancel()
-	}
-	prep.close()
 	if active != nil {
 		active()
 	}

@@ -3,7 +3,6 @@ package player
 import (
 	"context"
 	"log/slog"
-	"math"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -61,8 +60,9 @@ type gstPlayer struct {
 	timer          *timex.Timer
 	renderInterval time.Duration
 
+	volMu                 sync.Mutex // leaf lock serializing trackGain + pipeline.SetVolume
 	volume                atomic.Int32
-	trackGain             atomic.Uint64 // math.Float64bits of per-track linear loudness gain
+	trackGain             float64
 	state                 atomic.Uint32 // types.State
 	generation            atomic.Uint64
 	acceptingEvents       atomic.Bool
@@ -133,6 +133,7 @@ func newGstPlayerWithPipeline(pipeline gstreamer.Pipeline, enableSpectrum bool, 
 		ctx:               ctx,
 		cancel:            cancel,
 		renderInterval:    renderInterval,
+		trackGain:         1.0,
 		gaplessTransition: make(chan GaplessTransition, 1),
 		timeChan:          make(chan time.Duration, 1),
 		stateChan:         make(chan types.State, 10),
@@ -141,7 +142,6 @@ func newGstPlayerWithPipeline(pipeline gstreamer.Pipeline, enableSpectrum bool, 
 		closeCh:           make(chan struct{}),
 	}
 	p.volume.Store(100)
-	p.trackGain.Store(math.Float64bits(1.0))
 	p.state.Store(uint32(types.Stopped))
 
 	if enableSpectrum && pipeline.SpectrumAvailable() {
@@ -213,7 +213,6 @@ func (p *gstPlayer) startTrack(req playRequest) {
 		p.timer = nil
 	}
 	p.curMusic = music
-	p.setTrackGain(music.LoudnessGain)
 	var consumer gstreamer.PCMHandler
 	if p.spectrum != nil {
 		consumer = WrapVolumeCompensatedPCM(p.Volume, p.spectrum.NewConsumer())
@@ -223,7 +222,7 @@ func (p *gstPlayer) startTrack(req playRequest) {
 	if err := p.pipeline.SetState(gstreamer.StateReady); err != nil {
 		slog.Warn("gstreamer: failed to reset pipeline to READY before track start", slogx.Error(err))
 	}
-	p.applyVolume()
+	p.setTrackGainAndApply(music.LoudnessGain)
 	// Drain stale EOS/ERROR/BUFFERING messages from the previous track before
 	// loading the next source so they cannot corrupt the new track's state.
 	p.pipeline.FlushBus()
@@ -636,12 +635,11 @@ func (p *gstPlayer) handleStreamStart(gen uint64) {
 		p.timer.Stop()
 	}
 	p.curMusic = next
-	p.setTrackGain(next.LoudnessGain)
 	timer := p.newProgressTimer()
 	p.timer = timer
 	p.l.Unlock()
 
-	p.applyVolume()
+	p.setTrackGainAndApply(next.LoudnessGain)
 	go timer.Run()
 
 	transition := GaplessTransition{
@@ -877,24 +875,25 @@ func (p *gstPlayer) SetVolume(volume int) {
 	if volume < 0 {
 		volume = 0
 	}
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
 	p.volume.Store(int32(volume))
-	p.applyVolume()
+	p.applyVolumeLocked()
 }
 
-func (p *gstPlayer) setTrackGain(gain float64) {
-	p.trackGain.Store(math.Float64bits(EffectiveLoudnessGain(gain)))
+func (p *gstPlayer) setTrackGainAndApply(gain float64) {
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
+	p.trackGain = EffectiveLoudnessGain(gain)
+	p.applyVolumeLocked()
 }
 
-func (p *gstPlayer) getTrackGain() float64 {
-	return EffectiveLoudnessGain(math.Float64frombits(p.trackGain.Load()))
-}
-
-func (p *gstPlayer) applyVolume() {
+func (p *gstPlayer) applyVolumeLocked() {
 	if p.pipeline == nil {
 		return
 	}
 	vol := int(p.volume.Load())
-	effective := linearEffectiveVolume(vol, p.getTrackGain(), gstMaxLinearVolume)
+	effective := linearEffectiveVolume(vol, p.trackGain, gstMaxLinearVolume)
 	if err := p.pipeline.SetVolume(effective); err != nil {
 		slog.Warn("gstreamer: failed to set volume", "volume", vol, "effective", effective, slogx.Error(err))
 	}

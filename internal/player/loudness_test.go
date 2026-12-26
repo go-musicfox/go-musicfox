@@ -45,6 +45,30 @@ func TestEffectiveLoudnessGainAndHelpers(t *testing.T) {
 	}
 }
 
+func TestNormalizeWinMediaURIAndSupportsLoudness(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{`https://example.com/a.mp3`, `https://example.com/a.mp3`},
+		{`file://C:\Users\alice\song.mp3`, `file:///C:/Users/alice/song.mp3`},
+		{`file://C:/Users/alice/song.mp3`, `file:///C:/Users/alice/song.mp3`},
+		{`file:///C:/Users/alice/song.mp3`, `file:///C:/Users/alice/song.mp3`},
+		{`file:///tmp/song.mp3`, `file:///tmp/song.mp3`},
+	}
+	for _, tc := range cases {
+		if got := normalizeWinMediaURI(tc.in); got != tc.want {
+			t.Errorf("normalizeWinMediaURI(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	if SupportsLoudness(nil) || SupportsLoudness(&mpdPlayer{}) || SupportsLoudness(&dlnaPlayer{}) {
+		t.Fatal("nil, mpdPlayer, and dlnaPlayer must not report loudness support")
+	}
+	if !SupportsLoudness(&beepPlayer{}) || !SupportsLoudness(&gstPlayer{}) || !SupportsLoudness(&libmpvPlayer{}) || !SupportsLoudness(&mpvPlayer{}) {
+		t.Fatal("supported engines must report loudness support")
+	}
+}
+
 func TestLinearGainStreamerAndGaplessBoundary(t *testing.T) {
 	// Unity gain returns the original streamer directly without wrapping.
 	raw := &sampleStreamer{samples: [][2]float64{{0.5, -0.5}}}

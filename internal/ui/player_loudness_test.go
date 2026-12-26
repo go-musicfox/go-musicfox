@@ -238,3 +238,158 @@ func TestCancelLoudnessPreloadReleasesStagedFile(t *testing.T) {
 		t.Fatal("cancelLoudnessPreload did not reset preload state")
 	}
 }
+
+func TestLoudnessFallbackRespectsGaplessDisabled(t *testing.T) {
+	prevCfg := configs.AppConfig
+	t.Cleanup(func() { configs.AppConfig = prevCfg })
+	configs.AppConfig = &configs.Config{
+		Player: configs.PlayerConfig{
+			Gapless:                false,
+			LoudnessNormalize:      true,
+			LoudnessPreloadSeconds: 15,
+		},
+	}
+
+	song1 := structs.Song{Id: 1, Duration: 100 * time.Second}
+	song2 := structs.Song{Id: 2, Duration: 100 * time.Second}
+	engine := &fakeLoudnessGaplessPlayer{cur: playerpkg.URLMusic{Song: song1, Type: playerpkg.Mp3}}
+	done := make(chan struct{})
+	p := &Player{
+		playlistManager: playlist.NewPlaylistManager(),
+		Player:          engine,
+		loudnessResolveFn: func(_ context.Context, song structs.Song) (track.PlayableSource, error) {
+			defer close(done)
+			return track.PlayableSource{
+				Song: song,
+				Type: track.SourceRemote,
+				Info: &netease.PlayableInfo{URL: "https://example.com/song2.m4a", MusicType: "m4a"},
+			}, nil
+		},
+	}
+	if err := p.playlistManager.Initialize(0, []structs.Song{song1, song2}); err != nil {
+		t.Fatal(err)
+	}
+	defer p.closeLoudness()
+
+	p.maybePreloadNextTrack(90 * time.Second)
+	<-done
+	waitUntil(t, time.Second, func() bool {
+		p.loudnessMu.Lock()
+		defer p.loudnessMu.Unlock()
+		return !p.loudnessLoading
+	}, "preload completion")
+
+	if _, ok := engine.lastPreload(); ok {
+		t.Fatal("gapless.Preload must not run when gapless is disabled")
+	}
+}
+
+func TestLoudnessPreloadSkipsStaleCurMusicMismatchAndCanceledContext(t *testing.T) {
+	prevCfg := configs.AppConfig
+	t.Cleanup(func() { configs.AppConfig = prevCfg })
+	configs.AppConfig = &configs.Config{
+		Player: configs.PlayerConfig{
+			Gapless:                true,
+			LoudnessNormalize:      true,
+			LoudnessPreloadSeconds: 15,
+		},
+	}
+
+	song1 := structs.Song{Id: 1, Duration: 100 * time.Second}
+	song2 := structs.Song{Id: 2, Duration: 100 * time.Second}
+	// Engine already transitioned to song2 while playlistManager is still on song1.
+	engine := &fakeLoudnessGaplessPlayer{cur: playerpkg.URLMusic{Song: song2, Type: playerpkg.Mp3}}
+	var resolved atomic.Int32
+	p := &Player{
+		playlistManager: playlist.NewPlaylistManager(),
+		Player:          engine,
+		loudnessResolveFn: func(_ context.Context, song structs.Song) (track.PlayableSource, error) {
+			resolved.Add(1)
+			return track.PlayableSource{}, nil
+		},
+	}
+	if err := p.playlistManager.Initialize(0, []structs.Song{song1, song2}); err != nil {
+		t.Fatal(err)
+	}
+
+	p.maybePreloadNextTrack(90 * time.Second)
+	if resolved.Load() != 0 {
+		t.Fatal("must not preload when engine CurMusic disagrees with playlist CurSong")
+	}
+
+	// Canceled preload context must not forward a deleted file into gapless.Preload.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.preloadGaplessWithMusic(ctx, song2.Id, playerpkg.URLMusic{Song: song2, URL: "file:///tmp/deleted.mp3"})
+	if _, ok := engine.lastPreload(); ok {
+		t.Fatal("canceled context must not call gapless.Preload")
+	}
+}
+
+func TestAdoptPreparedLoudnessRotatesReleaseWhenNil(t *testing.T) {
+	p := &Player{}
+	var r1 atomic.Bool
+	p.setActiveLoudnessRelease(func() { r1.Store(true) })
+
+	// Two transitions to cached/downloaded tracks (no staged release) must retire and release r1.
+	p.adoptPreparedLoudness(2)
+	if r1.Load() {
+		t.Fatal("r1 should still live in retired slot after first transition")
+	}
+	p.adoptPreparedLoudness(3)
+	if !r1.Load() {
+		t.Fatal("r1 leaked across nil-release gapless transitions")
+	}
+}
+
+func TestPreparePlayLoudnessTimeoutFallsBackAndSupersededAborts(t *testing.T) {
+	prevCfg := configs.AppConfig
+	t.Cleanup(func() { configs.AppConfig = prevCfg })
+	configs.AppConfig = &configs.Config{
+		Player: configs.PlayerConfig{
+			LoudnessNormalize:  true,
+			LoudnessTargetLUFS: -14.0,
+		},
+	}
+
+	song := structs.Song{Id: 42, Duration: 60 * time.Second}
+	source := track.PlayableSource{
+		Song: song,
+		Type: track.SourceRemote,
+		Info: &netease.PlayableInfo{URL: "https://example.com/42.mp3", MusicType: "mp3"},
+	}
+
+	// Timeout (DeadlineExceeded) with matching playSeq must fall back to unnormalized playback.
+	var released atomic.Bool
+	p := &Player{
+		Player: &fakeLoudnessGaplessPlayer{},
+		loudnessPrepareFileFn: func(_ context.Context, _ structs.Song, _, _ string) (string, func(), error) {
+			return "/tmp/staged-42.mp3", func() { released.Store(true) }, nil
+		},
+		loudnessAnalyzeFn: func(_ context.Context, _, _ string) (loudness.Measurement, string, error) {
+			return loudness.Measurement{}, "", context.DeadlineExceeded
+		},
+	}
+	playSeq := p.loudnessPlaySeq.Add(1)
+	timedOutCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	gotURL, gotType, gotGain, gotRel, ok := p.preparePlayLoudness(timedOutCtx, playSeq, song, source, source.Info.URL, "mp3")
+	if !ok || gotURL != source.Info.URL || gotType != "mp3" || gotGain != 1.0 || gotRel != nil {
+		t.Fatalf("timeout fallback = (%q, %q, %v, %v, %v), want unnormalized fallback", gotURL, gotType, gotGain, gotRel != nil, ok)
+	}
+	if !released.Load() {
+		t.Fatal("staged file should be released on analysis timeout fallback")
+	}
+
+	// Superseded playSeq must abort (ok=false) and release staged file.
+	released.Store(false)
+	p.loudnessAnalyzeFn = func(_ context.Context, _, _ string) (loudness.Measurement, string, error) {
+		p.loudnessPlaySeq.Add(1) // simulate concurrent PlaySong/Close
+		return loudness.Measurement{IntegratedLUFS: -10, Peak: 0.8, Valid: true}, "mp3", nil
+	}
+	_, _, _, gotRel, ok = p.preparePlayLoudness(context.Background(), playSeq, song, source, source.Info.URL, "mp3")
+	if ok || gotRel != nil || !released.Load() {
+		t.Fatalf("superseded play = (ok=%v, rel=%v, released=%v), want abort + release", ok, gotRel != nil, released.Load())
+	}
+}
