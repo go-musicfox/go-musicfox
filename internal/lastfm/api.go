@@ -154,8 +154,10 @@ func (c *Client) GetSession(token string) (sessionKey, userName string, err erro
 	return
 }
 
-// lastfmAPISignature computes Last.fm API signature as required by their protocol.
-// NOTE: Last.fm requires MD5 for api_sig compatibility.
+// lastfmAPISignature computes the Last.fm API request signature (api_sig).
+// Last.fm's protocol mandates MD5 over the sorted request parameters followed
+// by the shared secret, so the digest cannot be swapped for another algorithm.
+// It signs the request and is not used to store credentials.
 func lastfmAPISignature(params map[string]string, secret string) string {
 	keys := make([]string, 0, len(params))
 	for k := range params {
@@ -170,6 +172,8 @@ func lastfmAPISignature(params map[string]string, secret string) string {
 	}
 	signing.WriteString(secret)
 
+	// MD5 is required by the Last.fm api_sig protocol; not credential storage.
+	// codeql[go/weak-sensitive-data-hashing]
 	sum := md5.Sum([]byte(signing.String()))
 	return hex.EncodeToString(sum[:])
 }
