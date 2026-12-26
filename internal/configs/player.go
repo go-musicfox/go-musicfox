@@ -1,6 +1,17 @@
 package configs
 
-import "github.com/go-musicfox/netease-music/service"
+import (
+	"math"
+
+	"github.com/go-musicfox/netease-music/service"
+)
+
+const (
+	DefaultLoudnessTargetLUFS     = -14.0
+	MinLoudnessTargetLUFS         = -36.0
+	MaxLoudnessTargetLUFS         = -5.0
+	DefaultLoudnessPreloadSeconds = 15
+)
 
 type PlayerOptions struct {
 	Engine          string // 播放引擎
@@ -33,6 +44,13 @@ type PlayerConfig struct {
 	// GaplessPreloadSeconds sets the remaining playback seconds before preloading the next track (0 falls back to beep.gaplessPreloadSeconds / 15s).
 	GaplessPreloadSeconds int `koanf:"gaplessPreloadSeconds"`
 
+	// LoudnessNormalize enables per-track linear loudness normalization (EBU R128 / ITU-R BS.1770-4).
+	LoudnessNormalize bool `koanf:"loudnessNormalize"`
+	// LoudnessTargetLUFS sets the target integrated loudness in LUFS (default -14.0).
+	LoudnessTargetLUFS float64 `koanf:"loudnessTargetLUFS"`
+	// LoudnessPreloadSeconds sets the remaining playback seconds before preloading and normalizing the next track (default 15s).
+	LoudnessPreloadSeconds int `koanf:"loudnessPreloadSeconds"`
+
 	Beep      BeepConfig      `koanf:"beep"`
 	Mpd       MpdConfig       `koanf:"mpd"`
 	Mpv       MpvConfig       `koanf:"mpv"`
@@ -62,6 +80,35 @@ func (c *PlayerConfig) EffectiveGaplessPreloadSeconds() int {
 		}
 	}
 	return 15
+}
+
+// LoudnessNormalizeEnabled reports whether per-track linear loudness normalization is enabled.
+func (c *PlayerConfig) LoudnessNormalizeEnabled() bool {
+	return c != nil && c.LoudnessNormalize
+}
+
+// EffectiveLoudnessTargetLUFS returns the target integrated loudness in LUFS,
+// defaulting to -14.0 LUFS and clamping to [-36.0, -5.0].
+func (c *PlayerConfig) EffectiveLoudnessTargetLUFS() float64 {
+	if c == nil || c.LoudnessTargetLUFS == 0 || math.IsNaN(c.LoudnessTargetLUFS) || math.IsInf(c.LoudnessTargetLUFS, 0) {
+		return DefaultLoudnessTargetLUFS
+	}
+	if c.LoudnessTargetLUFS < MinLoudnessTargetLUFS {
+		return MinLoudnessTargetLUFS
+	}
+	if c.LoudnessTargetLUFS > MaxLoudnessTargetLUFS {
+		return MaxLoudnessTargetLUFS
+	}
+	return c.LoudnessTargetLUFS
+}
+
+// EffectiveLoudnessPreloadSeconds returns the lead time in seconds for
+// preloading and analyzing the next track's loudness (default 15s).
+func (c *PlayerConfig) EffectiveLoudnessPreloadSeconds() int {
+	if c != nil && c.LoudnessPreloadSeconds > 0 {
+		return c.LoudnessPreloadSeconds
+	}
+	return DefaultLoudnessPreloadSeconds
 }
 
 // GstreamerConfig holds Linux GStreamer playback engine settings.

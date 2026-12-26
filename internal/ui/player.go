@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/anhoder/foxful-cli/model"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/go-musicfox/go-musicfox/internal/configs"
 	"github.com/go-musicfox/go-musicfox/internal/keybindings"
+	"github.com/go-musicfox/go-musicfox/internal/loudness"
 	"github.com/go-musicfox/go-musicfox/internal/lyric"
 	neteaseapi "github.com/go-musicfox/go-musicfox/internal/netease"
 	"github.com/go-musicfox/go-musicfox/internal/player"
@@ -23,6 +25,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/reporter"
 	"github.com/go-musicfox/go-musicfox/internal/storage"
 	"github.com/go-musicfox/go-musicfox/internal/structs"
+	"github.com/go-musicfox/go-musicfox/internal/track"
 	"github.com/go-musicfox/go-musicfox/internal/types"
 	playbackpage "github.com/go-musicfox/go-musicfox/internal/ui/playback"
 	"github.com/go-musicfox/go-musicfox/utils/app"
@@ -101,6 +104,22 @@ type Player struct {
 	gaplessLoading  bool
 	gaplessTriedFor int64
 
+	loudnessMu       sync.Mutex
+	loudnessCache    *loudness.Cache
+	loudnessLoading  bool
+	loudnessTriedFor int64
+	loudnessCancel   context.CancelFunc
+	loudnessPrepared *preparedLoudness
+	loudnessPlaySeq  atomic.Uint64
+	loudnessPlayStop context.CancelFunc
+	loudnessActive   func()
+	loudnessRetired  func()
+
+	// Test seams for loudness preloading and analysis.
+	loudnessResolveFn     func(context.Context, structs.Song) (track.PlayableSource, error)
+	loudnessPrepareFileFn func(context.Context, structs.Song, string, string) (string, func(), error)
+	loudnessAnalyzeFn     func(context.Context, string, string) (loudness.Measurement, string, error)
+
 	renderTicker    *tickerByPlayer // renderTicker 用于渲染
 	controlActivity playbackpage.ControlActivity
 
@@ -127,6 +146,7 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 		lyricService:    lyricService,
 		playlistManager: playlist.NewPlaylistManager(),
 		ctrl:            make(chan CtrlSignal, 10),
+		loudnessCache:   loudness.NewCache(0),
 		reporter:        reporter.NewService(reporterOptions...),
 	}
 	var ctx context.Context
@@ -191,7 +211,7 @@ func NewPlayer(n *Netease, lyricService *lyric.Service) *Player {
 				if curDuration := p.CurMusic().Duration; curDuration > 0 && duration.Seconds()-curDuration.Seconds() > 10 {
 					p.NextSong(false)
 				}
-				p.maybePreloadGapless(duration)
+				p.maybePreloadNextTrack(duration)
 
 				p.lyricService.UpdatePosition(duration)
 
@@ -273,13 +293,19 @@ func (p *Player) LocatePlayingSong() {
 
 // PlaySong 播放歌曲
 func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
+	var preloaded *preparedLoudness
+	if configs.AppConfig.Player.LoudnessNormalizeEnabled() {
+		preloaded = p.takePreparedLoudness(song.Id)
+	}
 	p.cancelGaplessPreload()
+	p.cancelLoudnessPreload()
 	p.reporter.ReportEnd(p.PlayedTime())
 
 	// Live radio uses a synthetic negative id and a transient URL that is not
 	// persisted. If such an entry comes from an old snapshot, fail visibly.
 	// RSS episodes also use negative ids but carry RSS metadata.
 	if song.Id < 0 && song.DirectURL == "" && song.RSS == nil {
+		preloaded.close()
 		go notify.Notify(notify.NotifyContent{
 			Title: model.T(MsgBroadcastLiveExpired),
 			Level: notify.ToastWarning,
@@ -308,8 +334,36 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	// Pause the engine directly. Player.Pause also records a toggle highlight,
 	// which a track change should not show.
 	p.Player.Pause()
-	rawURL, musicType, err := p.getPlayInfo(song)
+
+	playSeq, playCtx, playCancel := p.beginLoudnessPlay()
+	defer playCancel()
+
+	var (
+		rawURL       string
+		musicType    string
+		err          error
+		source       track.PlayableSource
+		loudnessGain = 1.0
+		stageRelease func()
+	)
+	if preloaded != nil {
+		rawURL = localFileURL(preloaded.localPath)
+		musicType = preloaded.musicType
+		loudnessGain = loudness.LinearGain(preloaded.measurement, configs.AppConfig.Player.EffectiveLoudnessTargetLUFS())
+		stageRelease = preloaded.release
+		preloaded.release = nil
+	} else {
+		source, err = p.resolveSongSource(playCtx, song)
+		if err == nil && source.Info != nil {
+			rawURL = source.Info.URL
+			musicType = source.Info.MusicType
+		}
+	}
+
 	if song.RSS != nil && err != nil {
+		if stageRelease != nil {
+			stageRelease()
+		}
 		go notify.Notify(notify.NotifyContent{
 			Title: model.T(MsgRSSLoadFailed),
 			Text:  err.Error(),
@@ -320,8 +374,8 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 
 	var skip bool
 	var host string
-	if source, parseErr := url.Parse(rawURL); parseErr == nil {
-		host = source.Hostname()
+	if sourceURL, parseErr := url.Parse(rawURL); parseErr == nil {
+		host = sourceURL.Hostname()
 	}
 	logger := slog.With("song_id", song.Id, "type", musicType, "host", host)
 	if configs.AppConfig.UNM.SkipInvalidTracks {
@@ -329,6 +383,9 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	}
 
 	if rawURL == "" || err != nil || skip {
+		if stageRelease != nil {
+			stageRelease()
+		}
 		p.playErrCount++
 		if skip {
 			logger.Info("已拦截无效播放")
@@ -349,11 +406,74 @@ func (p *Player) PlaySong(song structs.Song, direction PlayDirection) {
 	// A feed may change its enclosure format after the snapshot was written.
 	// Gate on the resolved type from the current feed.
 	if song.RSS != nil && rssFormatUnsupported(musicType) {
+		if stageRelease != nil {
+			stageRelease()
+		}
 		notifyRSSUnsupported(song.Name, musicType)
 		return
 	}
 
-	music := player.URLMusic{URL: rawURL, Song: song, Type: player.SongTypeForFormat(musicType)}
+	if preloaded == nil {
+		if configs.AppConfig.Player.LoudnessNormalizeEnabled() && !isLiveSong(song) && loudness.SupportsFormat(musicType) {
+			targetLUFS := configs.AppConfig.Player.EffectiveLoudnessTargetLUFS()
+			if m, ok := p.getLoudnessCache().Get(song.Id); ok {
+				loudnessGain = loudness.LinearGain(m, targetLUFS)
+				p.scheduleBackgroundCache(source)
+			} else {
+				localPath, release, prepErr := p.ensureLocalAudioFile(playCtx, song, source)
+				if playCtx.Err() != nil || p.loudnessPlaySeq.Load() != playSeq {
+					if release != nil {
+						release()
+					}
+					return
+				}
+				if prepErr != nil {
+					slog.Warn("loudness cache prepare failed, playing without normalization", "song_id", song.Id, "error", prepErr)
+					p.scheduleBackgroundCache(source)
+				} else {
+					m, detected, analyzeErr := p.measureOrCachedLoudness(playCtx, song.Id, localPath, musicType)
+					if playCtx.Err() != nil || p.loudnessPlaySeq.Load() != playSeq {
+						if release != nil {
+							release()
+						}
+						return
+					}
+					if analyzeErr != nil {
+						slog.Warn("loudness analysis failed, playing without normalization", "song_id", song.Id, "error", analyzeErr)
+						if release != nil {
+							release()
+						}
+						p.scheduleBackgroundCache(source)
+					} else {
+						if detected != "" {
+							musicType = detected
+						}
+						loudnessGain = loudness.LinearGain(m, targetLUFS)
+						rawURL = localFileURL(localPath)
+						host = ""
+						stageRelease = release
+					}
+				}
+			}
+		} else {
+			p.scheduleBackgroundCache(source)
+		}
+	}
+
+	if p.loudnessPlaySeq.Load() != playSeq {
+		if stageRelease != nil {
+			stageRelease()
+		}
+		return
+	}
+	p.setActiveLoudnessRelease(stageRelease)
+
+	music := player.URLMusic{
+		URL:          rawURL,
+		Song:         song,
+		Type:         player.SongTypeForFormat(musicType),
+		LoudnessGain: loudnessGain,
+	}
 	if engine, ok := p.Player.(player.SourceRetryPlayer); ok && host != "" && song.Id > 0 && song.DirectURL == "" {
 		var done <-chan struct{}
 		if p.netease.together != nil {
@@ -446,6 +566,7 @@ func (p *Player) Playlist() []structs.Song {
 
 func (p *Player) InitSongManager(index int, playlist []structs.Song) {
 	p.cancelGaplessPreload()
+	p.cancelLoudnessPreload()
 	_ = p.playlistManager.Initialize(index, playlist)
 }
 
@@ -570,6 +691,7 @@ func (p *Player) SetMode(playMode types.Mode) {
 		return
 	}
 	p.cancelGaplessPreload()
+	p.cancelLoudnessPreload()
 	if p.lastMode != p.netease.player.Mode() {
 		p.lastMode = p.netease.player.Mode()
 	}
@@ -682,6 +804,7 @@ func (p *Player) Close() error {
 	p.reporter.ReportEnd(p.PlayedTime())
 
 	p.cancel()
+	p.closeLoudness()
 	p.lyricService.Stop()
 	if p.stateHandler != nil {
 		p.stateHandler.Release()
@@ -704,16 +827,23 @@ func songWebURL(song structs.Song) string {
 	return netease.WebUrlOfSong(song.Id)
 }
 
+func (p *Player) scheduleBackgroundCache(source track.PlayableSource) {
+	if source.Info == nil || p.netease == nil || p.netease.trackManager == nil {
+		return
+	}
+	// The native player owns its seek file, including cancellation on track changes.
+	if engine, ok := p.Player.(player.SeekCachePlayer); !ok || !engine.UsesSeekCache(player.SongTypeForFormat(source.Info.MusicType)) {
+		p.netease.trackManager.CacheInBackground(context.Background(), source)
+	}
+}
+
 func (p *Player) getPlayInfo(song structs.Song) (string, string, error) {
 	ctx := context.Background()
 	source, err := p.netease.trackManager.ResolveSongSource(ctx, song)
 	if err != nil || source.Info == nil {
 		return "", "", err
 	}
-	// The native player owns its seek file, including cancellation on track changes.
-	if engine, ok := p.Player.(player.SeekCachePlayer); !ok || !engine.UsesSeekCache(player.SongTypeForFormat(source.Info.MusicType)) {
-		p.netease.trackManager.CacheInBackground(ctx, source)
-	}
+	p.scheduleBackgroundCache(source)
 	return source.Info.URL, source.Info.MusicType, nil
 }
 

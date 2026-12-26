@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/buger/jsonparser"
@@ -40,6 +42,7 @@ type mpvPlayer struct {
 	curMusic URLMusic
 
 	volume    int
+	trackGain atomic.Uint64
 	state     types.State
 	timeChan  chan time.Duration
 	stateChan chan types.State
@@ -91,6 +94,7 @@ func NewMpvPlayer(conf *MpvConfig) *mpvPlayer {
 		closeCh:      make(chan struct{}),
 		songLoadedCh: make(chan struct{}, 1),
 	}
+	p.trackGain.Store(math.Float64bits(1.0))
 
 	if err := p.startDaemon(); err != nil {
 		slog.Error("mpv daemon: 启动守护进程失败", slogx.Error(err))
@@ -224,6 +228,8 @@ func (p *mpvPlayer) handleNewSong(music URLMusic) {
 	)
 
 	p.curMusic = music
+	p.trackGain.Store(math.Float64bits(EffectiveLoudnessGain(music.LoudnessGain)))
+	p.applyVolume()
 
 	// Stop the previous timer first. It may still push one tick before
 	// stopping, so draining timeChan ahead of Stop() could refill it.
@@ -848,7 +854,13 @@ func (p *mpvPlayer) SetVolume(volume int) {
 	}
 
 	p.volume = volume
-	_ = p.sendCommand(fmt.Sprintf(`{ "command": ["set_property", "volume", %d] }`, volume))
+	p.applyVolume()
+}
+
+func (p *mpvPlayer) applyVolume() {
+	gain := EffectiveLoudnessGain(math.Float64frombits(p.trackGain.Load()))
+	effective := mpvEffectiveVolume(p.volume, gain)
+	_ = p.sendCommand(fmt.Sprintf(`{ "command": ["set_property", "volume", %.2f] }`, effective))
 }
 
 // UpVolume 增加音量
@@ -859,7 +871,7 @@ func (p *mpvPlayer) UpVolume() {
 	} else {
 		p.volume += 5
 	}
-	_ = p.sendCommand(fmt.Sprintf(`{ "command": ["set_property", "volume", %d] }`, p.volume))
+	p.applyVolume()
 }
 
 // DownVolume 降低音量
@@ -870,7 +882,7 @@ func (p *mpvPlayer) DownVolume() {
 	} else {
 		p.volume -= 5
 	}
-	_ = p.sendCommand(fmt.Sprintf(`{ "command": ["set_property", "volume", %d] }`, p.volume))
+	p.applyVolume()
 }
 
 // Close 关闭播放器，发送 quit 命令并等待 mpv 退出

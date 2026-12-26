@@ -88,12 +88,14 @@ func (p *Player) commitGaplessTransition(transition player.GaplessTransition) {
 		p.gaplessLoading = false
 		p.gaplessTriedFor = 0
 		p.gaplessMu.Unlock()
+		p.adoptPreparedLoudness(transition.Music.Id)
 		return
 	}
 	p.gaplessPending = 0
 	p.gaplessLoading = false
 	p.gaplessTriedFor = 0
 	p.gaplessMu.Unlock()
+	p.adoptPreparedLoudness(transition.Music.Id)
 
 	song, err := p.playlistManager.NextSong(false)
 	if err != nil || song.Id != transition.Music.Id {

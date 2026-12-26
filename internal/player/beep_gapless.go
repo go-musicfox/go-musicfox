@@ -217,9 +217,9 @@ func prepareGapless(ctx context.Context, fromID int64, music URLMusic, outputRat
 		_ = os.Remove(file.Name())
 		return nil
 	}
-	var stream beep.Streamer = raw
+	var stream beep.Streamer = applyLinearGain(raw, music.LoudnessGain)
 	if format.SampleRate != outputRate {
-		stream = beep.Resample(resampleQuiality, format.SampleRate, outputRate, raw)
+		stream = beep.Resample(resampleQuiality, format.SampleRate, outputRate, stream)
 	}
 	slog.Info("gapless preload ready", "song_id", music.Id, "bytes", bytes, "sample_rate", format.SampleRate, "samples", raw.Len())
 	return &preparedGapless{fromID: fromID, music: music, raw: raw, stream: stream, format: format, file: file}

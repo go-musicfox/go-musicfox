@@ -45,6 +45,7 @@ type beepPlayer struct {
 
 	curStreamer beep.StreamSeekCloser
 	curFormat   beep.Format
+	curGain     float64
 
 	state             atomic.Uint32 // types.State, atomically read/written (setState runs under p.l; State() is called from the UI thread)
 	ctrl              *beep.Ctrl
@@ -77,6 +78,7 @@ func NewBeepPlayer() *beepPlayer {
 		},
 		httpClient: &http.Client{},
 		close:      make(chan struct{}),
+		curGain:    1.0,
 	}
 	if configs.AppConfig.Player.GaplessEnabled() {
 		p.gapless = newGaplessState()
@@ -139,6 +141,7 @@ func (p *beepPlayer) listen() {
 				cancel()
 			}
 			p.reset()
+			p.curGain = EffectiveLoudnessGain(music.LoudnessGain)
 			ctx, cancel = context.WithCancel(context.Background())
 
 			if prevSongId != p.curMusic.Id || !filex.FileOrDirExists(cacheFile) {
@@ -544,6 +547,7 @@ func (p *beepPlayer) reset() {
 	p.spectrumConsumer = nil
 	p.gaplessOutput = nil
 	p.gaplessOutputRate = 0
+	p.curGain = 1.0
 	speaker.Clear()
 }
 
@@ -557,7 +561,7 @@ func (p *beepPlayer) streamer(samples [][2]float64) (n int, ok bool) {
 			return filled, filled == len(samples)
 		}
 
-		current := beep.Streamer(p.curStreamer)
+		current := applyLinearGain(p.curStreamer, p.curGain)
 		if p.gaplessOutput != nil {
 			current = p.gaplessOutput
 		}
@@ -642,6 +646,7 @@ func (p *beepPlayer) finishGapless(prepared *preparedGapless) {
 	p.curMusic = prepared.music
 	p.curStreamer = prepared.raw
 	p.curFormat = prepared.format
+	p.curGain = EffectiveLoudnessGain(prepared.music.LoudnessGain)
 	p.gaplessOutput = prepared.stream
 	p.cacheReader = prepared.file
 	p.gaplessCachePath = prepared.file.Name()

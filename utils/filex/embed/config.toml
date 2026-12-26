@@ -375,6 +375,12 @@ mouseVolumeStep = 1
 gapless = false
 # 开始预加载下一首时，当前歌曲的剩余秒数（0 表示回退到 player.beep.gaplessPreloadSeconds，默认 15 秒）
 gaplessPreloadSeconds = 0
+# 按单首歌曲的线性响度归一开关（基于 EBU R128 / ITU-R BS.1770-4 计算恒定线性增益，保留曲目动态范围）
+loudnessNormalize = false
+# 线性响度归一目标响度（单位：LUFS，常见流媒体标准为 -14.0，允许范围 -36.0 ~ -5.0）
+loudnessTargetLUFS = -14.0
+# 开始提前缓存并分析下一首歌曲响度时，当前歌曲的剩余秒数（默认 15 秒）
+loudnessPreloadSeconds = 15
 
 # `gstreamer` 引擎专属配置 (Linux，运行时通过 purego 动态加载系统 GStreamer 1.x)
 [player.gstreamer]

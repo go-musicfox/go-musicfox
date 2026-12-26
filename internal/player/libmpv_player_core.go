@@ -2,6 +2,7 @@ package player
 
 import (
 	"log/slog"
+	"math"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ type libmpvPlayer struct {
 	renderInterval time.Duration
 
 	volume     atomic.Int32
+	trackGain  atomic.Uint64 // math.Float64bits of per-track linear loudness gain
 	state      atomic.Uint32 // types.State
 	generation atomic.Uint64
 
@@ -71,6 +73,7 @@ func newLibMpvPlayerWithInstance(inst libmpv.Instance, renderInterval time.Durat
 		closeCh:           make(chan struct{}),
 	}
 	p.volume.Store(100)
+	p.trackGain.Store(math.Float64bits(1.0))
 	p.state.Store(uint32(types.Stopped))
 
 	if err := p.inst.SetPropertyDouble("volume", 100); err != nil {
@@ -127,8 +130,10 @@ func (p *libmpvPlayer) startTrack(req playRequest) {
 		p.timer = nil
 	}
 	p.curMusic = music
+	p.setTrackGain(music.LoudnessGain)
 	p.l.Unlock()
 
+	p.applyVolume()
 	if err := p.inst.SetPropertyFlag("pause", false); err != nil {
 		slog.Warn("libmpv: failed to clear pause before track start", slogx.Error(err))
 	}
@@ -227,10 +232,12 @@ func (p *libmpvPlayer) handleFileLoaded(gen uint64) {
 		p.timer.Stop()
 	}
 	p.curMusic = next
+	p.setTrackGain(next.LoudnessGain)
 	timer := p.newProgressTimer()
 	p.timer = timer
 	p.l.Unlock()
 
+	p.applyVolume()
 	go timer.Run()
 
 	select {
@@ -519,10 +526,25 @@ func (p *libmpvPlayer) SetVolume(volume int) {
 		volume = 0
 	}
 	p.volume.Store(int32(volume))
-	if p.inst != nil {
-		if err := p.inst.SetPropertyDouble("volume", float64(volume)); err != nil {
-			slog.Warn("libmpv: failed to set volume", "volume", volume, slogx.Error(err))
-		}
+	p.applyVolume()
+}
+
+func (p *libmpvPlayer) setTrackGain(gain float64) {
+	p.trackGain.Store(math.Float64bits(EffectiveLoudnessGain(gain)))
+}
+
+func (p *libmpvPlayer) getTrackGain() float64 {
+	return EffectiveLoudnessGain(math.Float64frombits(p.trackGain.Load()))
+}
+
+func (p *libmpvPlayer) applyVolume() {
+	if p.inst == nil {
+		return
+	}
+	vol := int(p.volume.Load())
+	effective := mpvEffectiveVolume(vol, p.getTrackGain())
+	if err := p.inst.SetPropertyDouble("volume", effective); err != nil {
+		slog.Warn("libmpv: failed to set volume", "volume", vol, "effective", effective, slogx.Error(err))
 	}
 }
 

@@ -32,4 +32,6 @@ type URLMusic struct {
 	URL string
 	structs.Song
 	Type SongType
+	// LoudnessGain is the per-track linear amplitude multiplier (<= 0 or 1.0 means unity).
+	LoudnessGain float64
 }
