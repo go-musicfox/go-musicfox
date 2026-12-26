@@ -24,7 +24,9 @@ type libmpvPlayer struct {
 	timer          *timex.Timer
 	renderInterval time.Duration
 
+	volMu      sync.Mutex // leaf lock serializing trackGain + inst volume updates
 	volume     atomic.Int32
+	trackGain  float64
 	state      atomic.Uint32 // types.State
 	generation atomic.Uint64
 
@@ -63,6 +65,7 @@ func newLibMpvPlayerWithInstance(inst libmpv.Instance, renderInterval time.Durat
 	p := &libmpvPlayer{
 		inst:              inst,
 		renderInterval:    renderInterval,
+		trackGain:         1.0,
 		gaplessTransition: make(chan GaplessTransition, 1),
 		timeChan:          make(chan time.Duration, 1),
 		stateChan:         make(chan types.State, 10),
@@ -129,6 +132,7 @@ func (p *libmpvPlayer) startTrack(req playRequest) {
 	p.curMusic = music
 	p.l.Unlock()
 
+	p.setTrackGainAndApply(music.LoudnessGain)
 	if err := p.inst.SetPropertyFlag("pause", false); err != nil {
 		slog.Warn("libmpv: failed to clear pause before track start", slogx.Error(err))
 	}
@@ -231,6 +235,7 @@ func (p *libmpvPlayer) handleFileLoaded(gen uint64) {
 	p.timer = timer
 	p.l.Unlock()
 
+	p.setTrackGainAndApply(next.LoudnessGain)
 	go timer.Run()
 
 	select {
@@ -518,11 +523,27 @@ func (p *libmpvPlayer) SetVolume(volume int) {
 	if volume < 0 {
 		volume = 0
 	}
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
 	p.volume.Store(int32(volume))
-	if p.inst != nil {
-		if err := p.inst.SetPropertyDouble("volume", float64(volume)); err != nil {
-			slog.Warn("libmpv: failed to set volume", "volume", volume, slogx.Error(err))
-		}
+	p.applyVolumeLocked()
+}
+
+func (p *libmpvPlayer) setTrackGainAndApply(gain float64) {
+	p.volMu.Lock()
+	defer p.volMu.Unlock()
+	p.trackGain = EffectiveLoudnessGain(gain)
+	p.applyVolumeLocked()
+}
+
+func (p *libmpvPlayer) applyVolumeLocked() {
+	if p.inst == nil {
+		return
+	}
+	vol := int(p.volume.Load())
+	effective := mpvEffectiveVolume(vol, p.trackGain)
+	if err := p.inst.SetPropertyDouble("volume", effective); err != nil {
+		slog.Warn("libmpv: failed to set volume", "volume", vol, "effective", effective, slogx.Error(err))
 	}
 }
 

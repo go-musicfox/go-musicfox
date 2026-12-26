@@ -1192,8 +1192,8 @@ func (p *nativePipeline) SetVolume(linear float64) error {
 	if linear < 0 {
 		linear = 0
 	}
-	if linear > 1 {
-		linear = 1
+	if linear > 10 {
+		linear = 10
 	}
 	setDoubleProp(playbin, "volume", linear)
 	return nil

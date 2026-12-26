@@ -22,7 +22,7 @@ func (p *Player) maybePreloadGapless(position time.Duration) {
 	gapless, ok := p.Player.(player.GaplessPlayer)
 	preloadSeconds := configs.AppConfig.Player.EffectiveGaplessPreloadSeconds()
 	cur := p.CurMusic()
-	if !ok || cur.Duration-position > time.Duration(preloadSeconds)*time.Second {
+	if !ok || cur.Id == 0 || cur.Id != p.CurSong().Id || cur.Duration-position > time.Duration(preloadSeconds)*time.Second {
 		return
 	}
 
@@ -88,12 +88,14 @@ func (p *Player) commitGaplessTransition(transition player.GaplessTransition) {
 		p.gaplessLoading = false
 		p.gaplessTriedFor = 0
 		p.gaplessMu.Unlock()
+		p.adoptPreparedLoudness(transition.Music.Id)
 		return
 	}
 	p.gaplessPending = 0
 	p.gaplessLoading = false
 	p.gaplessTriedFor = 0
 	p.gaplessMu.Unlock()
+	p.adoptPreparedLoudness(transition.Music.Id)
 
 	song, err := p.playlistManager.NextSong(false)
 	if err != nil || song.Id != transition.Music.Id {

@@ -32,6 +32,7 @@ type osxPlayer struct {
 	renderInterval time.Duration
 
 	volume    int
+	trackGain float64
 	state     types.State
 	timeChan  chan time.Duration
 	stateChan chan types.State
@@ -49,6 +50,7 @@ func NewOsxPlayer(tracks *track.Manager) *osxPlayer {
 		timeChan:  make(chan time.Duration, 1),
 		stateChan: make(chan types.State, 10),
 		volume:    100,
+		trackGain: 1.0,
 	}
 	p.renderInterval = configs.AppConfig.Main.FrameRate.Interval()
 	if configs.AppConfig.Main.Visualizer.Enable || (configs.AppConfig.Main.PlaybackPage.Enable && (configs.AppConfig.Main.PlaybackPage.ShowSpectrum || (configs.AppConfig.Main.PlaybackPage.ShowCover && configs.AppConfig.Main.PlaybackPage.EnergyBreathing))) || (configs.AppConfig.Main.Lyric.DesktopLyrics.Enable && configs.AppConfig.Main.Lyric.DesktopLyrics.SpectrumEnabled) {
@@ -298,6 +300,8 @@ func (p *osxPlayer) PlayWithRetry(music URLMusic, done <-chan struct{}, refresh 
 	}
 	p.hasPendingSeek = false
 	p.curMusic = music
+	p.trackGain = EffectiveLoudnessGain(music.LoudnessGain)
+	p.applyVolumeLocked()
 	p.startup = &osxStartup{refresh: refresh, done: done}
 	p.setState(types.Buffering)
 	go p.prepare(p.startup, music)
@@ -547,9 +551,7 @@ func (p *osxPlayer) UpVolume() {
 	} else {
 		p.volume += 5
 	}
-	if p.player != nil {
-		p.player.SetVolume(float32(p.volume) / 100.0)
-	}
+	p.applyVolumeLocked()
 }
 
 func (p *osxPlayer) DownVolume() {
@@ -560,9 +562,7 @@ func (p *osxPlayer) DownVolume() {
 	} else {
 		p.volume -= 5
 	}
-	if p.player != nil {
-		p.player.SetVolume(float32(p.volume) / 100.0)
-	}
+	p.applyVolumeLocked()
 }
 
 func (p *osxPlayer) Volume() int {
@@ -579,8 +579,12 @@ func (p *osxPlayer) SetVolume(volume int) {
 	p.l.Lock()
 	defer p.l.Unlock()
 	p.volume = volume
+	p.applyVolumeLocked()
+}
+
+func (p *osxPlayer) applyVolumeLocked() {
 	if p.player != nil {
-		p.player.SetVolume(float32(p.volume) / 100.0)
+		p.player.SetVolume(float32(linearEffectiveVolume(p.volume, p.trackGain, 1.0)))
 	}
 }
 

@@ -888,6 +888,10 @@ func delSongFromPlaylist(n *Netease) model.Page {
 func clearSongCache(n *Netease) {
 	showConfirmPopup(n.App, model.T(MsgPromptClearCache), "确定清除所有歌曲缓存吗？此操作不可撤销。", func() {
 		op := NewOperation(n, func(n *Netease) model.Page {
+			if n.player != nil {
+				n.player.cancelLoudnessPreload()
+				n.player.cancelGaplessPreload()
+			}
 			err := n.trackManager.ClearCache()
 			if err != nil {
 				slog.Error("清除缓存失败", "error", err)

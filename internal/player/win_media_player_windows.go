@@ -60,6 +60,7 @@ type winMediaPlayer struct {
 
 	volume       int
 	volumeAtomic atomic.Int32
+	trackGain    float64
 	state        types.State
 	failed       atomic.Bool
 	timeChan     chan time.Duration
@@ -81,6 +82,7 @@ func NewWinMediaPlayer() *winMediaPlayer {
 		musicChan: make(chan URLMusic, 1),
 		close:     make(chan struct{}),
 		volume:    100,
+		trackGain: 1.0,
 	}
 
 	p.volumeAtomic.Store(int32(p.volume))
@@ -249,12 +251,16 @@ func (p *winMediaPlayer) listen() {
 			p.Pause()
 			reset()
 			p.failed.Store(false)
+			p.l.Lock()
+			p.trackGain = EffectiveLoudnessGain(p.curMusic.LoudnessGain)
+			p.applyVolumeLocked()
+			p.l.Unlock()
 
 			if p.spectrum != nil && p.loopback != nil {
 				p.loopback.SetHandler(p.spectrum.NewConsumer())
 			}
 
-			uri = Must1(foundation.UriCreateUri(p.curMusic.URL))
+			uri = Must1(foundation.UriCreateUri(normalizeWinMediaURI(p.curMusic.URL)))
 			mediaSource = Must1(core.MediaSourceCreateFromUri(uri))
 			Must(p.player.SetSource((*playback.IMediaPlaybackSource)(unsafe.Pointer(mediaSource))))
 
@@ -432,9 +438,7 @@ func (p *winMediaPlayer) UpVolume() {
 		p.volume += 5
 	}
 	p.volumeAtomic.Store(int32(p.volume))
-	if p.player != nil {
-		Must(p.player.SetVolume(float64(p.volume) / 100.0))
-	}
+	p.applyVolumeLocked()
 }
 
 func (p *winMediaPlayer) DownVolume() {
@@ -446,9 +450,7 @@ func (p *winMediaPlayer) DownVolume() {
 		p.volume -= 5
 	}
 	p.volumeAtomic.Store(int32(p.volume))
-	if p.player != nil {
-		Must(p.player.SetVolume(float64(p.volume) / 100.0))
-	}
+	p.applyVolumeLocked()
 }
 
 func (p *winMediaPlayer) Volume() int {
@@ -466,8 +468,12 @@ func (p *winMediaPlayer) SetVolume(volume int) {
 	defer p.l.Unlock()
 	p.volume = volume
 	p.volumeAtomic.Store(int32(p.volume))
+	p.applyVolumeLocked()
+}
+
+func (p *winMediaPlayer) applyVolumeLocked() {
 	if p.player != nil {
-		Must(p.player.SetVolume(float64(p.volume) / 100.0))
+		Must(p.player.SetVolume(linearEffectiveVolume(p.volume, p.trackGain, 1.0)))
 	}
 }
 

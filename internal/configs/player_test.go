@@ -108,3 +108,84 @@ gaplessPreloadSeconds = 8
 		t.Fatalf("shared EffectiveGaplessPreloadSeconds() = %d, want 22", got)
 	}
 }
+
+func TestPlayerConfigLoudnessHelpers(t *testing.T) {
+	var nilCfg *PlayerConfig
+	if nilCfg.LoudnessNormalizeEnabled() {
+		t.Fatal("nil config should disable loudness normalization")
+	}
+	if got := nilCfg.EffectiveLoudnessTargetLUFS(); got != DefaultLoudnessTargetLUFS {
+		t.Fatalf("nil target LUFS = %v, want %v", got, DefaultLoudnessTargetLUFS)
+	}
+	if got := nilCfg.EffectiveLoudnessPreloadSeconds(); got != DefaultLoudnessPreloadSeconds {
+		t.Fatalf("nil loudness preload = %d, want %d", got, DefaultLoudnessPreloadSeconds)
+	}
+
+	// Clamping out-of-range target LUFS values.
+	low := &PlayerConfig{LoudnessNormalize: true, LoudnessTargetLUFS: -50}
+	if got := low.EffectiveLoudnessTargetLUFS(); got != MinLoudnessTargetLUFS {
+		t.Fatalf("low target LUFS = %v, want %v", got, MinLoudnessTargetLUFS)
+	}
+	high := &PlayerConfig{LoudnessNormalize: true, LoudnessTargetLUFS: 2}
+	if got := high.EffectiveLoudnessTargetLUFS(); got != MaxLoudnessTargetLUFS {
+		t.Fatalf("high target LUFS = %v, want %v", got, MaxLoudnessTargetLUFS)
+	}
+
+	// Valid explicit values pass through.
+	custom := &PlayerConfig{
+		LoudnessNormalize:      true,
+		LoudnessTargetLUFS:     -16.0,
+		LoudnessPreloadSeconds: 20,
+	}
+	if !custom.LoudnessNormalizeEnabled() {
+		t.Fatal("LoudnessNormalizeEnabled() = false, want true")
+	}
+	if got := custom.EffectiveLoudnessTargetLUFS(); got != -16.0 {
+		t.Fatalf("target LUFS = %v, want -16.0", got)
+	}
+	if got := custom.EffectiveLoudnessPreloadSeconds(); got != 20 {
+		t.Fatalf("loudness preload = %d, want 20", got)
+	}
+}
+
+func TestEmbeddedAndCustomLoudnessConfigFromToml(t *testing.T) {
+	dir := t.TempDir()
+
+	defaultCfg, err := NewConfigFromTomlFile(filepath.Join(dir, "missing.toml"))
+	if err != nil {
+		t.Fatalf("NewConfigFromTomlFile(default) error = %v", err)
+	}
+	if defaultCfg.Player.LoudnessNormalizeEnabled() {
+		t.Fatal("default LoudnessNormalize = true, want false")
+	}
+	if got := defaultCfg.Player.EffectiveLoudnessTargetLUFS(); got != -14.0 {
+		t.Fatalf("default EffectiveLoudnessTargetLUFS() = %v, want -14.0", got)
+	}
+	if got := defaultCfg.Player.EffectiveLoudnessPreloadSeconds(); got != 15 {
+		t.Fatalf("default EffectiveLoudnessPreloadSeconds() = %d, want 15", got)
+	}
+
+	customPath := filepath.Join(dir, "loudness.toml")
+	customToml := `
+[player]
+loudnessNormalize = true
+loudnessTargetLUFS = -18.0
+loudnessPreloadSeconds = 25
+`
+	if err := os.WriteFile(customPath, []byte(customToml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	customCfg, err := NewConfigFromTomlFile(customPath)
+	if err != nil {
+		t.Fatalf("NewConfigFromTomlFile(custom) error = %v", err)
+	}
+	if !customCfg.Player.LoudnessNormalizeEnabled() {
+		t.Fatal("custom LoudnessNormalizeEnabled() = false, want true")
+	}
+	if got := customCfg.Player.EffectiveLoudnessTargetLUFS(); got != -18.0 {
+		t.Fatalf("custom EffectiveLoudnessTargetLUFS() = %v, want -18.0", got)
+	}
+	if got := customCfg.Player.EffectiveLoudnessPreloadSeconds(); got != 25 {
+		t.Fatalf("custom EffectiveLoudnessPreloadSeconds() = %d, want 25", got)
+	}
+}
