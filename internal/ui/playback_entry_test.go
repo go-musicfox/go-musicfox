@@ -2,7 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -68,7 +70,7 @@ func TestPlaybackNonPositiveDelayNeverEntersAutomatically(t *testing.T) {
 			tick := a.MustMain().Msg()
 			start := time.Unix(100, 0)
 			n.filterPlaybackIdle(tick, start)
-			if _, entered := n.filterPlaybackIdle(tick, start.Add(24*time.Hour)).(enterPlaybackPageMsg); entered {
+			if _, entered := n.filterPlaybackIdle(playbackIdleTimeoutMsg{}, start.Add(24*time.Hour)).(enterPlaybackPageMsg); entered {
 				t.Fatal("non-positive idle delay entered automatically")
 			}
 			a.Update(enterPlaybackPageMsg{tick: tick})
@@ -114,6 +116,71 @@ func TestPlaybackManualEntryRespectsPageAndPlaybackGuards(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlaybackIdleWithoutMenuTicks(t *testing.T) {
+	a, n, _ := newPlaybackIdleTestApp(t)
+	configs.AppConfig.Main.PlaybackPage.IdleSeconds = 10
+	// Run the real filter and page dispatcher without a player render ticker.
+	synctest.Test(t, func(t *testing.T) {
+		a.Options().TeaOptions = []tea.ProgramOption{
+			tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(),
+			tea.WithoutSignalHandler(), n.ProgramOption(), n.PlaybackPageProgramOption(),
+		}
+		done := make(chan error, 1)
+		go func() { done <- n.Run() }()
+		synctest.Wait()
+		defer func() {
+			n.program.Quit()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+			// Let any pending Bubble Tea frame command finish after shutdown.
+			time.Sleep(time.Second)
+		}()
+
+		time.Sleep(8 * time.Second)
+		n.program.Send(tea.KeyPressMsg{Code: 'j'})
+		time.Sleep(8 * time.Second)
+		n.program.Send(tea.MouseMotionMsg{X: 2, Y: 3})
+		time.Sleep(2 * time.Second)
+		n.program.Send(tea.BlurMsg{})
+		time.Sleep(4 * time.Second)
+		n.program.Send(tea.FocusMsg{})
+		time.Sleep(3 * time.Second)
+		n.program.Send(tea.BlurMsg{})
+		synctest.Wait()
+		if a.CurPage() != a.MustMain() {
+			t.Fatal("entered before the idle deadline")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if a.CurPage().Type() != playbackpage.PageType {
+			t.Fatal("still on the menu at the idle deadline while blurred")
+		}
+		n.program.Send(tea.FocusMsg{})
+		n.program.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+		time.Sleep(10*time.Second - time.Nanosecond)
+		synctest.Wait()
+		if a.CurPage() != a.MustMain() {
+			t.Fatal("collapse did not grant a full idle interval")
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		if a.CurPage().Type() != playbackpage.PageType {
+			t.Fatal("did not reenter playback after collapse without menu ticks")
+		}
+
+		n.program.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+		synctest.Wait()
+		configs.AppConfig.Main.PlaybackPage.IdleSeconds = 0
+		n.program.Send(tea.BlurMsg{})
+		time.Sleep(11 * time.Second)
+		synctest.Wait()
+		if a.CurPage() != a.MustMain() || n.playbackIdle.timer != nil {
+			t.Fatal("disabled automatic entry kept an idle timer or reopened playback")
+		}
+	})
 }
 
 func TestPlaybackIdleFromRoomAndBack(t *testing.T) {

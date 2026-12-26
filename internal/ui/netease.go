@@ -146,6 +146,7 @@ func (n *Netease) ProgramOption() tea.ProgramOption {
 
 // Run starts the TUI and restores the terminal window title when it exits.
 func (n *Netease) Run() error {
+	defer n.playbackIdle.stopTimer()
 	err := n.App.Run()
 	n.windowTitle.close()
 	return err

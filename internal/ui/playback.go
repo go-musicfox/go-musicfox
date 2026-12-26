@@ -2,7 +2,6 @@ package ui
 
 import (
 	"image/color"
-	"reflect"
 	"strings"
 	"time"
 
@@ -86,7 +85,7 @@ func (n *Netease) playbackPage(back model.Page) *playbackpage.Page {
 		},
 		RequestSkip:    n.togetherSkipCmd,
 		PlaybackLocked: n.localPlaybackLocked,
-		OnCollapse:     func() { n.playbackIdle.lastActivity = time.Now() },
+		OnCollapse:     func() { n.restartPlaybackIdle(back) },
 		CellSize:       func() (int, int) { return n.terminalCellWidth, n.terminalCellHeight },
 		SetCellSize:    func(width, height int) { n.terminalCellWidth, n.terminalCellHeight = width, height },
 		WindowSize:     func() (int, int) { return n.WindowWidth(), n.WindowHeight() },
@@ -273,6 +272,43 @@ func (n *Netease) seekLyricLine(target time.Duration) bool {
 type playbackIdleState struct {
 	lastActivity time.Time
 	wasPlaying   bool
+	timer        *time.Timer
+	deadline     time.Time
+}
+
+type playbackIdleTimeoutMsg struct{}
+
+func (s *playbackIdleState) stopTimer() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+}
+
+// Only the event loop touches idle state. A callback already in flight after
+// Reset or Stop is harmless because the filter checks the current deadline.
+func (s *playbackIdleState) schedule(program *tea.Program, now time.Time, delay time.Duration) {
+	deadline := s.lastActivity.Add(delay)
+	if program == nil || (s.timer != nil && s.deadline.Equal(deadline)) {
+		return
+	}
+	s.deadline = deadline
+	if s.timer == nil {
+		s.timer = time.AfterFunc(deadline.Sub(now), func() { program.Send(playbackIdleTimeoutMsg{}) })
+	} else {
+		s.timer.Reset(deadline.Sub(now))
+	}
+}
+
+// The filter still sees the playback page when handling the collapse input.
+func (n *Netease) restartPlaybackIdle(back model.Page) {
+	now := time.Now()
+	n.playbackIdle.lastActivity = now
+	cfg := configs.AppConfig.Main.PlaybackPage
+	delay := cfg.IdleTimeout()
+	if cfg.Enable && delay > 0 && back == n.Main() && n.player.State() == types.Playing {
+		n.playbackIdle.schedule(n.program, now, delay)
+	}
 }
 
 type enterPlaybackPageMsg struct {
@@ -300,7 +336,15 @@ func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
 	if size, ok := msg.(uv.CellSizeEvent); ok && size.Width > 0 && size.Height > 0 {
 		n.terminalCellWidth, n.terminalCellHeight = size.Width, size.Height
 	}
-	if !configs.AppConfig.Main.PlaybackPage.Enable {
+	idle := &n.playbackIdle
+	_, expired := msg.(playbackIdleTimeoutMsg)
+	if expired {
+		msg = nil // Never forward a stale timeout to another page.
+	}
+	cfg := configs.AppConfig.Main.PlaybackPage
+	delay := cfg.IdleTimeout()
+	if !cfg.Enable || delay <= 0 {
+		idle.stopTimer()
 		return msg
 	}
 	playing := n.player.State() == types.Playing
@@ -318,22 +362,36 @@ func (n *Netease) filterPlaybackIdle(msg tea.Msg, now time.Time) tea.Msg {
 	case tea.KeyMsg, tea.MouseMsg, tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg:
 		input = true
 	}
-	idle := &n.playbackIdle
 	if input || !playing || !idle.wasPlaying || !eligible || idle.lastActivity.IsZero() {
 		idle.lastActivity = now
 	}
 	idle.wasPlaying = playing
-	delay := configs.AppConfig.Main.PlaybackPage.IdleTimeout()
-	if !input && playing && eligible && delay > 0 && now.Sub(idle.lastActivity) >= delay {
-		if inRoom {
-			if tick, ok := msg.(roomTickMsg); ok && tick.page == room {
-				tick.idle = true
-				return tick
-			}
-		} else if reflect.TypeOf(msg) == reflect.TypeOf(main.Msg()) {
-			return enterPlaybackPageMsg{tick: msg}
+	if !playing || !eligible {
+		// A key or click can dismiss a modal or return to the menu without
+		// another message. Recheck eligibility when the timer fires.
+		_, onPlayback := current.(*playbackpage.Page)
+		_, key := msg.(tea.KeyPressMsg)
+		_, click := msg.(tea.MouseClickMsg)
+		if playing && !inRoom && !onPlayback && (key || click) {
+			idle.schedule(n.program, now, delay)
+		} else {
+			idle.stopTimer()
 		}
+		return msg
 	}
+	if inRoom {
+		// Consume the room's own tick on entry to avoid starting a second tick chain.
+		idle.stopTimer()
+		if tick, ok := msg.(roomTickMsg); ok && tick.page == room && now.Sub(idle.lastActivity) >= delay {
+			tick.idle = true
+			return tick
+		}
+		return msg
+	}
+	if expired && now.Sub(idle.lastActivity) >= delay {
+		return enterPlaybackPageMsg{tick: main.Msg()}
+	}
+	idle.schedule(n.program, now, delay)
 	return msg
 }
 
@@ -363,6 +421,7 @@ func (n *Netease) PlaybackPageMsgHandle(msg tea.Msg, a *model.App) (model.Page, 
 		(!request.manual && configs.AppConfig.Main.PlaybackPage.IdleTimeout() <= 0) {
 		return nil, nil
 	}
+	n.playbackIdle.stopTimer()
 	page, cmd := main.Update(request.tick, a)
 	state := n.player.State()
 	if page != main || cmd != nil || a.HasPopup() || (state != types.Playing && (!request.manual || state != types.Paused)) {
