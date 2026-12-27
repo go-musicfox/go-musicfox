@@ -57,8 +57,9 @@ type playbackTestCover struct {
 	views, clears        int
 }
 
-func (c *playbackTestCover) Available() bool { return c.available }
-func (c *playbackTestCover) ClearDisplayed() { c.visible = false; c.clears++ }
+func (c *playbackTestCover) Available() bool      { return c.available }
+func (c *playbackTestCover) InvalidatePlacement() { c.visible = false }
+func (c *playbackTestCover) ClearDisplayed()      { c.visible = false; c.clears++ }
 func (c *playbackTestCover) HideIfVisible() {
 	if c.visible {
 		c.ClearDisplayed()

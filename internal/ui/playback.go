@@ -16,6 +16,7 @@ import (
 	"github.com/go-musicfox/go-musicfox/internal/player"
 	"github.com/go-musicfox/go-musicfox/internal/together"
 	"github.com/go-musicfox/go-musicfox/internal/types"
+	"github.com/go-musicfox/go-musicfox/internal/ui/kitty"
 	playbackpage "github.com/go-musicfox/go-musicfox/internal/ui/playback"
 	"github.com/go-musicfox/go-musicfox/utils/likelist"
 	"github.com/go-musicfox/go-musicfox/utils/notify"
@@ -135,6 +136,20 @@ type playbackCover struct{ renderer *CoverRenderer }
 func (c playbackCover) Available() bool { return c.renderer.isAvailable() }
 func (c playbackCover) ClearDisplayed() { c.renderer.ClearDisplayed() }
 func (c playbackCover) HideIfVisible()  { c.renderer.hideIfVisible() }
+
+// Reuse the cached image when possible. The playback page already
+// deferred placement until after the resize frame, so no skips remain.
+func (c playbackCover) InvalidatePlacement() {
+	if kitty.UseTmuxPassthrough() {
+		kitty.InvalidateTmuxPaneOffset()
+	}
+	r := c.renderer
+	r.mu.Lock()
+	r.imageRendered = false
+	r.skipFrames = 0
+	r.mu.Unlock()
+}
+
 func (c playbackCover) ViewAt(a *model.App, col, row, cols, rows int) {
 	c.renderer.viewAt(a, col, row, cols, rows)
 }
