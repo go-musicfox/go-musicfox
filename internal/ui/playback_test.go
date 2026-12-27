@@ -872,6 +872,62 @@ func TestPlaybackCoverTransmitsOnceAndReplacesSong(t *testing.T) {
 	}
 }
 
+func TestPlaybackCoverReappearsAfterResizeWithoutMenuCover(t *testing.T) {
+	for _, status := range []types.State{types.Playing, types.Paused} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			app, p, state, writes := newPlaybackCoverTest(t)
+			configs.AppConfig.Main.Lyric.Cover.Show = false
+			state.status = status
+			app.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
+			waitForPlaybackCover(t, p, app, state.song.Id)
+			first := assertPlaybackCoverTransfer(t, writes.String())
+			writes.Reset()
+
+			// A fullscreen round trip can lose the terminal image even
+			// when the final cover rectangle matches the original one.
+			resize := func(width, height int) tea.Cmd {
+				size := tea.WindowSizeMsg{Width: width, Height: height}
+				app.Update(size)
+				_, cmd := p.Update(size, app)
+				p.View(app)
+				return cmd
+			}
+			stale := resize(160, 48)
+			cmd := resize(120, 32)
+			writes.Reset() // simulate the terminal losing the placement
+			var deliver func(tea.Cmd)
+			deliver = func(cmd tea.Cmd) {
+				if cmd == nil {
+					return
+				}
+				msg := cmd()
+				if batch, ok := msg.(tea.BatchMsg); ok {
+					for _, child := range batch {
+						deliver(child)
+					}
+					return
+				}
+				p.Update(msg, app)
+				p.View(app)
+			}
+			deliver(stale)
+			if writes.Len() != 0 {
+				t.Fatal("superseded resize redrew the cover")
+			}
+			deliver(cmd)
+			second := assertPlaybackCoverTransfer(t, writes.String())
+			if first.col != second.col || first.row != second.row || !bytes.Equal(first.png, second.png) {
+				t.Fatal("expected the same cover at the same position")
+			}
+			writes.Reset()
+			p.View(app)
+			if writes.Len() != 0 {
+				t.Fatal("unchanged frame retransmitted the cover")
+			}
+		})
+	}
+}
+
 func TestPlaybackCoverResizeAndSmallWindowCleanup(t *testing.T) {
 	app, p, state, writes := newPlaybackCoverTest(t)
 	assertPlaybackPageDimensions(t, waitForPlaybackCover(t, p, app, state.song.Id), 80, 24)

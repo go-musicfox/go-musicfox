@@ -31,6 +31,7 @@ const PageType model.PageType = "playback"
 var playbackLineReplacer = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ")
 
 type playbackRefreshMsg struct{ page *Page }
+type playbackCoverResizeMsg struct{ cover Cover }
 type playbackTickMsg struct {
 	page       *Page
 	generation uint64
@@ -59,6 +60,7 @@ type Page struct {
 	state              State
 	lyrics             *lyricRenderState
 	cover              Cover
+	coverResize        *playbackCoverResizeMsg
 	tickPending        bool
 	generation         uint64
 	deps               Dependencies
@@ -149,6 +151,7 @@ type State interface {
 
 type Cover interface {
 	Available() bool
+	InvalidatePlacement()
 	ClearDisplayed()
 	HideIfVisible()
 	ViewAt(a *model.App, col, row, cols, rows int)
@@ -386,7 +389,21 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 		p.progressBar = playbackProgressRegion{y: -1}
 		p.progressHover = -1
 		p.progressChapters = nil
-		return p, tea.Batch(p.nextTick(), tea.Raw(ansi.WindowOp(16)))
+		// Kitty graphics bypass the text renderer. Queue placement after
+		// the resize frame, even when playback is paused and ticks stop.
+		var redraw tea.Cmd
+		if configs.AppConfig.Main.PlaybackPage.ShowCover && p.cover != nil && p.cover.Available() {
+			resize := &playbackCoverResizeMsg{cover: p.cover}
+			p.coverResize = resize
+			redraw = func() tea.Msg { return resize }
+		}
+		return p, tea.Batch(p.nextTick(), tea.Raw(ansi.WindowOp(16)), redraw)
+	case *playbackCoverResizeMsg:
+		if msg != p.coverResize {
+			return p, nil
+		}
+		p.coverResize = nil
+		msg.cover.InvalidatePlacement()
 	case uv.CellSizeEvent:
 		if msg.Width > 0 && msg.Height > 0 {
 			p.deps.SetCellSize(msg.Width, msg.Height)
@@ -482,6 +499,7 @@ func (p *Page) collapse(a *model.App) (model.Page, tea.Cmd) {
 
 func (p *Page) leave(a *model.App, next model.Page) (model.Page, tea.Cmd) {
 	p.generation++
+	p.coverResize = nil
 	p.tickPending = false
 	p.cancelPalette()
 	p.lyricScroll = playbackLyricScroll{}
@@ -924,7 +942,7 @@ func (p *Page) View(a *model.App) string {
 		preview := chapterbar.Preview(p.progressBar.width, p.progressDuration, p.progressChapters, p.progressHover, p.playbackLocked(), symbol.Get(symbol.Dot))
 		view = chapterbar.Overlay(view, preview, p.progressBar.x+p.progressHover, p.progressBar.y-1, width, height)
 	}
-	if coverCols > 0 {
+	if coverCols > 0 && p.coverResize == nil {
 		col, row := groupLeft+1, coverTop+1
 		cols, rows := coverCols, coverRows
 		if breathing {
