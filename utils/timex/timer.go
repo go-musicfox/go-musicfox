@@ -71,7 +71,7 @@ func (t *Timer) Run() {
 	t.l.Lock()
 	if t.started && t.ticker != nil {
 		t.l.Unlock()
-		t.options.OnRun(t.started)
+		t.options.OnRun(true)
 		return
 	}
 
