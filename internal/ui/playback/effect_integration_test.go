@@ -55,3 +55,33 @@ func TestPlaybackStageWithoutLyricsReclaimsSpace(t *testing.T) {
 	}
 	assertPlaybackPageDimensions(t, view, 80, 24)
 }
+
+func TestPlaybackSpectralTrailAdvancesOncePerTick(t *testing.T) {
+	a, p, _, _ := newPlaybackCoverTest(t)
+	cfg := &configs.AppConfig.Main.PlaybackPage
+	cfg.EnergyBreathing = true
+	cfg.EnergyEffect = configs.PlaybackEnergyEffectSpectrum
+	p.deps.Spectrum = &playbackEnergyProvider{level: 0.8}
+	p.View(a)
+	initial := p.trail
+	if got := initial.Filled(); got != 1 {
+		t.Fatalf("initial trail has %d samples, want 1", got)
+	}
+	for x := range 4 {
+		p.Update(tea.MouseMotionMsg{X: x, Y: 1}, a)
+		p.View(a)
+		if p.trail != initial {
+			t.Fatalf("mouse motion at x=%d changed the trail", x)
+		}
+	}
+	p.Update(playbackTickMsg{page: p, generation: p.generation}, a)
+	p.View(a)
+	advanced := p.trail
+	if got := advanced.Filled(); got != 2 {
+		t.Fatalf("trail after one tick has %d samples, want 2", got)
+	}
+	p.View(a)
+	if p.trail != advanced {
+		t.Fatal("second render after one tick changed the trail")
+	}
+}

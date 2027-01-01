@@ -60,6 +60,7 @@ type Page struct {
 	lyrics             *lyricRenderState
 	cover              Cover
 	tickPending        bool
+	frameDue           bool
 	generation         uint64
 	deps               Dependencies
 	buttonFocused      bool
@@ -203,6 +204,7 @@ type lyricRenderState struct {
 func New(deps Dependencies, back model.Page) *Page {
 	p := &Page{
 		back:          back,
+		frameDue:      true,
 		progress:      ProgressLine{mutedDots: true},
 		state:         deps.State,
 		lyrics:        &lyricRenderState{lyricService: deps.Lyrics},
@@ -393,6 +395,7 @@ func (p *Page) Update(msg tea.Msg, a *model.App) (page model.Page, cmd tea.Cmd) 
 		}
 	case playbackTickMsg:
 		p.tickPending = false
+		p.frameDue = true
 	case playbackControlFlashMsg:
 		if msg.page == p && msg.index >= 0 && msg.index < len(p.flashTokens) && msg.token == p.flashTokens[msg.index] {
 			p.controlFlashes[msg.index] = false
@@ -575,7 +578,8 @@ func (p *Page) View(a *model.App) string {
 		coverCols, coverRows = p.coverLayout(width, max(0, contentHeight-footerHeight), breathing)
 	}
 	effect := cfg.EnergyEffectStyle()
-	if breathing && p.state.State() == types.Playing {
+	playing := breathing && p.state.State() == types.Playing
+	if playing && (p.frameDue || p.energy.SongID != p.state.CurSong().Id) {
 		songID := p.state.CurSong().Id
 		now := time.Now()
 		frame := p.spectrumFrame()
@@ -602,7 +606,7 @@ func (p *Page) View(a *model.App) string {
 		} else {
 			p.pulses.Reset()
 		}
-	} else if breathing {
+	} else if breathing && !playing {
 		p.energy.Last = time.Now()
 		switch effect {
 		case configs.PlaybackEnergyEffectSpectrum:
@@ -610,11 +614,12 @@ func (p *Page) View(a *model.App) string {
 		case configs.PlaybackEnergyEffectPulse:
 			p.pulses.EnsureSong(p.state.CurSong().Id)
 		}
-	} else {
+	} else if !breathing {
 		p.energy = playback.Energy{}
 		p.trail.Reset()
 		p.pulses.Reset()
 	}
+	p.frameDue = !playing
 	if coverRows == 0 && p.cover != nil {
 		p.cover.HideIfVisible()
 	}

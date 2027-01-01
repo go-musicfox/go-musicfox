@@ -155,6 +155,7 @@ func TestPlaybackSpectralTrailRendersRecentSpectrum(t *testing.T) {
 	p.deps.Spectrum = playbackStaticSpectrumProvider{frame: frame}
 	app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	for range playback.SpectralTrailDepth + 2 {
+		p.Update(playbackTickMsg{page: p, generation: p.generation}, app)
 		p.View(app)
 	}
 	if got := p.trail.Filled(); got != playback.SpectralTrailDepth {
